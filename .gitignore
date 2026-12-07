@@ -1,0 +1,34 @@
+# Visual Studio local state
+.vs/
+*.vcxproj.user
+*.suo
+*.sln.docstates
+*.VC.db
+*.VC.opendb
+ipch/
+
+# Current Visual Studio output and intermediate directories
+/x64/
+/Src/x64/
+/Debug/
+/Release/
+/Src/Debug/
+/Src/Release/
+
+# Build products and diagnostics
+*.obj
+*.lib
+*.dll
+*.exe
+*.exp
+*.pdb
+*.idb
+*.ilk
+*.pch
+*.ipch
+*.iobj
+*.ipdb
+*.tlog/
+*.lastbuildstate
+*.recipe
+*.log

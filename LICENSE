@@ -1,0 +1,99 @@
+MiniMapLib Source-Available Evaluation License
+Version 1.0
+
+Copyright (c) 2026 Kian369 (LetMeInside on GitHub).
+All rights reserved subject to the terms and preserved rights below.
+
+1. Definitions
+
+"Software" means MiniMapLib source code, associated documentation,
+build files and other materials that the Copyright Holder makes
+available under this license.
+
+"Copyright Holder" means Kian369, also known as LetMeInside on GitHub.
+
+"You" means the individual or organization evaluating the Software.
+"Authorized Personnel" means individuals you authorize to perform
+evaluation on your behalf under your direction and within the scope
+of this license. Their permission is limited to work on your behalf.
+
+2. Evaluation grant
+
+The Copyright Holder grants you a nonexclusive, no-fee license to
+inspect the complete source, make private copies and modifications,
+and compile and use the Software solely for private evaluation.
+Evaluation includes technical and compatibility assessment,
+debugging, performance testing, and creating and using private
+integration prototypes.
+
+You may compile locally and run internal automated evaluation
+builds, including through private CI workflows. You may make and
+share necessary internal copies of source, modifications, and build
+outputs with Authorized Personnel for these purposes. Keep evaluation
+source, workflows containing the Software, and outputs within that
+private evaluation scope. Retain applicable copyright, attribution,
+and license notices in copies and private modifications.
+
+3. Uses requiring separate authorization
+
+Subject to section 4, obtain separate written authorization from the
+Copyright Holder for production use outside evaluation, public
+distribution of any game or mod incorporating the Software or a
+modified version, standalone redistribution in source or compiled
+form, resale, or sublicensing. The public distribution restriction
+applies to free and paid releases alike. The evaluation grant also
+does not authorize sharing evaluation copies or integrated products
+outside the private evaluation scope.
+
+4. Preserved rights
+
+Applicable GitHub terms govern public viewing and in-platform
+forking, as well as other uses within the rights those terms provide
+through the service. See the GitHub Terms of Service, section D:
+https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#d-user-generated-content
+
+This license leaves applicable statutory rights and exceptions
+intact. It does not restrict independent development that does not
+copy or derive from protected expression in the Software. Third-party
+material remains subject to its own rights, notices, and terms.
+Previous license grants remain in effect according to their terms,
+including those for previously published MiniMap source.
+
+5. Ownership and reservation of rights
+
+The Copyright Holder retains ownership of the Software to the extent
+of the applicable rights held. This license transfers no ownership
+or trademark rights and does not assign rights in your original
+contributions to private modifications. The Copyright Holder reserves
+all rights not expressly granted, subject to section 4.
+
+6. Termination
+
+To the extent permitted by mandatory applicable law, rights granted
+under this license terminate if you breach its terms. Upon
+termination, cease exercise of those rights. Rights preserved by
+section 4 and rights under separate grants remain governed by their
+own terms. Sections 4, 5, 7 and 8 continue to apply as relevant.
+
+7. Warranty disclaimer
+
+To the extent permitted by mandatory applicable law, the Software is
+provided "as is", without express or implied warranties, including
+warranties of merchantability, fitness for a particular purpose, and
+noninfringement. Mandatory warranties and remedies are preserved.
+
+8. Limitation of liability
+
+To the extent permitted by mandatory applicable law, the Copyright
+Holder is not liable for claims, losses, or damages arising from the
+Software, this license, or the use of or inability to use the
+Software. Nothing in this license excludes or limits liability or
+remedies where doing so is prohibited by mandatory applicable law.
+
+9. Requests for additional authorization
+
+Contact the Copyright Holder through the official project repository,
+LetMeInside/MiniMapLib on GitHub, or another channel published by the
+Copyright Holder. Describe the proposed use and, if applicable, the
+game or mod and how it would be distributed. A request does not
+itself confer authorization.
