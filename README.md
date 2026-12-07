@@ -14,6 +14,10 @@ MiniMapLib is a commercial, source-available project under a proprietary licensi
 
 Standalone redistribution or resale requires separate written authorization. GitHub's applicable public viewing and in-platform forking rights are preserved. Third-party contributions are closed. See the [contribution policy](CONTRIBUTING.md).
 
+## Source organization
+
+In the development source tree, colocate each header, interface, and implementation in its functional directory under `Src/MiniMapLib/`. Do not maintain parallel `Include` and `Src` trees. The `Src` compiler include root preserves namespaced includes such as `<MiniMapLib/MiniMapLib.h>`. A future SDK distribution may collect approved public headers into a generated `Include` directory; SDK packaging is outside this source layout.
+
 ## Solution and version
 
-Open `MiniMapLib.sln` in Visual Studio 2022. The existing project targets Debug x64 and Release x64 with MSVC v143, C++20 and precompiled headers disabled. For future consumers, the public include root is `Include`. Include `<MiniMapLib/MiniMapLib.h>` for the link-check declaration. See [versioning](Docs/Versioning.md) for the version source.
+Open `MiniMapLib.sln` in Visual Studio 2022. The existing project targets Debug x64 and Release x64 with MSVC v143, C++20 and precompiled headers disabled. Independent solution builds place the archive at `x64/Debug/MiniMapLib.lib` or `x64/Release/MiniMapLib.lib`. For source consumers, the compiler include root is `Src`. Include `<MiniMapLib/MiniMapLib.h>` for the link-check declaration. See [versioning](Docs/Versioning.md) for the version source.

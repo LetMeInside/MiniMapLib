@@ -45,6 +45,7 @@
   <PropertyGroup Label="UserMacros" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -60,6 +61,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -76,8 +78,11 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="MiniMapLib.cpp" />
-    <ClInclude Include="..\Include\MiniMapLib\MiniMapLib.h" />
+    <ClCompile Include="MiniMapLib\MiniMapLib.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Rendering\Rgba8ImageDestination.cpp" />
+    <ClInclude Include="MiniMapLib\MiniMapLib.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\IImageDestination.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Rendering\Rgba8ImageDestination.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
