@@ -1,9 +1,14 @@
 # MiniMapLib
 
-MiniMapLib is an early-stage C++ static library intended to provide reusable mapping capabilities for games and game mods. Milestone 0 contains an empty library foundation and a single no-op function reserved for a static-link check in the next milestone. Mapping functionality is planned.
+MiniMapLib is a C++ static library for reusable mapping functionality. Milestone 2B adds the numerical BuildingMap pipeline used by MiniMap: immutable candidate publications, region and spline values, sprite and spline geometry, clipping and occlusion, prepared geometry, CPU Section rasterization, RGBA8 destinations, and frame-budget control.
 
-Planned integrations include the StarRupture MiniMap and MainMap mods, a Satisfactory integration, and a native Unreal Engine demonstration. These are development targets. The current library depends only on the existing Visual Studio C++ toolchain.
+MiniMap is the first source consumer. StarRupture discovery, native capture, cache orchestration, GPU presentation, service ABI and UI remain in MiniMap. The extracted numerical pipeline has no Unreal Engine, StarRupture SDK, AlienX ModLoader or Satisfactory header dependency. Standalone SDK publications are deferred until the planned extraction is complete. The MiniMap source-based workflow remains a useful reference for consumers requiring unsupported Unreal Engine or compiler versions.
 
+## Implemented functionality
+
+The library currently provides the reusable numerical portion of the BuildingMap pipeline. It accepts owned candidate/source publications and prepared sprite or spline inputs, computes sprite and spline geometry, applies existing occlusion and Section clipping, prepares drawable geometry, and builds CPU Section images through `IImageDestination`. The existing RGBA8 destination remains the concrete CPU image implementation. The extracted code retains the current numerical algorithms and ownership contracts.
+
+The library exposes the existing `MiniMap::Services::ILog` interface for diagnostics. MiniMap supplies the logger to the diagnostic reporting boundary; the library does not look up MiniMap runtime state. MiniMap still owns discovery, game asset resolution, capture, storage/cache orchestration, GPU texture and canvas integration, service lifecycle, ABI export, and presentation.
 ## Licensing
 
 MiniMapLib is a commercial, source-available project under a proprietary licensing model.
