@@ -14,8 +14,8 @@ MiniMap supplies the logger and texture backend when it constructs the service. 
 MiniMapLib is a commercial, source-available project under a proprietary licensing model.
 
 - The [evaluation license](LICENSE) grants free private evaluation under its terms, including full source access, private modifications, internal builds and private CI, debugging and performance testing, and private integration prototypes.
-- [Commercial licensing](Docs/Commercial-Licensing.md) describes the proposed paid license for integration and distribution in specifically licensed games.
-- [Modding licensing](Docs/Modding-Licensing.md) describes individual written authorization for public mod distribution, including mods distributed free of charge.
+- [Commercial licensing](Docs/Commercial-Licensing.md) describes individually negotiated commercial agreements for integration and distribution in specifically licensed games. The agreements provide perpetual, paid-up rights for the products they cover.
+- [Modding licensing](Docs/Modding-Licensing.md) describes individual project authorization for public mod distribution, whether a mod is free or paid. Authorization is available free of charge or under an individually negotiated license.
 
 Standalone redistribution or resale requires separate written authorization. GitHub's applicable public viewing and in-platform forking rights are preserved. Third-party contributions are closed. See the [contribution policy](CONTRIBUTING.md).
 
