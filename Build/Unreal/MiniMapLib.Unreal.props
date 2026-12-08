@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MiniMapLibUnrealEngineRoot Condition="'$(MiniMapLibUnrealEngineRoot)' == '' And '$(MiniMapUnrealEngineRoot)' != ''">$(MiniMapUnrealEngineRoot)</MiniMapLibUnrealEngineRoot>
+    <MiniMapLibUnrealEngineRoot Condition="'$(MiniMapLibUnrealEngineRoot)' == ''">$(ProgramW6432)\Epic Games\UE_5.6\</MiniMapLibUnrealEngineRoot>
+    <MiniMapLibUnrealEngineRootNormalized>$([MSBuild]::NormalizeDirectory('$(MiniMapLibUnrealEngineRoot)'))</MiniMapLibUnrealEngineRootNormalized>
+    <MiniMapLibUnrealPreparationEnabled Condition="'$(MiniMapLibUnrealPreparationEnabled)' == ''">true</MiniMapLibUnrealPreparationEnabled>
+    <MiniMapLibUnrealGeneratedHeaderPath Condition="'$(MiniMapLibUnrealGeneratedHeaderPath)' == ''">$(IntDir)Generated\Unreal\RHIGPUReadbackCompat.h</MiniMapLibUnrealGeneratedHeaderPath>
+    <MiniMapLibUnrealRhiIncludeDirectories>$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RHI\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\AutoRTFM\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RenderCore\Public</MiniMapLibUnrealRhiIncludeDirectories>
+    <MiniMapLibUnrealGeneratedIncludeDirectories>$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreUObject\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\InputCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreOnline\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\StateStream\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\PhysicsCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\NetCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\SlateCore\UHT</MiniMapLibUnrealGeneratedIncludeDirectories>
+
+  </PropertyGroup>
+</Project>

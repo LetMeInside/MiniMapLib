@@ -1,0 +1,46 @@
+name: Prepare reusable Unreal Engine inputs
+description: Check out the pinned UE source, install the bounded shared dependencies, and generate shared UnrealGame headers once.
+inputs:
+  epic-unreal-token:
+    description: Token required to check out Epic's private Unreal Engine source.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Checkout pinned Unreal Engine source
+      id: unreal-source
+      uses: actions/checkout@v4
+      with:
+        repository: EpicGames/UnrealEngine
+        ref: 6978b63c8951e57d97048d8424a0bebd637dde1d
+        token: ${{ inputs.epic-unreal-token }}
+        path: epic-unreal-source
+        sparse-checkout: |
+          Engine/Build
+          Engine/Binaries/DotNET
+          Engine/Config
+          Engine/Platforms
+          Engine/Plugins
+          Engine/Source
+          Engine/Shaders
+          Engine/Programs/UnrealHeaderTool/Config
+        sparse-checkout-cone-mode: true
+        lfs: false
+        submodules: false
+        persist-credentials: false
+    - name: Setup Python for compatibility generation
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Setup .NET for UnrealBuildTool
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+    - name: Install bounded Unreal dependencies and generate shared headers
+      shell: pwsh
+      env:
+        UNREAL_CHECKOUT_COMMIT: ${{ steps.unreal-source.outputs.commit }}
+      run: |
+        $prepareScript = [System.IO.Path]::GetFullPath((Join-Path $env:GITHUB_ACTION_PATH '..\..\..\Tools\Prepare-UnrealEngine.ps1'))
+        Unblock-File -LiteralPath $prepareScript
+        & $prepareScript -UnrealRoot (Join-Path $env:GITHUB_WORKSPACE 'epic-unreal-source') -ExpectedCommit '6978b63c8951e57d97048d8424a0bebd637dde1d' -CheckoutCommit $env:UNREAL_CHECKOUT_COMMIT
