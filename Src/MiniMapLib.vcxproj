@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -148,6 +148,25 @@
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\OwnedSpriteKey.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\ProcessedSpritePayload.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Coordination\FrameBudgetController.h" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainImage.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainViewport.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Processing\TerrainBc1Codec.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheRecord.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainFileCache.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainImage.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainImageDelivery.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainPageIdentity.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\ITerrainSourceRetrieval.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainCacheTypes.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainViewport.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Processing\TerrainBc1Codec.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheIdentity.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheRecord.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainFileCache.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
