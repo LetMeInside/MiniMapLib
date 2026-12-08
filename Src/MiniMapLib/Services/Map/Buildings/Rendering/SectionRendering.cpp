@@ -1,4 +1,4 @@
-#if defined(MINIMAP_BUILDING_PIPELINE)
+﻿#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements synchronous and cursor-resumable numerical Section-image construction.
 #include "SectionRendering.h"

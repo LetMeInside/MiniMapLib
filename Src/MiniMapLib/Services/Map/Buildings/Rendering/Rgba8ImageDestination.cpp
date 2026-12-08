@@ -1,4 +1,4 @@
-// Implements independent RGBA8 image, solid-triangle, and textured-triangle rasterization for the Building Map library.
+﻿// Implements independent RGBA8 image, solid-triangle, and textured-triangle rasterization for the Building Map library.
 #include "Rgba8ImageDestination.h"
 
 #include <algorithm>

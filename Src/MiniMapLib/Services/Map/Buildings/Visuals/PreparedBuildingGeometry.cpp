@@ -1,4 +1,4 @@
-#if defined(MINIMAP_BUILDING_PIPELINE)
+﻿#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements read-only access to complete owned Building Map geometry.
 #include "PreparedBuildingGeometry.h"

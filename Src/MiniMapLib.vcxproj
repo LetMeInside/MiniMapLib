@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -78,6 +78,41 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapGpuViewport.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapSection.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapService.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapViewport.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteDiskCache.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Cache\SpritePngCodec.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteSourceManager.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Scheduling\BuildingScheduler.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Scheduling\SectionScheduler.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Scheduling\SectionSchedulingCoordinator.cpp" />
+    <ClInclude Include="MiniMapLib\DiagnosticExports.h" />
+    <ClInclude Include="MiniMapLib\Services\ServiceTypes.h" />
+    <ClInclude Include="MiniMapLib\Services\Textures.h" />
+    <ClInclude Include="MiniMapLib\Services\Viewport.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapGpuViewport.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapLoadingTrace.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapSection.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapService.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapViewport.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteDiskCache.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpritePngCodec.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpritePngCodecApartment.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteProcessing.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteSourceManager.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\CaptureFeedback.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\CaptureRequest.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\CaptureResult.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\ICaptureExecutor.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\BuildingScheduler.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\IBuildingSpriteMetadataSource.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SectionScheduler.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SectionSchedulingCoordinator.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SpriteFeedbackQueue.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SpriteRequestQueue.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SpriteStatus.h" />
     <ClCompile Include="MiniMapLib\MiniMapLib.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Rendering\Rgba8ImageDestination.cpp" />
     <ClInclude Include="MiniMapLib\MiniMapLib.h" />

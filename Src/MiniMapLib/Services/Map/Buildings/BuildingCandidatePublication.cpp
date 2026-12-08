@@ -1,4 +1,4 @@
-// Implements owned immutable Section candidate/source publications.
+﻿// Implements owned immutable Section candidate/source publications.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 #include "BuildingCandidatePublication.h"
 

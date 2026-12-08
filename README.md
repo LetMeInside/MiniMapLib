@@ -1,14 +1,14 @@
-# MiniMapLib
+﻿# MiniMapLib
 
-MiniMapLib is a C++ static library for reusable mapping functionality. Milestone 2B adds the numerical BuildingMap pipeline used by MiniMap: immutable candidate publications, region and spline values, sprite and spline geometry, clipping and occlusion, prepared geometry, CPU Section rasterization, RGBA8 destinations, and frame-budget control.
+MiniMapLib is a C++ static library for reusable mapping functionality. Milestone 2C adds the BuildingMap service and its dependency-closed Section, viewport, scheduling, sprite processing, disk cache, PNG codec, CPU image, and sprite-atlas implementation to the numerical pipeline extracted in Milestone 2B.
 
-MiniMap is the first source consumer. StarRupture discovery, native capture, cache orchestration, GPU presentation, service ABI and UI remain in MiniMap. The extracted numerical pipeline has no Unreal Engine, StarRupture SDK, AlienX ModLoader or Satisfactory header dependency. Standalone SDK publications are deferred until the planned extraction is complete. The MiniMap source-based workflow remains a useful reference for consumers requiring unsupported Unreal Engine or compiler versions.
+MiniMap is the first source consumer. StarRupture discovery, game asset resolution, native capture execution, AlienX texture/canvas implementations, host configuration and cache-root admission, lifecycle callbacks, BuildingMap ABI v1 export, and UI remain in MiniMap. The extracted service uses the existing capture request/feedback contracts and receives texture and logging backends from MiniMap. The extracted BuildingMap pipeline has no Unreal Engine, StarRupture SDK, AlienX ModLoader or Satisfactory header dependency. Its PNG codec retains its existing Windows Imaging Component and COM dependencies. Standalone SDK publications are deferred until extraction is complete. The MiniMap source-based workflow remains a useful reference for consumers requiring unsupported Unreal Engine or compiler versions.
 
 ## Implemented functionality
 
-The library currently provides the reusable numerical portion of the BuildingMap pipeline. It accepts owned candidate/source publications and prepared sprite or spline inputs, computes sprite and spline geometry, applies existing occlusion and Section clipping, prepares drawable geometry, and builds CPU Section images through `IImageDestination`. The existing RGBA8 destination remains the concrete CPU image implementation. The extracted code retains the current numerical algorithms and ownership contracts.
+The library provides the reusable BuildingMap service and numerical pipeline. It owns sparse Sections, scheduling and frame-budget progression, CPU image publication, CPU sprite sources and processing, disk cache and PNG codec, GPU viewport snapshots, sprite atlas packing/publication and texture retirement. It accepts the existing request/feedback queues and a host-supplied capture executor. It uses injected texture and logging interfaces and retains the existing numerical, cache, ownership, cancellation and retirement contracts. The existing RGBA8 destination remains the concrete CPU image implementation.
 
-The library exposes the existing `MiniMap::Services::ILog` interface for diagnostics. MiniMap supplies the logger to the diagnostic reporting boundary; the library does not look up MiniMap runtime state. MiniMap still owns discovery, game asset resolution, capture, storage/cache orchestration, GPU texture and canvas integration, service lifecycle, ABI export, and presentation.
+MiniMap supplies the logger and texture backend when it constructs the service. Host-specific logger discovery, texture/canvas implementations, native capture execution, game acquisition, cache-root configuration and lifecycle remain on the MiniMap side. The library does not look up MiniMap runtime state.
 ## Licensing
 
 MiniMapLib is a commercial, source-available project under a proprietary licensing model.

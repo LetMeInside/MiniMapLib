@@ -1,4 +1,4 @@
-// Implements deadline-resumable, renderer-independent Building Map geometry preparation.
+﻿// Implements deadline-resumable, renderer-independent Building Map geometry preparation.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 
 #include "BuildingGeometryPreparation.h"

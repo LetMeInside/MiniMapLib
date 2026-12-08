@@ -1,4 +1,4 @@
-// Submits Section-owned prepared Building Map geometry to an image destination.
+﻿// Submits Section-owned prepared Building Map geometry to an image destination.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 
 #include "BuildingVisuals.h"

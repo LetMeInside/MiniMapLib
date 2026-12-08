@@ -1,4 +1,4 @@
-// Implements game-independent steady-clock tick estimation and bounded Debug reporting data.
+﻿// Implements game-independent steady-clock tick estimation and bounded Debug reporting data.
 #include "FrameBudgetController.h"
 
 #include <algorithm>
