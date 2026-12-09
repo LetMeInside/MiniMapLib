@@ -81,6 +81,7 @@
   <ItemGroup>
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapGpuViewport.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapSection.cpp" />
+    <ClCompile Include="MiniMapLib\Services\CacheRoot\CacheRoot.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapService.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapViewport.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteDiskCache.cpp" />
@@ -126,6 +127,7 @@
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Visuals\PreparedBuildingGeometry.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Rendering\SectionRendering.cpp" />
     <ClInclude Include="MiniMapLib\Services\Log.h" />
+    <ClInclude Include="MiniMapLib\Services\CacheRoot\CacheRoot.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapPerformanceDiagnostics.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingCandidateData.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingCandidatePublication.h" />
