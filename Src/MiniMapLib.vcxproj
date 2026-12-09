@@ -152,12 +152,85 @@
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainImage.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainViewport.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Processing\TerrainBc1Codec.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainCellImageProvider.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainService.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Acquisition\TerrainImageAcquisition.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Processing\TerrainImageProcessing.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Native\NativeOrthographicRenderer.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source;$(MiniMapLibUnrealEngineRootNormalized)Engine\Shaders\Shared;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\CoreUObject\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Engine\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Engine\Classes;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\ApplicationCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\CoreOnline\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Net\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Net\Common\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\DeveloperSettings\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\InputCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\InputCore\Classes;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\PhysicsCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RHI\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RenderCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Renderer\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\TypedElementFramework\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Slate\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\SlateCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Sockets\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\StateStream\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\AutoRTFM\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\MassEntity\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Experimental\Chaos\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Experimental\ChaosCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreUObject\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\Engine\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\ApplicationCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreOnline\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\DeveloperSettings\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\InputCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\NetCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\PhysicsCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\RenderCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\SlateCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\StateStream\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\MassEntity\UHT;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\TerrainProfile.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingSession.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageCapture.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Native\RHITextureAcquisition.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(MiniMapLibUnrealRhiIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingDefinition.cpp" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingLevels.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionEnumeration.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionAdmissionHook.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionAdmissionScope.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionUnregistration.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageReadback.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir);$(MiniMapLibUnrealRhiIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheRecord.cpp">
       <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainFileCache.cpp">
       <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingDefinition.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingSession.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageCapture.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainProfile.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingLevels.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionEnumeration.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionAdmissionHook.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionAdmissionScope.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionUnregistration.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageReadback.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\RHITextureAcquisition.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\NativeOrthographicRenderer.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\ReadbackFenceAccessor.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\ReadbackUEConfiguration.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Native\TerrainNativeHandles.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Native\TerrainNativeBindings.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\ITerrainDataProvider.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainCellImageProvider.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainService.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Acquisition\TerrainImageAcquisition.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Processing\TerrainImageProcessing.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainImage.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainImageDelivery.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainPageIdentity.h" />
@@ -168,6 +241,18 @@
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheIdentity.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheRecord.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainFileCache.h" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNative.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source;$(MiniMapLibUnrealEngineRootNormalized)Engine\Shaders\Shared;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\CoreUObject\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Engine\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Engine\Classes;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\ApplicationCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\CoreOnline\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Net\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Net\Common\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\DeveloperSettings\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\InputCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\InputCore\Classes;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\PhysicsCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RHI\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RenderCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Slate\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\SlateCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Sockets\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\StateStream\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\AutoRTFM\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\MassEntity\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Experimental\Chaos\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Experimental\ChaosCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreUObject\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\Engine\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\ApplicationCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreOnline\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\DeveloperSettings\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\InputCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\NetCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\PhysicsCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\RenderCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\SlateCore\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\StateStream\UHT;$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\MassEntity\UHT;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNative.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNiagara.h" />
+    <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNiagara.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClInclude Include="MiniMapLib\Services\Map\Native\PackageLoadUEConfiguration.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\PrivateStreamingUEConfiguration.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="$(ProjectDir)..\Build\Unreal\MiniMapLib.Unreal.targets" />
