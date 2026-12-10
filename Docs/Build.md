@@ -4,9 +4,9 @@ Use Visual Studio 2022 with the Desktop development with C++ workload, MSVC v143
 
 1. Prepare the required Unreal inputs as described below.
 2. Open [MiniMapLib.sln](../MiniMapLib.sln), select Debug or Release and x64, then build. The [C++ project](../Src/MiniMapLib.vcxproj) can also be built directly with the same configuration and platform. The paths are anchored to the repository via [the output properties](../Build/MiniMapLib.OutputPaths.props).
-3. Confirm `bin/x64/Debug/MiniMapLib.lib` or `bin/x64/Release/MiniMapLib.lib`. Use `Src` as the include root. Build the matching archive before linking a host. See the [CacheRoot regression suite](../Tests/CacheRoot/README.md) for executable tests.
+3. Confirm `bin/x64/Debug/MiniMapLib.lib` or `bin/x64/Release/MiniMapLib.lib`. Use `Src` as the include root. Build the matching archive before linking a host. Run the [CacheRoot regression suite](../Tests/CacheRoot/README.md) and [Building sprite pixel-row test](../Tests/BuildingSpriteReadback/README.md) using the existing standalone runners.
 
-Library intermediates go to `obj/MiniMapLib/x64/<configuration>/`, including `Generated/Unreal/RHIGPUReadbackCompat.h` and `UEHeaderOverlay/`. Test projects use their own project-named object directories and place executables under `bin/x64/<configuration>/Tests/CacheRoot/`. Keep the old checkout-level `x64/` and project-level `Src/x64/` until the owner verifies both configurations and confirms the legacy folders contain only generated output.
+Library intermediates go to `obj/MiniMapLib/x64/<configuration>/`, including `Generated/Unreal/RHIGPUReadbackCompat.h` and `UEHeaderOverlay/`. Test projects use their own project-named object directories and place executables under `bin/x64/<configuration>/Tests/<test-name>/`. The Building sprite pixel-row project does not link the library or require Unreal headers; it tests the shared row-copy helper. Keep the old checkout-level `x64/` and project-level `Src/x64/` until the owner verifies both configurations and confirms the legacy folders contain only generated output.
 
 ## Unreal Engine input preparation
 

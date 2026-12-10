@@ -10,6 +10,7 @@
 - [Terrain cache format and identity](Engine/Terrain-Acquisition-and-Cache-Identity.md)
 - [CacheRoot compatibility](Architecture/CacheRoot-Architecture.md)
 - [Permanent CacheRoot regression suite](../Tests/CacheRoot/README.md)
+- [Permanent Building sprite pixel-row test](../Tests/BuildingSpriteReadback/README.md)
 - [Commercial licensing](Commercial-Licensing.md)
 - [Modding licensing](Modding-Licensing.md)
 - [Versioning](Versioning.md)

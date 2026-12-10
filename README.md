@@ -35,7 +35,7 @@ The infographic summarizes mapping capabilities conceptually. See the [integrati
 
 Build the Windows x64 static library with Visual Studio 2022, MSVC v143, C++20 and prepared Unreal Engine 5.6.1 inputs. Integration is through the existing C++ source contracts. A host supplies game data, native bindings, lifecycle dispatch and presentation services. Licensed source enables adaptation and maintenance within the applicable terms. [Source build](Docs/Build.md) · [Integration and evaluation](Docs/Integration.md)
 
-MiniMap for StarRupture is the first source consumer. It supplies StarRupture and ModLoader integration, including the Building sprite capture executor. MainMap demonstrates consumption of MiniMap's external BuildingMap image ABI. A native Unreal reference integration and standalone SDK distribution are development targets. [Technical documentation](Docs/README.md)
+MiniMap for StarRupture is the first source consumer. It supplies StarRupture and ModLoader integration, generated-SDK native callbacks, metadata resolution and lifecycle dispatch for the library-owned Building sprite renderer and readback. MainMap demonstrates consumption of MiniMap's external BuildingMap image ABI. A native Unreal reference integration and standalone SDK distribution are development targets. [Technical documentation](Docs/README.md)
 
 Current source-build evidence covers Windows x64 with MSVC v143 and prepared Unreal Engine 5.6.1 inputs. Native capture requires host-provided operations compatible with the executable and engine build. See [known limits](Docs/Integration.md#known-limits) for evaluation scope and resource lifetime constraints.
 
