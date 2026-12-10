@@ -84,6 +84,10 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteRenderer.cpp">
+      <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteReadback.cpp">
       <PreprocessorDefinitions>MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir);$(MiniMapLibUnrealRhiIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -114,6 +118,9 @@
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteProcessing.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Cache\SpriteSourceManager.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\CaptureFeedback.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteRenderer.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteRendererBindings.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingCaptureFieldAccess.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteReadback.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteReadbackBindings.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteReadbackPixelRows.h" />
