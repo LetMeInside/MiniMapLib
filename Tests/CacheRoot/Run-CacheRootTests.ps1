@@ -18,7 +18,7 @@ if (-not (Test-Path -LiteralPath $msbuild)) {
 }
 if (-not (Test-Path -LiteralPath $msbuild)) { throw 'Visual Studio MSBuild was not found.' }
 
-$libraryArchive = Join-Path $solutionDirectory "x64\$Configuration\MiniMapLib.lib"
+$libraryArchive = Join-Path $solutionDirectory "bin\x64\$Configuration\MiniMapLib.lib"
 if (-not (Test-Path -LiteralPath $libraryArchive)) {
     throw "Build MiniMapLib $Configuration|x64 first; archive not found: $libraryArchive"
 }
@@ -43,11 +43,11 @@ if ($CompareReference) {
     }
     & $msbuild $project @buildArguments "/p:CacheRootTestVariant=Reference" "/p:CacheRootReferenceDirectory=$OriginalSourceDirectory"
     if ($LASTEXITCODE -ne 0) { throw 'Building the original-source reference executable failed.' }
-    $referenceExecutable = Join-Path $solutionDirectory "x64\Tests\CacheRoot\$Configuration\Reference\CacheRootTests.exe"
+    $referenceExecutable = Join-Path $solutionDirectory "bin\x64\$Configuration\Tests\CacheRoot\Reference\CacheRootTests.exe"
 }
 
-$fixtureExecutable = Join-Path $solutionDirectory "x64\Tests\CacheRoot\$Configuration\Fixtures\FingerprintHost.exe"
-$libraryExecutable = Join-Path $solutionDirectory "x64\Tests\CacheRoot\$Configuration\Library\CacheRootTests.exe"
+$fixtureExecutable = Join-Path $solutionDirectory "bin\x64\$Configuration\Tests\CacheRoot\Fixtures\FingerprintHost.exe"
+$libraryExecutable = Join-Path $solutionDirectory "bin\x64\$Configuration\Tests\CacheRoot\Library\CacheRootTests.exe"
 if (-not (Test-Path -LiteralPath $fixtureExecutable) -or -not (Test-Path -LiteralPath $libraryExecutable)) {
     throw 'One or more test executables were not produced.'
 }

@@ -20,7 +20,11 @@
 #include <LegacyScreenPercentageDriver.h>
 #include <GameFramework/WorldSettings.h>
 #include <RendererInterface.h>
+// UE 5.6.1 ScreenPass inline code contains known narrowing conversions.
+#pragma warning(push)
+#pragma warning(disable : 4244)
 #include <ScreenPass.h>
+#pragma warning(pop)
 #include <SceneManagement.h>
 #include <ShowFlags.h>
 #include <SceneView.h>

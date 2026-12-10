@@ -4,7 +4,7 @@ This standalone test project exercises the Windows CacheRoot implementation with
 
 ## Run the permanent suite
 
-The matching MiniMapLib static archive must already exist at `x64\Debug\MiniMapLib.lib` or `x64\Release\MiniMapLib.lib`. The runner builds the VERSIONINFO fixture and test executable, runs the suite, and performs a persistent-restart check using two separate test process invocations.
+The matching MiniMapLib static archive must already exist at `bin\x64\Debug\MiniMapLib.lib` or `bin\x64\Release\MiniMapLib.lib`. The runner builds the VERSIONINFO fixture and test executable, runs the suite, and performs a persistent-restart check using two separate test process invocations.
 
 ```powershell
 Unblock-File .\Run-CacheRootTests.ps1

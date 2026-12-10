@@ -19,12 +19,13 @@
     <ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><WholeProgramOptimization>true</WholeProgramOptimization><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\..\Build\MiniMapLib.OutputPaths.props" />
   <PropertyGroup>
     <CacheRootTestVariant Condition="'$(CacheRootTestVariant)'==''">Library</CacheRootTestVariant>
-    <OutDir>$(MSBuildThisFileDirectory)..\..\x64\Tests\CacheRoot\$(Configuration)\$(CacheRootTestVariant)\</OutDir>
-    <IntDir>$(MSBuildThisFileDirectory)..\..\x64\Tests\CacheRoot\obj\$(Configuration)\$(CacheRootTestVariant)\</IntDir>
+    <OutDir>$(MiniMapLibBinDir)Tests\CacheRoot\$(CacheRootTestVariant)\</OutDir>
+    <IntDir>$(MiniMapLibObjDir)$(CacheRootTestVariant)\</IntDir>
     <TargetName>CacheRootTests</TargetName>
-    <MiniMapLibArchive>$(MSBuildThisFileDirectory)..\..\x64\$(Configuration)\MiniMapLib.lib</MiniMapLibArchive>
+    <MiniMapLibArchive>$(MiniMapLibBinDir)MiniMapLib.lib</MiniMapLibArchive>
     <MiniMapLibIncludeRoot>$(MSBuildThisFileDirectory)..\..\Src</MiniMapLibIncludeRoot>
     <CacheRootReferenceDirectory Condition="'$(CacheRootReferenceDirectory)'==''"></CacheRootReferenceDirectory>
   </PropertyGroup>
@@ -44,7 +45,7 @@
     <ClCompile><PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(CacheRootReferenceDirectory)'==''">
-    <Link><AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)..\..\x64\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>$(MiniMapLibArchive);bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><AdditionalLibraryDirectories>$(MiniMapLibBinDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>$(MiniMapLibArchive);bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(CacheRootReferenceDirectory)'!=''">
     <ClCompile><PreprocessorDefinitions>CACHE_ROOT_REFERENCE_BUILD;MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
