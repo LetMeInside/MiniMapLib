@@ -10,7 +10,7 @@
 class BuildingSpriteReadbackRowsTests final
 {
 	public:
-	using PixelRows = Services::Map::Buildings::Capture::Reusable::BuildingSpriteReadbackPixelRows;
+	using PixelRows = Services::Map::Buildings::Capture::BuildingSpriteReadbackPixelRows;
 
 	static bool Check(bool condition, const char* message)
 	{

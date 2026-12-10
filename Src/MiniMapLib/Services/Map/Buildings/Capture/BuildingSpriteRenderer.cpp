@@ -25,7 +25,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	static CaptureFieldOffsets g_captureFieldOffsets{};
 

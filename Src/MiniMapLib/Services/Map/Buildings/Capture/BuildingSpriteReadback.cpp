@@ -45,7 +45,7 @@
 
 #include <atomic>
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Owns callback readback state while borrowing the target resource until RHI acquisition.
 	 * The renderer keeps the target rooted and unreinitialized through callback retirement.

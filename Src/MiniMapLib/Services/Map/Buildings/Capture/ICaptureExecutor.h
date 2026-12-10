@@ -1,7 +1,7 @@
 /**
  * @file ICaptureExecutor.h
  * Defines the narrow request-queue seam between reusable sprite scheduling and
- * the host-owned native capture executor.
+ * the service-owned capture executor implementation.
  */
 #pragma once
 
@@ -14,8 +14,8 @@ namespace Services::Map::Buildings::Capture
 	/**
 	 * Executes already-owned sprite capture requests and reports their terminal
 	 * feedback without exposing native capture resources to the reusable scheduler.
-	 * The host owns the implementation; the BuildingMap service borrows it for the
-	 * same lifetime as its scheduling state.
+	 * The BuildingMap service owns the implementation; host lifecycle code may
+	 * retain a borrowed pointer only while that service remains alive.
 	 */
 	class ICaptureExecutor
 	{

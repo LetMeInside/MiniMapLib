@@ -39,7 +39,7 @@ namespace Services::Map::Buildings::Scheduling
 	class SpriteRequestQueue;
 }
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Plain offsets and masks copied at Client admission and cleared after renderer shutdown. */
 	struct CaptureFieldOffsets

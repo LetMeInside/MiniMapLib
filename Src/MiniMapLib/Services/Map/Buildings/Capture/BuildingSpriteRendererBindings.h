@@ -16,7 +16,7 @@ class USceneCaptureComponent2D;
 class USceneComponent;
 class UTextureRenderTarget2D;
 class UWorld;
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Carries the existing private-world initialization values without SDK layout assumptions. */
 	struct BuildingWorldInitialization final

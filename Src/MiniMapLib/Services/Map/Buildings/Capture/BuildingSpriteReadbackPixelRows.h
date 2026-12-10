@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Owns the pure CPU row-copy operation shared by production readback and standalone tests. */
 	class BuildingSpriteReadbackPixelRows final

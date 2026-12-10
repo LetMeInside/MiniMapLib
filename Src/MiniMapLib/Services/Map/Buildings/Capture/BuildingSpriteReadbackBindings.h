@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Supplies host-resolved native calls while the library owns readback sequencing and lifetime. */
 	struct BuildingSpriteReadbackBindings final

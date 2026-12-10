@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Reads or updates fields using host-validated offsets without describing Unreal object layouts. */
 	class BuildingCaptureFieldAccess final

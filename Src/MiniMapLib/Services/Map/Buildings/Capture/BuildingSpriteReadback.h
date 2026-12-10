@@ -12,7 +12,7 @@ class FRHIGPUFence;
 class FRHIGPUTextureReadback;
 class FRHITexture;
 
-namespace Services::Map::Buildings::Capture::Reusable
+namespace Services::Map::Buildings::Capture
 {
 	/** Borrows the renderer-rooted target RHI texture and owns one readback until pixels are copied or retirement is uncertain.
 	 * Callers advance and inspect this object on the service thread. Render-command state

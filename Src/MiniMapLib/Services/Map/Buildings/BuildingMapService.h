@@ -80,7 +80,7 @@ namespace Services::Map::Buildings
 		 * @param cacheRoot Absolute application-wide MiniMap/Cache directory.
 		 * @param splinePolicies Direct-indexed policies with reserved entry zero.
 		 * @param collectorFactory Plugin-supplied creator for game-specific collector implementations.
-		 * @param captureExecutor Host-owned implementation of the existing capture queue contract.
+		 * @param captureExecutor Executor implementation transferred to and owned by this service.
 		 * @param textures Host texture backend used for atlas publication.
 		 * @param log Host logger used for existing diagnostics.
 		 * @param atlasExportEnabled Optional host setting queried for Debug atlas exports.
