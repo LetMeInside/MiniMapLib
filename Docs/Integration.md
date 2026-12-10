@@ -13,6 +13,12 @@ MiniMapLib builds as a static library from this source tree. Use the existing C+
 
 In MiniMap, StarRupture-specific MassEntity discovery, generated Game-SDK layouts, fingerprints and address resolution, native callback bindings and native metadata resolution, terrain/asset definitions, configuration, UI, and AlienX texture/canvas adaptation remain host-owned. The reusable Building renderer and readback state machine are library implementations. The [MiniMap documentation](https://github.com/LetMeInside/StarRupture-Plugin-MiniMap/blob/develop/Docs/README.md) describes these boundaries. MainMap resolves MiniMap's [BuildingMap ABI v1](https://github.com/LetMeInside/StarRupture-Plugin-MiniMap/blob/develop/Src/Services/Map/Buildings/BuildingMapServiceABI.h) and copies completed Section images through that export. Its image integration has no direct static-library dependency.
 
+## Native readback binding lifetime
+
+Keep the native binding table, callback code and borrowed context valid and available until outstanding scene commands and asynchronous GPU work retire, native callables and readback objects are destroyed, native allocations are released, RHI references retire, and the renderer and service are destroyed. Viewport closure, gameplay end, a Stop request and callback return can all precede those obligations.
+
+The Building readback preserves an inherited availability-failure branch in `Advance()`. If the binding table becomes unavailable while a readback is pending, the branch can publish failure and resource retirement without checking GPU copy completion or confirming native resource destruction. The library borrows the binding context, so callers must enforce its lifetime. MiniMap's shutdown sequence waits for retirement and service destruction before clearing its native API. Other hosts must maintain the same ordering. The reusable readback does not establish safe retirement if a host invalidates the bindings after submission.
+
 ## Evaluate the source
 
 1. Review the [evaluation license](../LICENSE) and [supported build inputs](Build.md). Use a private environment for builds, CI, debugging, performance testing and integration prototypes under those terms.
