@@ -1,6 +1,5 @@
 // Retains one private GamePreview residency set and serializes fresh captures through its native lifecycle.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingDefinition.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingLevels.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateWorldNative.h>
@@ -368,4 +367,3 @@ namespace Services::Map::Terrain::Capture
 #endif
     };
 }
-#endif

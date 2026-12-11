@@ -1,4 +1,4 @@
-﻿// Owns multi-viewport Section demand and delegates Section work to one scheduler.
+// Owns multi-viewport Section demand and delegates Section work to one scheduler.
 #pragma once
 
 #include <MiniMapLib/Services/Map/Buildings/Capture/ICaptureExecutor.h>
@@ -18,7 +18,7 @@
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include "BuildingScheduler.h"
-#include <MiniMapLib/Services/Map/Buildings/BuildingMapPerformanceDiagnostics.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
 #include <MiniMapLib/Services/Map/Buildings/Rendering/SectionRendering.h>
 #endif
 
@@ -50,84 +50,7 @@ namespace Services::Map::Buildings::Scheduling
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Numeric interval report for coordinator-owned V2 Section scheduling work. */
-	struct SectionSchedulingDiagnosticsSnapshot
-	{
-		/** Repeated elapsed CPU wall-time aggregate; MeanMs is derived by the reporter. */
-		struct Duration
-		{
-			std::uint64_t Samples = 0;
-			double TotalMs = 0.0;
-			double MaxMs = 0.0;
-
-			/** Adds one elapsed CPU wall-time sample to this numeric aggregate. */
-			void Add(double elapsedMs) noexcept
-			{
-				++Samples;
-				TotalMs += elapsedMs;
-				if (elapsedMs > MaxMs)
-				{
-					MaxMs = elapsedMs;
-				}
-			}
-		};
-
-		/** Numeric evidence for the slowest measured incremental Section slice. */
-		struct WorstSectionSlice
-		{
-			bool Present = false;
-			std::int64_t GridX = 0;
-			std::int64_t GridY = 0;
-			double ElapsedMs = 0.0;
-			std::size_t WorkUnitsConsumed = 0;
-			std::uint8_t AdvancementState = 0;
-			BuildingMapPerformanceDiagnostics::PreparationVisitAttribution TaggedOperations;
-		};
-
-		double IntervalMs = 0.0;
-		Duration CoordinatorAdvancement;
-		Duration SpriteAcquisitionAdvancement;
-		Duration SourceSelection;
-		Duration SectionSlice;
-		Duration ScenePreparation;
-		Duration NumericalRendering;
-		Duration DestinationConstruction;
-		Duration OrdinarySprites;
-		Duration OcclusionIndexPreparation;
-		Duration SplineDrawing;
-		Duration OverlaySprites;
-		Duration DestinationFinalization;
-		Duration TransparencyCheck;
-		Duration ImageAdoption;
-		std::uint64_t AdvancementCalls = 0;
-		std::uint64_t SectionSlicesAttempted = 0;
-		std::uint64_t WorkUnitsConsumed = 0;
-		std::uint64_t PendingResults = 0;
-		std::uint64_t WaitingForResourcesResults = 0;
-		std::uint64_t RestartRequiredResults = 0;
-		std::uint64_t AttemptFinishedResults = 0;
-		std::uint64_t SuccessfulImageCommits = 0;
-		std::uint64_t SuccessfulEmptyCommits = 0;
-		std::uint64_t FailedTerminalAttempts = 0;
-		/** Counts advancements that cross their selected allowance in cumulative coordinator time. */
-		std::uint64_t CumulativeAllowanceCrossingEvents = 0;
-		/** Counts advancements that increase cumulative execution beyond their selected allowance. */
-		std::uint64_t CumulativeExecutionOverrunEvents = 0;
-		/** Adds newly accumulated execution above the allowance selected for each advancement. */
-		double CumulativeExecutionOverrunMs = 0.0;
-		/** Largest cumulative execution overrun measured against an advancement's selected allowance. */
-		double MaximumCumulativeExecutionOverrunMs = 0.0;
-		/** Counts calls selecting the larger interactive nominal allowance. */
-		std::uint64_t InteractiveAllowanceCalls = 0;
-		std::uint64_t NoLongerEligibleCoordinates = 0;
-		std::uint64_t SourceSelectionMisses = 0;
-		std::array<std::uint64_t, 4> CommitStatusCounts{};
-		std::array<std::uint64_t, 8> SceneReadinessCounts{};
-		std::array<std::uint64_t, 7> NumericalStatusCounts{};
-		std::uint64_t ExistingImagesRemoved = 0;
-		std::uint64_t ImageChangeNotificationsSent = 0;
-		WorstSectionSlice WorstSlice;
-		BuildingMapPerformanceDiagnostics::PreparationVisitAttribution IntervalOperations;
-	};
+	using SectionSchedulingDiagnosticsSnapshot = ::Services::Map::Buildings::BuildingSectionSchedulingDiagnosticsSnapshot;
 #endif
 
 	/** Tracks deduplicated Section work required by active viewports.

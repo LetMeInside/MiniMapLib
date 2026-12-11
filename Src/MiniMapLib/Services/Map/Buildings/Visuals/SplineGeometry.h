@@ -10,6 +10,7 @@
 #include <limits>
 #include <span>
 #include <vector>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSourceGeometry.h>
 
 namespace Services::Map::Buildings::Visuals
 {
@@ -28,38 +29,6 @@ namespace Services::Map::Buildings::Visuals
 		InvalidCurve,
 		UnsupportedInterpolation,
 		NonFinite
-	};
-
-	/** Represents supported neutral keyed semantics or an explicit unrecognized-mode marker. */
-	enum class KeyedSplineInterpolation : std::uint8_t
-	{
-		Linear,
-		Constant,
-		Cubic,
-		Unsupported
-	};
-
-	/** Supplies one neutral XYZ key with endpoint derivatives and its outgoing interpolation rule.
- * Tangents are derivatives per source-key unit, in the same coordinate basis as Position.
- * Conversion applies no transform to either values or tangents.
-	 * Interpolation on the final key is still validated but has no outgoing segment.
-	 */
-	struct KeyedSplinePoint
-	{
-		double Key = 0.0;
-		std::array<double, 3> Position{};
-		std::array<double, 3> ArriveTangent{};
-		std::array<double, 3> LeaveTangent{};
-		KeyedSplineInterpolation Interpolation = KeyedSplineInterpolation::Linear;
-	};
-
-	/** Borrows an ordered keyed curve for one conversion call and records loop state explicitly.
-	 * The point span remains caller-owned and is never retained by SplineGeometry.
-	 */
-	struct KeyedSplineCurve
-	{
-		std::span<const KeyedSplinePoint> Points;
-		bool IsLooped = false;
 	};
 
 	/** Holds four XYZ Bezier controls, their source-key interval, and interpolation semantics. */

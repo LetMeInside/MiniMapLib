@@ -2,15 +2,11 @@
 // Client builds also route opaque capture requests through the retained private streaming session.
 #pragma once
 #include <atomic>
-#include <chrono>
 
 #include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainImageDelivery.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainCacheTypes.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
-#include <deque>
-#include <functional>
-#include <list>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -20,7 +16,6 @@
 #include <string_view>
 #include <vector>
 #include <filesystem>
-#include <system_error>
 #include <utility>
 
 namespace Services::Map::Terrain
@@ -28,9 +23,7 @@ namespace Services::Map::Terrain
     namespace Cache { class TerrainFileCache; struct TerrainCacheIdentity; }
     namespace Acquisition { class TerrainImageAcquisition; }
     namespace Processing { class TerrainImageProcessing; struct TerrainCaptureComposition; }
-#if defined(MODLOADER_CLIENT_BUILD)
     namespace Capture { class PrivateStreamingSession; struct PrivateStreamingDefinition; }
-#endif
     /** Coordinates registrations and acquisition on one serialized calling thread, with application-scoped cache configuration.
      * Cache IO, clearing and close/drain use independent per-cache exclusion; configuration requires quiescent startup.
      * External provider calls may reenter session/selection/request invalidation. Destruction requires
@@ -128,7 +121,6 @@ namespace Services::Map::Terrain
         /** Requires private native shutdown, then withdraws CPU requests and releases registrations/cache configuration. */
         ~TerrainService();
 
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Admits exact packed BC1 without conversion; moves owned bytes only after metadata validation.
          * Invalid metadata/layout returns no image. Successful admission preserves every compressed byte.
          * Caller relinquishes mutable aliases as required by TerrainImage; allocation exceptions propagate.
@@ -154,9 +146,7 @@ namespace Services::Map::Terrain
          */
         static std::optional<TerrainImage> ExtractImage(const TerrainImage& image,
             std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height);
-#endif
 
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Submits one internal region for the current gameplay generation through an admitted batch.
          * Stable capture residency inputs are converted privately; no capture/image request is submitted.
          * This service retains the native session independently of image requests.
@@ -234,7 +224,7 @@ namespace Services::Map::Terrain
          * Session changes do not clear files.
          */
         bool ConfigureTerrainCache(const CacheConfiguration& configuration);
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         /** Enables optional export after a validated capture completes; disabled by default. */
         void ConfigureCaptureDiagnosticExport(bool enabled) noexcept;
 #endif
@@ -259,9 +249,7 @@ namespace Services::Map::Terrain
         /** Stores an immutable image through the existing atomic file owner. */
         CacheResult StoreCachePage(const Cache::TerrainCacheIdentity& key, const TerrainImage& image,
             const CacheTrace* trace = nullptr) const;
-#endif
 
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Identifies one demanded logical pixel rectangle in the externally selected source.
          * Context must match GetSelection; RequestGeneration is application supplied and strictly
          * increases across submissions in one session. Pixel origins must be BC1-block aligned.
@@ -317,7 +305,7 @@ namespace Services::Map::Terrain
          */
         void AdvanceImageRequests();
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         /** Optional call-local CPU diagnostics. Callbacks are noexcept, observation-only and must not
          * reenter the service. Cache.Context is shared by all callbacks. Nothing is retained after
          * the observed advancement returns; no provider, plugin or timing implementation is required.
@@ -331,7 +319,6 @@ namespace Services::Map::Terrain
         };
         /** Runs the same request advancement with borrowed Debug observation; no scheduling policy changes. */
         void AdvanceImageRequests(const ImageRequestTrace& trace);
-#endif
 #endif
 
         /** Begins valid session, replacing prior registrations; repeating the current session is a no-op.
@@ -369,31 +356,32 @@ namespace Services::Map::Terrain
         std::optional<SelectionCoverage> GetSelectionCoverage() const;
 
     private:
-#if defined(MODLOADER_CLIENT_BUILD)
         friend class Acquisition::TerrainImageAcquisition;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
-        const ImageRequestTrace* imageRequestTrace_ = nullptr;
-#endif
         /** Checks existing session, selected registration and delivery stamp before/after external operations. */
         bool IsRequestCurrent(const Acquisition::TerrainImageAcquisition& request) const noexcept;
         /** Withdraws all CPU requests and the single retained full-source image, with no IO/native calls. */
         void InvalidateImageRequests() noexcept;
 
-        /** One bounded adjacent-request reuse slot; never an open-ended resident tile cache. */
-        struct RetainedSource
-        {
-            Registration Provider;
-            std::shared_ptr<const TerrainImage> Image;
-            ITerrainSourceRetrieval::Inspection Inspection;
-        };
+        /** Borrows the retained source registration without exposing its private aggregate type. */
+        const Registration& GetRetainedSourceProvider() const noexcept;
+        /** Borrows the retained immutable image; no image payload is copied. */
+        const std::shared_ptr<const TerrainImage>& GetRetainedSourceImage() const noexcept;
+        /** Borrows the inspection value paired with the retained source. */
+        const ITerrainSourceRetrieval::Inspection& GetRetainedSourceInspection() const noexcept;
+        /** Replaces the bounded retained source using the same value copies as the old aggregate assignment. */
+        void SetRetainedSource(const Registration& provider,
+            const std::shared_ptr<const TerrainImage>& image,
+            const ITerrainSourceRetrieval::Inspection& inspection);
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        /** Borrows the current call-local trace without exposing the private service state object. */
+        const ImageRequestTrace* GetImageRequestTrace() const noexcept;
 #endif
+
+        /** One bounded adjacent-request reuse slot; never an open-ended resident tile cache. */
+        struct RetainedSource;
         /** Owns one provider and the immutable copied coverage/identity used by the sole registry. */
-        struct Entry
-        {
-            std::shared_ptr<ITerrainDataProvider> Provider;
-            ITerrainDataProvider::Coverage Coverage;
-            std::shared_ptr<const RegistrationIdentity> Identity;
-        };
+        struct Entry;
 
         /** Finds a live local registration without treating matching provider pointers as handle identity. */
         const Entry* FindEntry(const Registration& registration) const noexcept;
@@ -411,7 +399,6 @@ namespace Services::Map::Terrain
         void AdvanceSelectionRevision();
         /** Clears metadata and registration ownership without calling provider acquisition/lifecycle methods. */
         void ClearSession() noexcept;
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Builds the existing page-cache identity from stable capture output metadata. */
         bool CreateCaptureCacheIdentity(const ITerrainDataProvider::CaptureDefinition& definition,
             Cache::TerrainCacheIdentity& identity) const;
@@ -431,54 +418,10 @@ namespace Services::Map::Terrain
         bool GetCaptureDiagnosticPath(const ITerrainDataProvider::CaptureDefinition& definition,
             std::filesystem::path& directory, std::wstring& baseName) const;
 #endif
-#endif
-
-        std::optional<Session> session_;
-        std::vector<Entry> entries_;
-        std::optional<ITerrainDataProvider::Position> physicalPosition_;
-        Registration selectedProvider_;
-        std::string selectedRegionId_;
-        std::uint64_t selectionRevision_ = 0;
-#if defined(MODLOADER_CLIENT_BUILD)
-        std::list<std::shared_ptr<Acquisition::TerrainImageAcquisition>> imageRequests_;
-        std::deque<std::shared_ptr<Acquisition::TerrainImageAcquisition>> pendingImageRequests_;
-        std::optional<TerrainImageDelivery::Stamp> lastRequestStamp_;
-        RetainedSource retainedSource_;
-        bool advancingImages_ = false;
-#endif
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Tracks the single finite cache-first capture collection through the existing session owner. */
-        enum class CaptureBatchPhase
-        {
-            Idle, PendingResidencyAdmission, AwaitingResidency, Capturing, Processing, AwaitingCaptureRetirement
-        };
-        /** Owns queued definitions and indices, borrows native context, and retains at most one unpersisted image. */
-        struct CaptureBatchState
-        {
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            std::chrono::steady_clock::time_point AdmissionStart{};
-            double CacheLockWaitMs = 0.0;
-#endif
-            CaptureBatchStatus Status = CaptureBatchStatus::Idle;
-            CaptureBatchPhase Phase = CaptureBatchPhase::Idle;
-            std::vector<ITerrainDataProvider::CaptureDefinition> Definitions;
-            std::vector<std::size_t> MissingDefinitionIndices;
-            std::size_t NextMissingIndex = 0;
-            std::size_t PassIndex = 0;
-            std::unique_ptr<Processing::TerrainCaptureComposition> Composition;
-            std::shared_ptr<std::atomic_bool> StoreAdmission;
-            std::size_t CompletedImages = 0;
-            std::size_t TotalImages = 0;
-            std::size_t MissingCacheImages = 0;
-            std::size_t InvalidCacheRecords = 0;
-            CacheResult Cache;
-            std::string Error;
-            std::shared_ptr<const TerrainImage> UnpersistedImage;
-            Session Context;
-            Native::WorldHandle GameplayWorld{};
-            Native::TerrainBindings PendingBindings{};
-            bool OwnsStreamingSession = false;
-        };
+        enum class CaptureBatchPhase;
+/** Owns queued definitions and indices, borrows native context, and retains at most one unpersisted image. */
+        struct CaptureBatchState;
         /** Borrows the current logical page while its batch remains active. */
         const ITerrainDataProvider::CaptureDefinition* GetCurrentBatchPage() const noexcept;
         /** Applies one additional slab and mask, leaving inherited page settings intact. */
@@ -547,12 +490,7 @@ namespace Services::Map::Terrain
         bool IsCurrentImageProcessing(const std::string& worldId, std::uint64_t generation) const noexcept;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         /** Accumulates one synchronous cache-lock wait from the existing call-local CacheTrace. */
-        struct CacheLockWaitObservation final
-        {
-            std::chrono::steady_clock::time_point StartedAt{};
-            double WaitMs = 0.0;
-            bool Active = false;
-        };
+        struct CacheLockWaitObservation;
         /** Records only the existing cache-mutex wait boundary without logging from the cache callback. */
         static void ObserveCacheLockWait(void* context, CacheActivity activity, bool entering) noexcept;
         /** Logs worker measurements and outcomes only from the game-thread acceptance path. */
@@ -588,19 +526,8 @@ namespace Services::Map::Terrain
         /** Compares the complete pixel-affecting output and shared residency definitions. */
         static bool HasSameCaptureOutput(const ITerrainDataProvider::CaptureDefinition& left,
             const ITerrainDataProvider::CaptureDefinition& right) noexcept;
-        CaptureBatchState privateCaptureBatch_;
-        bool advancingCaptureBatch_ = false;
-        std::unique_ptr<Processing::TerrainImageProcessing> imageProcessing_;
-        std::uint64_t nextProcessingRequestId_ = 0;
-        std::uint64_t activeProcessingRequestId_ = 0;
-        std::unique_ptr<Cache::TerrainFileCache> fileCache_;
-        std::unique_ptr<Capture::PrivateStreamingSession> privateStreaming_;
-        std::optional<ITerrainDataProvider::CaptureDefinition> privateCaptureDefinition_;
-        CacheResult privateCaptureCacheResult_;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        bool exportCaptureDiagnostics_ = false;
-        std::chrono::steady_clock::time_point privateCaptureStart_{};
-#endif
-#endif
+        /** Owns service implementation state without exposing registry or capture definitions. */
+        struct State;
+        std::unique_ptr<State> state_;
     };
 }

@@ -1,5 +1,4 @@
 // Implements checked generic v3 metadata, provider page naming and encoding-aware tile persistence.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "TerrainCacheRecord.h"
 #include <algorithm>
 #include <array>
@@ -303,4 +302,3 @@ namespace Services::Map::Terrain::Cache
             WriteBytes(stream, image.GetOccupiedBytes());
     }
 }
-#endif

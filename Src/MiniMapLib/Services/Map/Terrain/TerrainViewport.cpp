@@ -4,13 +4,60 @@
 #include <MiniMapLib/Services/Textures.h>
 #include "Processing/TerrainBc1Codec.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <exception>
+#include <list>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace Services::Map::Terrain
 {
+    struct TerrainViewport::Presentation
+    {
+        std::shared_ptr<const TerrainImage> Image;
+        std::size_t ChunkIndex = 0;
+        Presentation* Next = nullptr;
+        MiniMap::Services::OwnedTexture Owner;
+        bool Retired = false;
+        bool Uncertain = false;
+        std::uint64_t RetireAfterRenderFrame = 0;
+    };
+
+    struct TerrainViewport::PresentationGroup
+    {
+        Presentation* First = nullptr;
+        Presentation* Last = nullptr;
+    };
+
+    struct TerrainViewport::ImageSlot
+    {
+        std::string Id;
+        TerrainImageDelivery::Stamp Context;
+        std::string RegionId;
+        std::int64_t Order = 0;
+        std::shared_ptr<const TerrainImage> DesiredImage;
+        bool UploadAttempted = false;
+        PresentationGroup Current;
+        PresentationGroup Staged;
+    };
+
+    struct TerrainViewport::State
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const PresentationTrace* presentationTrace_ = nullptr;
+#endif
+        explicit State(MiniMap::Services::ITextureBackend& textures) noexcept : textures_(textures) {}
+        MiniMap::Services::ITextureBackend& textures_;
+        std::optional<TerrainImageDelivery::Stamp> demand_;
+        View view_;
+        bool nativeOperationInProgress_ = false;
+        std::atomic<std::uint64_t> completedRenderFrames_{0};
+        std::list<std::shared_ptr<ImageSlot>> slots_;
+        std::list<Presentation> presentations_;
+    };
+
     /** Validates finite pixel endpoints in double precision before converting to canvas coordinates. */
     bool TerrainViewport::View::IsValid() const noexcept
     {
@@ -24,12 +71,13 @@ namespace Services::Map::Terrain
     }
 
     /** Retains only the generic application capability; construction is inert. */
-    TerrainViewport::TerrainViewport(MiniMap::Services::ITextureBackend& textures) noexcept : textures_(textures) {}
+    TerrainViewport::TerrainViewport(MiniMap::Services::ITextureBackend& textures)
+        : state_(std::make_unique<State>(textures)) {}
 
     /** Fails explicitly on a violated lifetime precondition rather than discarding unresolved debt. */
     TerrainViewport::~TerrainViewport()
     {
-        if (nativeOperationInProgress_ || HasReceipts()) std::terminate();
+        if (state_->nativeOperationInProgress_ || HasReceipts()) std::terminate();
     }
 
     /** Uses existing service observation identity verbatim. */
@@ -71,7 +119,7 @@ namespace Services::Map::Terrain
     /** Returns only currently declared demand, without allocating or resurrecting a slot. */
     std::shared_ptr<TerrainViewport::ImageSlot> TerrainViewport::FindSlot(const std::string& slotId) const noexcept
     {
-        for (const auto& slot : slots_)
+        for (const auto& slot : state_->slots_)
             if (slot->Id == slotId) return slot;
         return {};
     }
@@ -83,9 +131,9 @@ namespace Services::Map::Terrain
             !view.IsValid()) return false;
         auto nextSelection = selection;
         nextSelection.RequestGeneration = 0;
-        if (!demand_ || !SameSelection(*demand_, selection)) Withdraw();
-        demand_ = std::move(nextSelection);
-        view_ = view;
+        if (!state_->demand_ || !SameSelection(*state_->demand_, selection)) Withdraw();
+        state_->demand_ = std::move(nextSelection);
+        state_->view_ = view;
         return true;
     }
 
@@ -93,7 +141,7 @@ namespace Services::Map::Terrain
     bool TerrainViewport::DeclareSlot(std::string slotId, const TerrainImageDelivery::Stamp& context,
         std::string regionId, std::int64_t order)
     {
-        if (slotId.empty() || !demand_ || !SameSelection(*demand_, context) ||
+        if (slotId.empty() || !state_->demand_ || !SameSelection(*state_->demand_, context) ||
             !context.RequestGeneration) return false;
         auto nextContext = context;
         auto slot = FindSlot(slotId);
@@ -102,7 +150,7 @@ namespace Services::Map::Terrain
         {
             slot = std::make_shared<ImageSlot>();
             slot->Id = std::move(slotId);
-            slots_.push_back(slot);
+            state_->slots_.push_back(slot);
         }
         if (!SameStamp(slot->Context, context) || slot->RegionId != regionId)
         {
@@ -114,7 +162,7 @@ namespace Services::Map::Terrain
         slot->Context = std::move(nextContext);
         slot->RegionId = std::move(regionId);
         slot->Order = order;
-        if (orderChanged) slots_.sort(SlotPrecedes);
+        if (orderChanged) state_->slots_.sort(SlotPrecedes);
         return true;
     }
 
@@ -161,14 +209,14 @@ namespace Services::Map::Terrain
     /** Admits at most one occupied chunk and preserves the previous publication during replacement. */
     TerrainViewport::UploadResult TerrainViewport::Upload(const std::string& slotId)
     {
-        if (nativeOperationInProgress_) return UploadResult::Busy;
+        if (state_->nativeOperationInProgress_) return UploadResult::Busy;
         const auto slot = FindSlot(slotId);
         if (!slot || !slot->DesiredImage || slot->DesiredImage->IsEmpty()) return UploadResult::NoImage;
         const auto& image = *slot->DesiredImage;
         if (slot->Current.First && SameImage(*slot->Current.First->Image, image))
             return UploadResult::Unchanged;
         if (slot->UploadAttempted) return UploadResult::AlreadyAttempted;
-        if (!textures_.Available()) return UploadResult::Unavailable;
+        if (!state_->textures_.Available()) return UploadResult::Unavailable;
         const auto start = slot->Staged.Last ? slot->Staged.Last->ChunkIndex + 1u : 0u;
         return UploadChunk(slot, FindOccupiedChunk(image, start));
     }
@@ -187,7 +235,7 @@ namespace Services::Map::Terrain
         if (image->GetEncoding() == TerrainImage::Encoding::Bc1)
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            PresentationTrace::Scope decoding(presentationTrace_, PresentationTrace::Activity::Decode);
+            PresentationTrace::Scope decoding(state_->presentationTrace_, PresentationTrace::Activity::Decode);
 #endif
             if (!Processing::TerrainBc1Codec::Decode(uploadPixels, dimension, dimension, decodedPixels, true))
             {
@@ -197,21 +245,21 @@ namespace Services::Map::Terrain
             }
             uploadPixels = decodedPixels;
         }
-        presentations_.emplace_back();
-        auto& candidate = presentations_.back();
+        state_->presentations_.emplace_back();
+        auto& candidate = state_->presentations_.back();
         candidate.Image = image;
         candidate.ChunkIndex = chunkIndex;
         slot->UploadAttempted = true;
         const MiniMap::Services::TextureSize size{dimension, dimension};
-        nativeOperationInProgress_ = true;
+        state_->nativeOperationInProgress_ = true;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        PresentationTrace::Scope uploading(presentationTrace_, PresentationTrace::Activity::Upload);
+        PresentationTrace::Scope uploading(state_->presentationTrace_, PresentationTrace::Activity::Upload);
 #endif
-        const auto result = textures_.UploadRGBA(uploadPixels, size, {{}, size}, candidate.Owner);
+        const auto result = state_->textures_.UploadRGBA(uploadPixels, size, {{}, size}, candidate.Owner);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         uploading.End();
 #endif
-        nativeOperationInProgress_ = false;
+        state_->nativeOperationInProgress_ = false;
         return FinishUpload(candidate, result, slot, context, regionId);
     }
 
@@ -248,7 +296,7 @@ namespace Services::Map::Terrain
         // Retry only when the backend reports unavailability with no ownership obligation.
         if (result == MiniMap::Services::UploadState::Unavailable && !candidate.Owner.HasRecord())
         {
-            presentations_.pop_back();
+            state_->presentations_.pop_back();
             if (!current) return UploadResult::Superseded;
             slot->UploadAttempted = false;
             return UploadResult::Unavailable;
@@ -258,14 +306,14 @@ namespace Services::Map::Terrain
         candidate.Uncertain = !validated && candidate.Owner.HasRecord();
         if (candidate.Uncertain) return UploadResult::Retained;
         if (candidate.Owner.HasRecord()) return UploadResult::Superseded;
-        presentations_.pop_back();
+        state_->presentations_.pop_back();
         return UploadResult::Rejected;
     }
 
     /** Removes publication immediately while retaining receipt ownership through CPU draw grace. */
     void TerrainViewport::RetirePresentations(PresentationGroup& group) noexcept
     {
-        const auto retireAfter = completedRenderFrames_.load(std::memory_order_relaxed) + 3;
+        const auto retireAfter = state_->completedRenderFrames_.load(std::memory_order_relaxed) + 3;
         auto* presentation = std::exchange(group, {}).First;
         while (presentation)
         {
@@ -279,7 +327,7 @@ namespace Services::Map::Terrain
     bool TerrainViewport::BuildQuad(const Presentation& presentation,
         MiniMap::Services::Quad& positions) const noexcept
     {
-        if (!view_.IsValid()) return false;
+        if (!state_->view_.IsValid()) return false;
         const auto& image = *presentation.Image;
         const auto& registration = image.GetRegistration();
         const auto tileX = presentation.ChunkIndex % image.GetChunkColumns();
@@ -292,10 +340,10 @@ namespace Services::Map::Terrain
         {
             const auto world = registration.ImageToWorld((static_cast<double>(tileX) + corners[index].X) * tileU,
                 (static_cast<double>(tileY) + corners[index].Y) * tileV);
-            const auto local = view_.WorldFromViewport.WorldToImage(world);
+            const auto local = state_->view_.WorldFromViewport.WorldToImage(world);
             if (!local) return false;
-            const double x = view_.X + local->X * view_.Width;
-            const double y = view_.Y + local->Y * view_.Height;
+            const double x = state_->view_.X + local->X * state_->view_.Width;
+            const double y = state_->view_.Y + local->Y * state_->view_.Height;
             if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > maximum || std::abs(y) > maximum)
                 return false;
             positions[index] = {static_cast<float>(x), static_cast<float>(y)};
@@ -306,14 +354,14 @@ namespace Services::Map::Terrain
     /** Draws each independently registered image under one shared, exception-balanced canvas clip. */
     bool TerrainViewport::Draw(MiniMap::Services::ICanvas& canvas) const
     {
-        if (nativeOperationInProgress_ || !demand_ || slots_.empty()) return false;
+        if (state_->nativeOperationInProgress_ || !state_->demand_ || state_->slots_.empty()) return false;
         bool drawn = false;
         const auto layer = MiniMap::Services::DrawLayer::Window;
         const MiniMap::Services::Quad uv{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
-        canvas.PushClip(layer, {view_.X, view_.Y}, {view_.X + view_.Width, view_.Y + view_.Height}, true);
+        canvas.PushClip(layer, {state_->view_.X, state_->view_.Y}, {state_->view_.X + state_->view_.Width, state_->view_.Y + state_->view_.Height}, true);
         try
         {
-            for (const auto& slot : slots_)
+            for (const auto& slot : state_->slots_)
             {
                 for (const auto* presentation = slot->Current.First; presentation;
                     presentation = presentation->Next)
@@ -338,18 +386,18 @@ namespace Services::Map::Terrain
     /** Counts completed CPU render callbacks only; the texture backend owns actual GPU fences. */
     void TerrainViewport::CompleteRenderFrame() noexcept
     {
-        completedRenderFrames_.fetch_add(1, std::memory_order_relaxed);
+        state_->completedRenderFrames_.fetch_add(1, std::memory_order_relaxed);
     }
 
     /** Removes demand before any later delivery can recreate the withdrawn presentation. */
     void TerrainViewport::WithdrawSlot(const std::string& slotId) noexcept
     {
-        for (auto entry = slots_.begin(); entry != slots_.end(); ++entry)
+        for (auto entry = state_->slots_.begin(); entry != state_->slots_.end(); ++entry)
         {
             if ((*entry)->Id != slotId) continue;
             RetirePresentations((*entry)->Current);
             RetirePresentations((*entry)->Staged);
-            slots_.erase(entry);
+            state_->slots_.erase(entry);
             return;
         }
     }
@@ -357,49 +405,49 @@ namespace Services::Map::Terrain
     /** Invalidates every slot while retaining the single existing receipt ledger for draining. */
     void TerrainViewport::Withdraw() noexcept
     {
-        demand_.reset();
-        for (const auto& slot : slots_)
+        state_->demand_.reset();
+        for (const auto& slot : state_->slots_)
         {
             RetirePresentations(slot->Current);
             RetirePresentations(slot->Staged);
         }
-        slots_.clear();
+        state_->slots_.clear();
     }
 
     /** Retains unavailable receipts; blocks replay of uncertain ownership and erases only returned debt. */
     bool TerrainViewport::DrainRetirements(bool drawsDetached) noexcept
     {
-        if (nativeOperationInProgress_) return false;
-        nativeOperationInProgress_ = true;
-        for (auto entry = presentations_.begin(); entry != presentations_.end();)
+        if (state_->nativeOperationInProgress_) return false;
+        state_->nativeOperationInProgress_ = true;
+        for (auto entry = state_->presentations_.begin(); entry != state_->presentations_.end();)
         {
             if (!entry->Retired || entry->Uncertain || (!drawsDetached &&
-                completedRenderFrames_.load(std::memory_order_relaxed) < entry->RetireAfterRenderFrame))
+                state_->completedRenderFrames_.load(std::memory_order_relaxed) < entry->RetireAfterRenderFrame))
             {
                 ++entry;
                 continue;
             }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            PresentationTrace::Scope releasing(presentationTrace_, PresentationTrace::Activity::Release);
+            PresentationTrace::Scope releasing(state_->presentationTrace_, PresentationTrace::Activity::Release);
 #endif
-            const auto result = textures_.Release(entry->Owner);
+            const auto result = state_->textures_.Release(entry->Owner);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             releasing.End();
-            if (presentationTrace_ && presentationTrace_->Released)
-                presentationTrace_->Released(presentationTrace_->Context, result,
+            if (state_->presentationTrace_ && state_->presentationTrace_->Released)
+                state_->presentationTrace_->Released(state_->presentationTrace_->Context, result,
                     (result == MiniMap::Services::ReleaseState::Returned ||
                         result == MiniMap::Services::ReleaseState::Empty) && !entry->Owner.HasRecord());
 #endif
             if ((result == MiniMap::Services::ReleaseState::Returned ||
                 result == MiniMap::Services::ReleaseState::Empty) && !entry->Owner.HasRecord())
-                entry = presentations_.erase(entry);
+                entry = state_->presentations_.erase(entry);
             else
             {
                 entry->Uncertain = result == MiniMap::Services::ReleaseState::OwnershipUncertain;
                 ++entry;
             }
         }
-        nativeOperationInProgress_ = false;
+        state_->nativeOperationInProgress_ = false;
         return !HasReceipts();
     }
 
@@ -407,17 +455,17 @@ namespace Services::Map::Terrain
     /** Keeps observer lifetime outside the same upload/reentrancy contract used by ordinary callers. */
     TerrainViewport::UploadResult TerrainViewport::Upload(const std::string& slotId, const PresentationTrace& trace)
     {
-        if (nativeOperationInProgress_) return UploadResult::Busy;
-        presentationTrace_ = &trace;
+        if (state_->nativeOperationInProgress_) return UploadResult::Busy;
+        state_->presentationTrace_ = &trace;
         try
         {
             const auto result = Upload(slotId);
-            presentationTrace_ = nullptr;
+            state_->presentationTrace_ = nullptr;
             return result;
         }
         catch (...)
         {
-            presentationTrace_ = nullptr;
+            state_->presentationTrace_ = nullptr;
             throw;
         }
     }
@@ -425,10 +473,10 @@ namespace Services::Map::Terrain
     /** Observes the same release loop without changing grace, receipt retention or uncertainty handling. */
     bool TerrainViewport::DrainRetirements(bool drawsDetached, const PresentationTrace& trace) noexcept
     {
-        if (nativeOperationInProgress_) return false;
-        presentationTrace_ = &trace;
+        if (state_->nativeOperationInProgress_) return false;
+        state_->presentationTrace_ = &trace;
         const bool result = DrainRetirements(drawsDetached);
-        presentationTrace_ = nullptr;
+        state_->presentationTrace_ = nullptr;
         return result;
     }
 #endif
@@ -436,7 +484,7 @@ namespace Services::Map::Terrain
     /** Includes unresolved debt even after explicit withdrawal or backend draw-identity invalidation. */
     bool TerrainViewport::HasReceipts() const noexcept
     {
-        for (const auto& presentation : presentations_)
+        for (const auto& presentation : state_->presentations_)
             if (presentation.Owner.HasRecord()) return true;
         return false;
     }

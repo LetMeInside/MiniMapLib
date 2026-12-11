@@ -1,7 +1,6 @@
 #pragma once
 
 // Establishes the target game's UE 5.6.1 Shipping ABI for client-only genuine Unreal translation units.
-#if defined(MODLOADER_CLIENT_BUILD)
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #define NOGDI
@@ -60,4 +59,3 @@
 
 #include <Templates/Function.h>
 #include <Stats/Stats.h>
-#endif

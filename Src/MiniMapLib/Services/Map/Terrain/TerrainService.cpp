@@ -1,52 +1,162 @@
-// Coordinates terrain selection, immutable encoded-image delivery and opaque private capture-session requests.
-// Native capture and residency operations remain owned by the existing capture session classes.
+// Coordinates terrain selection, immutable encoded-image delivery and opaque private capture-session_ requests.
+// Native capture and residency operations remain owned by the existing capture session_ classes.
 #include "TerrainService.h"
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingDefinition.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingSession.h>
-#endif
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
 #include "Acquisition/TerrainImageAcquisition.h"
 #include <MiniMapLib/Services/Map/Terrain/Processing/TerrainBc1Codec.h>
 #include "Processing/TerrainImageProcessing.h"
-#endif
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainCacheRecord.h>
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainFileCache.h>
-#endif
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <cstdarg>
 #include <cstdio>
-#endif
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <chrono>
 #include <string_view>
 #endif
 
 #include <limits>
 #include <algorithm>
+#include <atomic>
+#include <deque>
+#include <list>
 #include <stdexcept>
 #include <utility>
 
 namespace Services::Map::Terrain
 {
+    struct TerrainService::RetainedSource
+    {
+        Registration Provider;
+        std::shared_ptr<const TerrainImage> Image;
+        ITerrainSourceRetrieval::Inspection Inspection;
+    };
+
+    struct TerrainService::Entry
+    {
+        std::shared_ptr<ITerrainDataProvider> Provider;
+        ITerrainDataProvider::Coverage Coverage;
+        std::shared_ptr<const RegistrationIdentity> Identity;
+    };
+
+    enum class TerrainService::CaptureBatchPhase
+    {
+        Idle, PendingResidencyAdmission, AwaitingResidency, Capturing, Processing, AwaitingCaptureRetirement
+    };
+
+    struct TerrainService::CaptureBatchState
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        std::chrono::steady_clock::time_point AdmissionStart{};
+        double CacheLockWaitMs = 0.0;
+#endif
+        CaptureBatchStatus Status = CaptureBatchStatus::Idle;
+        CaptureBatchPhase Phase = CaptureBatchPhase::Idle;
+        std::vector<ITerrainDataProvider::CaptureDefinition> Definitions;
+        std::vector<std::size_t> MissingDefinitionIndices;
+        std::size_t NextMissingIndex = 0;
+        std::size_t PassIndex = 0;
+        std::unique_ptr<Processing::TerrainCaptureComposition> Composition;
+        std::shared_ptr<std::atomic_bool> StoreAdmission;
+        std::size_t CompletedImages = 0;
+        std::size_t TotalImages = 0;
+        std::size_t MissingCacheImages = 0;
+        std::size_t InvalidCacheRecords = 0;
+        CacheResult Cache;
+        std::string Error;
+        std::shared_ptr<const TerrainImage> UnpersistedImage;
+        Session Context;
+        Native::WorldHandle GameplayWorld{};
+        Native::TerrainBindings PendingBindings{};
+        bool OwnsStreamingSession = false;
+    };
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+    struct TerrainService::CacheLockWaitObservation final
+    {
+        std::chrono::steady_clock::time_point StartedAt{};
+        double WaitMs = 0.0;
+        bool Active = false;
+    };
+#endif
+
+    struct TerrainService::State
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const ImageRequestTrace* imageRequestTrace_ = nullptr;
+#endif
+        std::optional<Session> session_;
+        std::vector<Entry> entries_;
+        std::optional<ITerrainDataProvider::Position> physicalPosition_;
+        Registration selectedProvider_;
+        std::string selectedRegionId_;
+        std::uint64_t selectionRevision_ = 0;
+        std::list<std::shared_ptr<Acquisition::TerrainImageAcquisition>> imageRequests_;
+        std::deque<std::shared_ptr<Acquisition::TerrainImageAcquisition>> pendingImageRequests_;
+        std::optional<TerrainImageDelivery::Stamp> lastRequestStamp_;
+        RetainedSource retainedSource_;
+        bool advancingImages_ = false;
+        CaptureBatchState privateCaptureBatch_;
+        bool advancingCaptureBatch_ = false;
+        std::unique_ptr<Processing::TerrainImageProcessing> imageProcessing_;
+        std::uint64_t nextProcessingRequestId_ = 0;
+        std::uint64_t activeProcessingRequestId_ = 0;
+        std::unique_ptr<Cache::TerrainFileCache> fileCache_;
+        std::unique_ptr<Capture::PrivateStreamingSession> privateStreaming_;
+        std::optional<ITerrainDataProvider::CaptureDefinition> privateCaptureDefinition_;
+        CacheResult privateCaptureCacheResult_;
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        bool exportCaptureDiagnostics_ = false;
+        std::chrono::steady_clock::time_point privateCaptureStart_{};
+#endif
+    };
+
+    /** Returns the existing retained source registration by reference for the friend acquisition implementation. */
+    const TerrainService::Registration& TerrainService::GetRetainedSourceProvider() const noexcept
+    {
+        return state_->retainedSource_.Provider;
+    }
+
+    /** Returns the existing shared immutable image owner by reference without copying its payload. */
+    const std::shared_ptr<const TerrainImage>& TerrainService::GetRetainedSourceImage() const noexcept
+    {
+        return state_->retainedSource_.Image;
+    }
+
+    /** Returns the existing source inspection by reference for exact retained-source validation. */
+    const ITerrainSourceRetrieval::Inspection& TerrainService::GetRetainedSourceInspection() const noexcept
+    {
+        return state_->retainedSource_.Inspection;
+    }
+
+    /** Stores the same three copied values as the former retained-source aggregate assignment. */
+    void TerrainService::SetRetainedSource(const Registration& provider,
+        const std::shared_ptr<const TerrainImage>& image,
+        const ITerrainSourceRetrieval::Inspection& inspection)
+    {
+        state_->retainedSource_ = {provider, image, inspection};
+    }
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+    /** Returns the call-local diagnostics pointer stored in this service's opaque state. */
+    const TerrainService::ImageRequestTrace* TerrainService::GetImageRequestTrace() const noexcept
+    {
+        return state_->imageRequestTrace_;
+    }
+#endif
+
     /** Creates inert metadata/cache ownership without touching the filesystem or constructing providers. */
-    TerrainService::TerrainService() = default;
+    TerrainService::TerrainService() : state_(std::make_unique<State>()) {}
 
     /** Releases CPU state; the application first acknowledges private native shutdown and drains cache operations. */
     TerrainService::~TerrainService()
     {
-#if defined(MODLOADER_CLIENT_BUILD)
-        if (imageProcessing_)
-            imageProcessing_->Stop();
-#endif
-#if defined(MODLOADER_CLIENT_BUILD)
+        if (state_->imageProcessing_)
+            state_->imageProcessing_->Stop();
         InvalidateImageRequests();
-#endif
     }
 
-#if defined(MODLOADER_CLIENT_BUILD)
 
     /** Copies one stable private-streaming admission rejection code and reports failure. */
     bool TerrainService::RejectPrivateStreaming(std::string* rejectionReason, const char* reason)
@@ -90,13 +200,13 @@ namespace Services::Map::Terrain
     {
         if (rejectionReason)
             rejectionReason->clear();
-        if (!session_)
-            return RejectPrivateStreaming(rejectionReason, "gameplay-session-unavailable");
-        if (!imageProcessing_)
+        if (!state_->session_)
+            return RejectPrivateStreaming(rejectionReason, "gameplay-session_-unavailable");
+        if (!state_->imageProcessing_)
             return RejectPrivateStreaming(rejectionReason, "image-processing-worker-unavailable");
-        if (privateStreaming_)
-            return RejectPrivateStreaming(rejectionReason, "private-streaming-session-already-owned");
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Running && !advancingCaptureBatch_)
+        if (state_->privateStreaming_)
+            return RejectPrivateStreaming(rejectionReason, "private-streaming-session_-already-owned");
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running && !state_->advancingCaptureBatch_)
             return RejectPrivateStreaming(rejectionReason, "capture-batch-submission-outside-advancement");
         const char* conversionRejection = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -131,29 +241,29 @@ namespace Services::Map::Terrain
         const ITerrainDataProvider::CaptureDefinition& residencyDefinition,
         Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings, std::string* rejectionReason)
     {
-        privateStreaming_ = std::make_unique<Capture::PrivateStreamingSession>();
+        state_->privateStreaming_ = std::make_unique<Capture::PrivateStreamingSession>();
         const char* submitRejection = nullptr;
-        const bool accepted = privateStreaming_->Submit(std::move(definition), gameplayWorld, session_->Generation,
+        const bool accepted = state_->privateStreaming_->Submit(std::move(definition), gameplayWorld, state_->session_->Generation,
             residencyDefinition, bindings, &submitRejection);
         if (!accepted && rejectionReason)
         {
-            const auto& sessionReason = privateStreaming_->GetReason();
+            const auto& sessionReason = state_->privateStreaming_->GetReason();
             if (!sessionReason.empty())
                 *rejectionReason = sessionReason;
             else if (submitRejection)
                 *rejectionReason = submitRejection;
             else
-                *rejectionReason = "private-session-submit-not-accepted";
+                *rejectionReason = "private-session_-submit-not-accepted";
         }
-        if (!accepted && privateStreaming_->GetStatus() == Capture::PrivateStreamingSession::Status::Inactive &&
-            privateStreaming_->TryShutdown())
+        if (!accepted && state_->privateStreaming_->GetStatus() == Capture::PrivateStreamingSession::Status::Inactive &&
+            state_->privateStreaming_->TryShutdown())
         {
-            privateStreaming_.reset();
+            state_->privateStreaming_.reset();
         }
         return accepted;
     }
 
-    /** Submits one resolved batch pass to its private session and rechecks ownership after native entry. */
+    /** Submits one resolved batch pass to its private session_ and rechecks ownership after native entry. */
     bool TerrainService::SubmitPrivateCapturePass(const ITerrainDataProvider::CaptureDefinition& definition,
         const char** rejectionReason, bool* deferred)
     {
@@ -161,25 +271,25 @@ namespace Services::Map::Terrain
             *rejectionReason = nullptr;
         if (deferred)
             *deferred = false;
-        if (!session_ || !imageProcessing_ || imageProcessing_->IsBusy() || !privateStreaming_)
+        if (!state_->session_ || !state_->imageProcessing_ || state_->imageProcessing_->IsBusy() || !state_->privateStreaming_)
         {
             if (rejectionReason)
                 *rejectionReason = "terrain-service-capture-admission-unavailable";
             return false;
         }
-        const auto batchContext = privateCaptureBatch_.Context;
+        const auto batchContext = state_->privateCaptureBatch_.Context;
         auto admittedDefinition = definition;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto admissionStart = std::chrono::steady_clock::now();
 #endif
-        const bool accepted = privateStreaming_->RequestCapture(
-            definition, session_->Generation, rejectionReason, deferred);
+        const bool accepted = state_->privateStreaming_->RequestCapture(
+            definition, state_->session_->Generation, rejectionReason, deferred);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto* page = GetCurrentBatchPage();
-        const std::size_t pass = page ? privateCaptureBatch_.PassIndex + 1u : 1u;
+        const std::size_t pass = page ? state_->privateCaptureBatch_.PassIndex + 1u : 1u;
         const std::size_t passCount = page ? page->AdditionalPasses.size() + 1u : 1u;
-        if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private capture admission source=%s pass=%zu/%zu gameThreadCallMs=%.2f accepted=%u deferred=%u rejection=%s",
                 definition.Source.SourceId.c_str(), pass, passCount,
@@ -189,12 +299,12 @@ namespace Services::Map::Terrain
 #endif
         if (!accepted)
             return false;
-        if (privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
-            !session_ || *session_ != batchContext) return false;
-        privateCaptureDefinition_ = std::move(admittedDefinition);
-        privateCaptureCacheResult_ = {};
+        if (state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
+            !state_->session_ || *state_->session_ != batchContext) return false;
+        state_->privateCaptureDefinition_ = std::move(admittedDefinition);
+        state_->privateCaptureCacheResult_ = {};
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        privateCaptureStart_ = std::chrono::steady_clock::now();
+        state_->privateCaptureStart_ = std::chrono::steady_clock::now();
 #endif
         return true;
     }
@@ -202,44 +312,44 @@ namespace Services::Map::Terrain
     /** Transfers immutable completed output without exposing the private capture world or native target. */
     std::shared_ptr<const TerrainImage> TerrainService::TakePrivateCaptureImage()
     {
-        if (!privateStreaming_ ||
-            (privateCaptureBatch_.Status == CaptureBatchStatus::Running && !advancingCaptureBatch_)) return nullptr;
-        auto image = privateStreaming_->TakeCompletedImage();
-        if (!image || !privateCaptureDefinition_) return image;
-        const auto& definition = *privateCaptureDefinition_;
+        if (!state_->privateStreaming_ ||
+            (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running && !state_->advancingCaptureBatch_)) return nullptr;
+        auto image = state_->privateStreaming_->TakeCompletedImage();
+        if (!image || !state_->privateCaptureDefinition_) return image;
+        const auto& definition = *state_->privateCaptureDefinition_;
         if (!MatchesCaptureDefinition(*image, definition))
         {
-            privateCaptureCacheResult_ = {CacheStatus::InvalidInput};
-            privateCaptureDefinition_.reset();
+            state_->privateCaptureCacheResult_ = {CacheStatus::InvalidInput};
+            state_->privateCaptureDefinition_.reset();
             return image;
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
-            privateCaptureBatch_.NextMissingIndex == 0 &&
-            privateCaptureBatch_.PendingBindings.LogDiagnostic)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
+            state_->privateCaptureBatch_.NextMissingIndex == 0 &&
+            state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
         {
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                     Native::DiagnosticSeverity::Info,
                     "MiniMap: first immutable terrain image accepted source=%s admissionToImageMs=%.2f",
                     definition.Source.SourceId.c_str(), std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - privateCaptureBatch_.AdmissionStart).count());
+                        std::chrono::steady_clock::now() - state_->privateCaptureBatch_.AdmissionStart).count());
         }
 #endif
-        privateCaptureDefinition_.reset();
+        state_->privateCaptureDefinition_.reset();
         return image;
     }
 
     /** Returns the exact persistence result without changing capture or native ownership. */
     TerrainService::CacheResult TerrainService::GetPrivateCaptureCacheResult() const noexcept
     {
-        return privateCaptureCacheResult_;
+        return state_->privateCaptureCacheResult_;
     }
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
     /** Applies application-owned Debug export configuration without performing file operations. */
     void TerrainService::ConfigureCaptureDiagnosticExport(bool enabled) noexcept
     {
-        exportCaptureDiagnostics_ = enabled;
+        state_->exportCaptureDiagnostics_ = enabled;
     }
 
     /** Retains pre-compression views only when they differ from lossless published RGBA8 pixels. */
@@ -336,7 +446,7 @@ namespace Services::Map::Terrain
             "batch_admission", "");
         const auto admissionStart = std::chrono::steady_clock::now();
 #endif
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Running) return false;
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running) return false;
         std::string validationError;
         bool validBatch = false;
         {
@@ -349,33 +459,33 @@ namespace Services::Map::Terrain
         }
         if (!validBatch)
         {
-            privateCaptureBatch_ = {};
-            privateCaptureBatch_.PendingBindings = bindings;
-            privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
-            privateCaptureBatch_.TotalImages = definitions.size();
-            privateCaptureBatch_.Definitions = definitions;
-            if (session_) privateCaptureBatch_.Context = *session_;
-            privateCaptureBatch_.Error = std::move(validationError);
-            if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
-                LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            state_->privateCaptureBatch_ = {};
+            state_->privateCaptureBatch_.PendingBindings = bindings;
+            state_->privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
+            state_->privateCaptureBatch_.TotalImages = definitions.size();
+            state_->privateCaptureBatch_.Definitions = definitions;
+            if (state_->session_) state_->privateCaptureBatch_.Context = *state_->session_;
+            state_->privateCaptureBatch_.Error = std::move(validationError);
+            if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+                LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                     Native::DiagnosticSeverity::Error,
                     "MiniMap: private terrain capture batch failed during validation: %s",
-                    privateCaptureBatch_.Error.c_str());
-            privateCaptureBatch_.PendingBindings = {};
+                    state_->privateCaptureBatch_.Error.c_str());
+            state_->privateCaptureBatch_.PendingBindings = {};
             return false;
         }
-        privateCaptureBatch_ = {};
-        privateCaptureBatch_.PendingBindings = bindings;
+        state_->privateCaptureBatch_ = {};
+        state_->privateCaptureBatch_.PendingBindings = bindings;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        privateCaptureBatch_.AdmissionStart = admissionStart;
+        state_->privateCaptureBatch_.AdmissionStart = admissionStart;
 #endif
-        privateCaptureBatch_.Status = CaptureBatchStatus::Running;
-        privateCaptureBatch_.TotalImages = definitions.size();
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Running;
+        state_->privateCaptureBatch_.TotalImages = definitions.size();
         try
         {
-            privateCaptureBatch_.Definitions = definitions;
-            privateCaptureBatch_.Context = *session_;
-            privateCaptureBatch_.GameplayWorld = gameplayWorld;
+            state_->privateCaptureBatch_.Definitions = definitions;
+            state_->privateCaptureBatch_.Context = *state_->session_;
+            state_->privateCaptureBatch_.GameplayWorld = gameplayWorld;
             bool cacheAccepted = false;
             {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -398,65 +508,65 @@ namespace Services::Map::Terrain
             throw;
         }
         LogPrivateCaptureBatchCacheSummary();
-        if (privateCaptureBatch_.MissingDefinitionIndices.empty())
+        if (state_->privateCaptureBatch_.MissingDefinitionIndices.empty())
         {
             CompletePrivateCaptureBatchFromCache();
             return true;
         }
-        if (privateStreaming_ || !gameplayWorld || !bindings.Hooks.Context || !bindings.Hooks.Install ||
+        if (state_->privateStreaming_ || !gameplayWorld || !bindings.Hooks.Context || !bindings.Hooks.Install ||
             !bindings.Hooks.Remove || !bindings.CreatePackageLoadRequest)
         {
             FailPrivateCaptureBatch("A current gameplay world and an unused private streaming slot are required.");
             return false;
         }
-        privateCaptureBatch_.Phase = CaptureBatchPhase::PendingResidencyAdmission;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::PendingResidencyAdmission;
         return SubmitPrivateCaptureResidency();
     }
 
     /** Validates page hits with the same complete record identity and exposes only copied batch state. */
     TerrainService::CaptureBatchDelivery TerrainService::GetPrivateCaptureBatchDelivery() const
     {
-        return {privateCaptureBatch_.Status, privateCaptureBatch_.CompletedImages,
-            privateCaptureBatch_.TotalImages, privateCaptureBatch_.MissingCacheImages,
-            privateCaptureBatch_.InvalidCacheRecords, privateCaptureBatch_.Cache,
-            privateCaptureBatch_.Error, privateCaptureBatch_.UnpersistedImage};
+        return {state_->privateCaptureBatch_.Status, state_->privateCaptureBatch_.CompletedImages,
+            state_->privateCaptureBatch_.TotalImages, state_->privateCaptureBatch_.MissingCacheImages,
+            state_->privateCaptureBatch_.InvalidCacheRecords, state_->privateCaptureBatch_.Cache,
+            state_->privateCaptureBatch_.Error, state_->privateCaptureBatch_.UnpersistedImage};
     }
 
     /** Checks one exact immutable definition against cache admission and completed batch progression. */
     TerrainService::CaptureOutputState TerrainService::GetPrivateCaptureOutputState(
         const ITerrainDataProvider::CaptureDefinition& definition) const noexcept
     {
-        if (!session_ || !session_->IsValid())
+        if (!state_->session_ || !state_->session_->IsValid())
             return CaptureOutputState::Unavailable;
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Idle ||
-            privateCaptureBatch_.Context != *session_)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Idle ||
+            state_->privateCaptureBatch_.Context != *state_->session_)
             return CaptureOutputState::AwaitingBatchAdmission;
-        std::size_t definitionIndex = privateCaptureBatch_.Definitions.size();
-        for (std::size_t index = 0; index < privateCaptureBatch_.Definitions.size(); ++index)
+        std::size_t definitionIndex = state_->privateCaptureBatch_.Definitions.size();
+        for (std::size_t index = 0; index < state_->privateCaptureBatch_.Definitions.size(); ++index)
         {
-            if (HasSameCaptureOutput(definition, privateCaptureBatch_.Definitions[index]))
+            if (HasSameCaptureOutput(definition, state_->privateCaptureBatch_.Definitions[index]))
             {
                 definitionIndex = index;
                 break;
             }
         }
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Failed ||
-            privateCaptureBatch_.Status == CaptureBatchStatus::Cancelled)
-            return definitionIndex < privateCaptureBatch_.Definitions.size() ||
-                privateCaptureBatch_.Definitions.empty()
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Failed ||
+            state_->privateCaptureBatch_.Status == CaptureBatchStatus::Cancelled)
+            return definitionIndex < state_->privateCaptureBatch_.Definitions.size() ||
+                state_->privateCaptureBatch_.Definitions.empty()
                 ? CaptureOutputState::CacheReady
                 : CaptureOutputState::Unavailable;
-        if (definitionIndex >= privateCaptureBatch_.Definitions.size())
+        if (definitionIndex >= state_->privateCaptureBatch_.Definitions.size())
             return CaptureOutputState::Unavailable;
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Completed)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Completed)
             return CaptureOutputState::CacheReady;
-        const auto missing = std::find(privateCaptureBatch_.MissingDefinitionIndices.begin(),
-            privateCaptureBatch_.MissingDefinitionIndices.end(), definitionIndex);
-        if (missing == privateCaptureBatch_.MissingDefinitionIndices.end())
+        const auto missing = std::find(state_->privateCaptureBatch_.MissingDefinitionIndices.begin(),
+            state_->privateCaptureBatch_.MissingDefinitionIndices.end(), definitionIndex);
+        if (missing == state_->privateCaptureBatch_.MissingDefinitionIndices.end())
             return CaptureOutputState::CacheReady;
         const auto missingPosition = static_cast<std::size_t>(std::distance(
-            privateCaptureBatch_.MissingDefinitionIndices.begin(), missing));
-        return missingPosition < privateCaptureBatch_.NextMissingIndex
+            state_->privateCaptureBatch_.MissingDefinitionIndices.begin(), missing));
+        return missingPosition < state_->privateCaptureBatch_.NextMissingIndex
             ? CaptureOutputState::CacheReady
             : CaptureOutputState::Generating;
     }
@@ -473,76 +583,76 @@ namespace Services::Map::Terrain
         const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, std::string reason,
         Native::TerrainBindings diagnosticBindings)
     {
-        if (!session_ || privateCaptureBatch_.Status == CaptureBatchStatus::Running ||
-            (privateCaptureBatch_.Context == *session_ &&
-                privateCaptureBatch_.Status != CaptureBatchStatus::Idle))
+        if (!state_->session_ || state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running ||
+            (state_->privateCaptureBatch_.Context == *state_->session_ &&
+                state_->privateCaptureBatch_.Status != CaptureBatchStatus::Idle))
             return;
-        privateCaptureBatch_ = {};
-        privateCaptureBatch_.PendingBindings = diagnosticBindings;
-        privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
-        privateCaptureBatch_.Context = *session_;
-        privateCaptureBatch_.TotalImages = definitions.size();
-        privateCaptureBatch_.Definitions = definitions;
-        privateCaptureBatch_.Error = std::move(reason);
-        if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+        state_->privateCaptureBatch_ = {};
+        state_->privateCaptureBatch_.PendingBindings = diagnosticBindings;
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
+        state_->privateCaptureBatch_.Context = *state_->session_;
+        state_->privateCaptureBatch_.TotalImages = definitions.size();
+        state_->privateCaptureBatch_.Definitions = definitions;
+        state_->privateCaptureBatch_.Error = std::move(reason);
+        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Error,
                 "MiniMap: private terrain capture batch admission failed: %s",
-                privateCaptureBatch_.Error.c_str());
-        privateCaptureBatch_.PendingBindings = {};
+                state_->privateCaptureBatch_.Error.c_str());
+        state_->privateCaptureBatch_.PendingBindings = {};
     }
 
     /** Logs completed cache probe counts after the full output set was inspected successfully. */
     void TerrainService::LogPrivateCaptureBatchCacheSummary() const
     {
-        if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
+        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu cacheLockWaitMs=%.2f",
-                privateCaptureBatch_.TotalImages,
-                privateCaptureBatch_.TotalImages - privateCaptureBatch_.MissingCacheImages,
-                privateCaptureBatch_.MissingCacheImages,
-                privateCaptureBatch_.InvalidCacheRecords, privateCaptureBatch_.CacheLockWaitMs);
+                state_->privateCaptureBatch_.TotalImages,
+                state_->privateCaptureBatch_.TotalImages - state_->privateCaptureBatch_.MissingCacheImages,
+                state_->privateCaptureBatch_.MissingCacheImages,
+                state_->privateCaptureBatch_.InvalidCacheRecords, state_->privateCaptureBatch_.CacheLockWaitMs);
 #else
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu",
-                privateCaptureBatch_.TotalImages,
-                privateCaptureBatch_.TotalImages - privateCaptureBatch_.MissingCacheImages,
-                privateCaptureBatch_.MissingCacheImages,
-                privateCaptureBatch_.InvalidCacheRecords);
+                state_->privateCaptureBatch_.TotalImages,
+                state_->privateCaptureBatch_.TotalImages - state_->privateCaptureBatch_.MissingCacheImages,
+                state_->privateCaptureBatch_.MissingCacheImages,
+                state_->privateCaptureBatch_.InvalidCacheRecords);
 #endif
     }
 
     /** Completes cache-only batches without creating private streaming ownership. */
     void TerrainService::CompletePrivateCaptureBatchFromCache()
     {
-        privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
-        privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
-        if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture batch completed from cache images=%zu totalBatchMs=%.2f",
-                privateCaptureBatch_.CompletedImages, std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - privateCaptureBatch_.AdmissionStart).count());
+                state_->privateCaptureBatch_.CompletedImages, std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - state_->privateCaptureBatch_.AdmissionStart).count());
 #else
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture batch completed from cache images=%zu",
-                privateCaptureBatch_.CompletedImages);
+                state_->privateCaptureBatch_.CompletedImages);
 #endif
-        privateCaptureBatch_.PendingBindings = {};
+        state_->privateCaptureBatch_.PendingBindings = {};
     }
 
     /** Rejects unsupported definitions, duplicate output/page identities and divergent residency requirements. */
     bool TerrainService::ValidatePrivateCaptureBatch(
         const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, std::string& error) const
     {
-        if (!session_ || !session_->IsValid() || definitions.empty())
+        if (!state_->session_ || !state_->session_->IsValid() || definitions.empty())
         {
-            error = "Capture batch requires a current gameplay session and at least one definition.";
+            error = "Capture batch requires a current gameplay session_ and at least one definition.";
             return false;
         }
         std::vector<std::wstring> filenames;
@@ -662,7 +772,7 @@ namespace Services::Map::Terrain
 #else
         (void)cacheLockWaitMs;
 #endif
-        const auto result = fileCache_ ? fileCache_->CheckPage(identity, trace) : CacheResult{};
+        const auto result = state_->fileCache_ ? state_->fileCache_->CheckPage(identity, trace) : CacheResult{};
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         cacheLockWaitMs += lockWait.WaitMs;
 #endif
@@ -674,21 +784,21 @@ namespace Services::Map::Terrain
     /** Separates genuine misses and invalid records from operational lookup failures for each output. */
     bool TerrainService::CheckPrivateCaptureBatchCache()
     {
-        for (std::size_t index = 0; index < privateCaptureBatch_.Definitions.size(); ++index)
+        for (std::size_t index = 0; index < state_->privateCaptureBatch_.Definitions.size(); ++index)
         {
             Cache::TerrainCacheIdentity identity;
-            CreateCaptureCacheIdentity(privateCaptureBatch_.Definitions[index], identity);
+            CreateCaptureCacheIdentity(state_->privateCaptureBatch_.Definitions[index], identity);
             bool complete = false;
             bool invalidRecord = false;
             double cacheLockWaitMs = 0.0;
             const auto result = CheckPrivateCapturePage(identity, complete, invalidRecord, cacheLockWaitMs);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            privateCaptureBatch_.CacheLockWaitMs += cacheLockWaitMs;
+            state_->privateCaptureBatch_.CacheLockWaitMs += cacheLockWaitMs;
 #endif
-            privateCaptureBatch_.Cache = result;
+            state_->privateCaptureBatch_.Cache = result;
             if (complete)
             {
-                ++privateCaptureBatch_.CompletedImages;
+                ++state_->privateCaptureBatch_.CompletedImages;
                 continue;
             }
             if (result.Status != CacheStatus::Miss && !invalidRecord)
@@ -697,9 +807,9 @@ namespace Services::Map::Terrain
                     std::to_string(static_cast<int>(result.Status)) + ".", result);
                 return false;
             }
-            ++privateCaptureBatch_.MissingCacheImages;
-            privateCaptureBatch_.MissingDefinitionIndices.push_back(index);
-            if (invalidRecord) ++privateCaptureBatch_.InvalidCacheRecords;
+            ++state_->privateCaptureBatch_.MissingCacheImages;
+            state_->privateCaptureBatch_.MissingDefinitionIndices.push_back(index);
+            if (invalidRecord) ++state_->privateCaptureBatch_.InvalidCacheRecords;
         }
         return true;
     }
@@ -707,50 +817,50 @@ namespace Services::Map::Terrain
     /** Attempts native admission once and preserves the pending batch only for pre-ownership GC blocks. */
     bool TerrainService::SubmitPrivateCaptureResidency()
     {
-        if (privateStreaming_)
+        if (state_->privateStreaming_)
         {
             FailPrivateCaptureBatch("An unused private streaming slot is required.");
             return false;
         }
-        const auto submittedDefinition = privateCaptureBatch_.Definitions[
-            privateCaptureBatch_.MissingDefinitionIndices.front()];
+        const auto submittedDefinition = state_->privateCaptureBatch_.Definitions[
+            state_->privateCaptureBatch_.MissingDefinitionIndices.front()];
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapTerrainProfile::CaptureAdvancement,
             MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest,
             submittedDefinition.Page.CollectionKey, "batch_admission", "");
 #endif
-        const auto batchContext = privateCaptureBatch_.Context;
+        const auto batchContext = state_->privateCaptureBatch_.Context;
         bool accepted = false;
         std::string submissionRejection;
         try
         {
-            advancingCaptureBatch_ = true;
-            accepted = RequestPrivateStreaming(submittedDefinition, privateCaptureBatch_.GameplayWorld,
-                privateCaptureBatch_.PendingBindings, &submissionRejection);
-            advancingCaptureBatch_ = false;
+            state_->advancingCaptureBatch_ = true;
+            accepted = RequestPrivateStreaming(submittedDefinition, state_->privateCaptureBatch_.GameplayWorld,
+                state_->privateCaptureBatch_.PendingBindings, &submissionRejection);
+            state_->advancingCaptureBatch_ = false;
         }
         catch (const std::exception& error)
         {
-            advancingCaptureBatch_ = false;
-            privateCaptureBatch_.OwnsStreamingSession = privateStreaming_ != nullptr;
-            if (privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
-                session_ && *session_ == batchContext)
+            state_->advancingCaptureBatch_ = false;
+            state_->privateCaptureBatch_.OwnsStreamingSession = state_->privateStreaming_ != nullptr;
+            if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
+                state_->session_ && *state_->session_ == batchContext)
                 FailPrivateCaptureBatch(error.what());
             throw;
         }
         catch (...)
         {
-            advancingCaptureBatch_ = false;
-            privateCaptureBatch_.OwnsStreamingSession = privateStreaming_ != nullptr;
-            if (privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
-                session_ && *session_ == batchContext)
+            state_->advancingCaptureBatch_ = false;
+            state_->privateCaptureBatch_.OwnsStreamingSession = state_->privateStreaming_ != nullptr;
+            if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
+                state_->session_ && *state_->session_ == batchContext)
                 FailPrivateCaptureBatch("Private capture streaming submission threw an unknown exception.");
             throw;
         }
-        privateCaptureBatch_.OwnsStreamingSession = privateStreaming_ != nullptr;
-        if (privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
-            !session_ || *session_ != batchContext) return false;
+        state_->privateCaptureBatch_.OwnsStreamingSession = state_->privateStreaming_ != nullptr;
+        if (state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
+            !state_->session_ || *state_->session_ != batchContext) return false;
         return CompletePrivateCaptureResidencyAdmission(accepted, std::move(submissionRejection));
     }
 
@@ -759,15 +869,15 @@ namespace Services::Map::Terrain
     {
         if (accepted)
         {
-            const auto diagnosticLog = privateCaptureBatch_.PendingBindings.LogDiagnostic;
-            void* const diagnosticContext = privateCaptureBatch_.PendingBindings.DiagnosticContext;
-            privateCaptureBatch_.PendingBindings = {};
-            privateCaptureBatch_.PendingBindings.LogDiagnostic = diagnosticLog;
-            privateCaptureBatch_.PendingBindings.DiagnosticContext = diagnosticContext;
-            privateCaptureBatch_.Phase = CaptureBatchPhase::AwaitingResidency;
+            const auto diagnosticLog = state_->privateCaptureBatch_.PendingBindings.LogDiagnostic;
+            void* const diagnosticContext = state_->privateCaptureBatch_.PendingBindings.DiagnosticContext;
+            state_->privateCaptureBatch_.PendingBindings = {};
+            state_->privateCaptureBatch_.PendingBindings.LogDiagnostic = diagnosticLog;
+            state_->privateCaptureBatch_.PendingBindings.DiagnosticContext = diagnosticContext;
+            state_->privateCaptureBatch_.Phase = CaptureBatchPhase::AwaitingResidency;
             return true;
         }
-        if (!privateStreaming_ &&
+        if (!state_->privateStreaming_ &&
             Capture::PrivateStreamingSession::IsTemporaryAdmissionBlock(rejection.c_str()))
             return true;
         FailPrivateCaptureBatch(rejection.empty()
@@ -779,48 +889,48 @@ namespace Services::Map::Terrain
     /** Advances the finite batch only when existing residency and capture-result contracts permit progress. */
     void TerrainService::AdvancePrivateCaptureBatch()
     {
-        if (advancingCaptureBatch_ || privateCaptureBatch_.Status != CaptureBatchStatus::Running) return;
-        if (!session_ || *session_ != privateCaptureBatch_.Context)
+        if (state_->advancingCaptureBatch_ || state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running) return;
+        if (!state_->session_ || *state_->session_ != state_->privateCaptureBatch_.Context)
         {
-            CancelPrivateCaptureBatch("Gameplay session changed during the capture batch.");
+            CancelPrivateCaptureBatch("Gameplay session_ changed during the capture batch.");
             return;
         }
-        if (privateCaptureBatch_.Phase == CaptureBatchPhase::PendingResidencyAdmission)
+        if (state_->privateCaptureBatch_.Phase == CaptureBatchPhase::PendingResidencyAdmission)
         {
             SubmitPrivateCaptureResidency();
             return;
         }
-        if (!privateStreaming_)
+        if (!state_->privateStreaming_)
         {
             FailPrivateCaptureBatch("Private streaming ownership ended before the capture batch completed.");
             return;
         }
-        if (privateCaptureBatch_.Phase == CaptureBatchPhase::AwaitingResidency)
+        if (state_->privateCaptureBatch_.Phase == CaptureBatchPhase::AwaitingResidency)
         {
             AdvanceCaptureBatchResidency();
             return;
         }
-        if (privateCaptureBatch_.Phase == CaptureBatchPhase::Capturing)
+        if (state_->privateCaptureBatch_.Phase == CaptureBatchPhase::Capturing)
         {
             AdvanceCaptureBatchImage();
             return;
         }
-        if (privateCaptureBatch_.Phase == CaptureBatchPhase::Processing)
+        if (state_->privateCaptureBatch_.Phase == CaptureBatchPhase::Processing)
         {
             AdvanceCaptureBatchImage();
             return;
         }
-        if (privateCaptureBatch_.Phase == CaptureBatchPhase::AwaitingCaptureRetirement &&
-            privateStreaming_->IsCaptureRetired())
+        if (state_->privateCaptureBatch_.Phase == CaptureBatchPhase::AwaitingCaptureRetirement &&
+            state_->privateStreaming_->IsCaptureRetired())
         {
             ContinuePrivateCaptureBatch();
         }
     }
 
-    /** Starts only after the retained session publishes positive Ready residency. */
+    /** Starts only after the retained session_ publishes positive Ready residency. */
     void TerrainService::AdvanceCaptureBatchResidency()
     {
-        const auto status = privateStreaming_->GetStatus();
+        const auto status = state_->privateStreaming_->GetStatus();
         if (status == Capture::PrivateStreamingSession::Status::Ready ||
             status == Capture::PrivateStreamingSession::Status::PreparationReady)
         {
@@ -841,7 +951,7 @@ namespace Services::Map::Terrain
     /** Waits for one existing capture result and consumes it exactly once. */
     void TerrainService::AdvanceCaptureBatchImage()
     {
-        const auto status = privateStreaming_->GetCaptureResultStatus();
+        const auto status = state_->privateStreaming_->GetCaptureResultStatus();
         if (status == Capture::PrivateStreamingSession::CaptureResultStatus::Pending ||
             status == Capture::PrivateStreamingSession::CaptureResultStatus::Processing) return;
         if (status == Capture::PrivateStreamingSession::CaptureResultStatus::ImageAvailable)
@@ -857,7 +967,7 @@ namespace Services::Map::Terrain
 
     const ITerrainDataProvider::CaptureDefinition* TerrainService::GetCurrentBatchPage() const noexcept
     {
-        const auto& batch = privateCaptureBatch_;
+        const auto& batch = state_->privateCaptureBatch_;
         if (batch.Status != CaptureBatchStatus::Running ||
             batch.NextMissingIndex >= batch.MissingDefinitionIndices.size())
             return nullptr;
@@ -867,37 +977,37 @@ namespace Services::Map::Terrain
     /** Submits one missing definition only after the preceding native capture has retired. */
     bool TerrainService::SubmitNextPrivateCapture()
     {
-        if (imageProcessing_ && imageProcessing_->IsBusy())
+        if (state_->imageProcessing_ && state_->imageProcessing_->IsBusy())
             return true;
         const auto* page = GetCurrentBatchPage();
         if (!page)
         {
-            privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
-            privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+            state_->privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
+            state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
             RetirePrivateStreaming();
             return true;
         }
         auto definition = *page;
         definition.AdditionalPasses.clear();
-        if (privateCaptureBatch_.PassIndex != 0)
-            ApplyAdditionalPass(definition, page->AdditionalPasses[privateCaptureBatch_.PassIndex - 1u]);
-        const auto batchContext = privateCaptureBatch_.Context;
+        if (state_->privateCaptureBatch_.PassIndex != 0)
+            ApplyAdditionalPass(definition, page->AdditionalPasses[state_->privateCaptureBatch_.PassIndex - 1u]);
+        const auto batchContext = state_->privateCaptureBatch_.Context;
         bool accepted = false;
         bool deferred = false;
         const char* rejectionReason = nullptr;
         try
         {
-            advancingCaptureBatch_ = true;
+            state_->advancingCaptureBatch_ = true;
             accepted = SubmitPrivateCapturePass(definition, &rejectionReason, &deferred);
-            advancingCaptureBatch_ = false;
+            state_->advancingCaptureBatch_ = false;
         }
         catch (...)
         {
-            advancingCaptureBatch_ = false;
+            state_->advancingCaptureBatch_ = false;
             throw;
         }
-        if (privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
-            !session_ || *session_ != batchContext) return false;
+        if (state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
+            !state_->session_ || *state_->session_ != batchContext) return false;
         if (!accepted)
         {
             if (deferred)
@@ -909,30 +1019,30 @@ namespace Services::Map::Terrain
                 : "The next missing capture was rejected after residency readiness.");
             return false;
         }
-        privateCaptureBatch_.Phase = CaptureBatchPhase::Capturing;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Capturing;
         return true;
     }
 
     /** Preserves a valid image when persistence fails and stops the batch before another capture is submitted. */
     void TerrainService::ConsumePrivateCaptureBatchImage()
     {
-        const auto definitionIndex = privateCaptureBatch_.MissingDefinitionIndices[
-            privateCaptureBatch_.NextMissingIndex];
-        const auto& definition = privateCaptureBatch_.Definitions[definitionIndex];
+        const auto definitionIndex = state_->privateCaptureBatch_.MissingDefinitionIndices[
+            state_->privateCaptureBatch_.NextMissingIndex];
+        const auto& definition = state_->privateCaptureBatch_.Definitions[definitionIndex];
         std::shared_ptr<const TerrainImage> image;
         try
         {
-            advancingCaptureBatch_ = true;
+            state_->advancingCaptureBatch_ = true;
             image = TakePrivateCaptureImage();
-            advancingCaptureBatch_ = false;
+            state_->advancingCaptureBatch_ = false;
         }
         catch (...)
         {
-            advancingCaptureBatch_ = false;
+            state_->advancingCaptureBatch_ = false;
             throw;
         }
         const auto cache = GetPrivateCaptureCacheResult();
-        privateCaptureBatch_.Cache = cache;
+        state_->privateCaptureBatch_.Cache = cache;
         if (!image)
         {
             const auto reason = GetPrivateCaptureResultReason();
@@ -947,89 +1057,89 @@ namespace Services::Map::Terrain
                 std::to_string(static_cast<int>(cache.Status)) + ".", cache, image);
             return;
         }
-        if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture image persisted source=%s completed=%zu/%zu",
-                definition.Source.SourceId.c_str(), privateCaptureBatch_.CompletedImages + 1,
-                privateCaptureBatch_.TotalImages);
-        ++privateCaptureBatch_.CompletedImages;
-        ++privateCaptureBatch_.NextMissingIndex;
-        privateCaptureBatch_.PassIndex = 0;
+                definition.Source.SourceId.c_str(), state_->privateCaptureBatch_.CompletedImages + 1,
+                state_->privateCaptureBatch_.TotalImages);
+        ++state_->privateCaptureBatch_.CompletedImages;
+        ++state_->privateCaptureBatch_.NextMissingIndex;
+        state_->privateCaptureBatch_.PassIndex = 0;
         DiscardCapturePageWork();
-        privateCaptureBatch_.Phase = CaptureBatchPhase::AwaitingCaptureRetirement;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::AwaitingCaptureRetirement;
     }
 
     /** Continues only after the prior capture owner reached its native retirement boundary. */
     void TerrainService::ContinuePrivateCaptureBatch()
     {
-        if (privateCaptureBatch_.NextMissingIndex < privateCaptureBatch_.MissingDefinitionIndices.size())
+        if (state_->privateCaptureBatch_.NextMissingIndex < state_->privateCaptureBatch_.MissingDefinitionIndices.size())
         {
             SubmitNextPrivateCapture();
             return;
         }
-        privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
-        privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
-        if (privateCaptureBatch_.PendingBindings.LogDiagnostic)
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu totalBatchMs=%.2f",
-                privateCaptureBatch_.CompletedImages, privateCaptureBatch_.MissingCacheImages,
+                state_->privateCaptureBatch_.CompletedImages, state_->privateCaptureBatch_.MissingCacheImages,
                 std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - privateCaptureBatch_.AdmissionStart).count());
+                    std::chrono::steady_clock::now() - state_->privateCaptureBatch_.AdmissionStart).count());
 #else
-            LogFormattedDiagnostic(privateCaptureBatch_.PendingBindings,
+            LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
                 "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu",
-                privateCaptureBatch_.CompletedImages, privateCaptureBatch_.MissingCacheImages);
+                state_->privateCaptureBatch_.CompletedImages, state_->privateCaptureBatch_.MissingCacheImages);
 #endif
         RetirePrivateStreaming();
     }
 
-    /** Records terminal logical failure before requesting existing asynchronous session retirement. */
+    /** Records terminal logical failure before requesting existing asynchronous session_ retirement. */
     void TerrainService::FailPrivateCaptureBatch(std::string reason, CacheResult cache,
         std::shared_ptr<const TerrainImage> unpersistedImage)
     {
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Failed)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Failed)
             return;
-        privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
-        privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
-        const auto diagnosticBindings = privateCaptureBatch_.PendingBindings;
-        privateCaptureBatch_.PendingBindings = {};
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+        const auto diagnosticBindings = state_->privateCaptureBatch_.PendingBindings;
+        state_->privateCaptureBatch_.PendingBindings = {};
         DiscardCapturePageWork();
-        privateCaptureBatch_.Error = std::move(reason);
+        state_->privateCaptureBatch_.Error = std::move(reason);
         if (cache.Status != CacheStatus::Unavailable || cache.Error)
-            privateCaptureBatch_.Cache = cache;
-        privateCaptureBatch_.UnpersistedImage = std::move(unpersistedImage);
-        privateCaptureDefinition_.reset();
+            state_->privateCaptureBatch_.Cache = cache;
+        state_->privateCaptureBatch_.UnpersistedImage = std::move(unpersistedImage);
+        state_->privateCaptureDefinition_.reset();
         if (diagnosticBindings.LogDiagnostic)
             LogFormattedDiagnostic(diagnosticBindings, Native::DiagnosticSeverity::Error,
                 "MiniMap: private terrain capture batch failed completed=%zu/%zu reason=%s",
-                privateCaptureBatch_.CompletedImages, privateCaptureBatch_.TotalImages,
-                privateCaptureBatch_.Error.c_str());
-        if (privateCaptureBatch_.OwnsStreamingSession && privateStreaming_)
-            privateStreaming_->RequestRetirement();
+                state_->privateCaptureBatch_.CompletedImages, state_->privateCaptureBatch_.TotalImages,
+                state_->privateCaptureBatch_.Error.c_str());
+        if (state_->privateCaptureBatch_.OwnsStreamingSession && state_->privateStreaming_)
+            state_->privateStreaming_->RequestRetirement();
     }
 
-    /** Withdraws logical batch progression without releasing any native session or capture owner. */
+    /** Withdraws logical batch progression without releasing any native session_ or capture owner. */
     void TerrainService::CancelPrivateCaptureBatch(std::string reason)
     {
-        privateCaptureBatch_.Status = CaptureBatchStatus::Cancelled;
-        privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
-        const auto diagnosticBindings = privateCaptureBatch_.PendingBindings;
-        privateCaptureBatch_.PendingBindings = {};
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Cancelled;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+        const auto diagnosticBindings = state_->privateCaptureBatch_.PendingBindings;
+        state_->privateCaptureBatch_.PendingBindings = {};
         DiscardCapturePageWork();
-        privateCaptureBatch_.Error = std::move(reason);
-        privateCaptureDefinition_.reset();
+        state_->privateCaptureBatch_.Error = std::move(reason);
+        state_->privateCaptureDefinition_.reset();
         if (diagnosticBindings.LogDiagnostic)
             LogFormattedDiagnostic(diagnosticBindings, Native::DiagnosticSeverity::Warning,
                 "MiniMap: private terrain capture batch cancelled completed=%zu/%zu reason=%s",
-                privateCaptureBatch_.CompletedImages, privateCaptureBatch_.TotalImages,
-                privateCaptureBatch_.Error.c_str());
+                state_->privateCaptureBatch_.CompletedImages, state_->privateCaptureBatch_.TotalImages,
+                state_->privateCaptureBatch_.Error.c_str());
     }
 
-    /** Compares the exact copied world/cell/grid/layer/streaming-volume evidence used by the session. */
+    /** Compares the exact copied world/cell/grid/layer/streaming-volume evidence used by the session_. */
     bool TerrainService::HasSameCaptureResidency(
         const ITerrainDataProvider::CaptureDefinition& left,
         const ITerrainDataProvider::CaptureDefinition& right) noexcept
@@ -1081,15 +1191,15 @@ namespace Services::Map::Terrain
     /** Reads the retained logical capture outcome without advancing native capture retirement. */
     Capture::PrivateStreamingSession::CaptureResultStatus TerrainService::GetPrivateCaptureResultStatus() const noexcept
     {
-        return privateStreaming_
-            ? privateStreaming_->GetCaptureResultStatus()
+        return state_->privateStreaming_
+            ? state_->privateStreaming_->GetCaptureResultStatus()
             : Capture::PrivateStreamingSession::CaptureResultStatus::None;
     }
 
-    /** Copies a terminal capture failure explanation without changing capture or session ownership. */
+    /** Copies a terminal capture failure explanation without changing capture or session_ ownership. */
     std::string TerrainService::GetPrivateCaptureResultReason() const
     {
-        return privateStreaming_ ? privateStreaming_->GetCaptureResultReason() : std::string{};
+        return state_->privateStreaming_ ? state_->privateStreaming_->GetCaptureResultReason() : std::string{};
     }
 
     /** Remains inert during ordinary terrain use; retirement advances independently of provider/image admission. */
@@ -1100,34 +1210,34 @@ namespace Services::Map::Terrain
         MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapTerrainProfile::CaptureAdvancement,
             MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::ServiceAdvance,
-            privateStreaming_ && !privateStreaming_->GetDiagnosticCaptureLevel().empty()
-                ? privateStreaming_->GetDiagnosticCaptureLevel()
+            state_->privateStreaming_ && !state_->privateStreaming_->GetDiagnosticCaptureLevel().empty()
+                ? state_->privateStreaming_->GetDiagnosticCaptureLevel()
                 : GetCurrentCaptureDiagnosticLevel(),
-            privateStreaming_ ? privateStreaming_->GetDiagnosticPhaseName() : "no_session", "");
+            state_->privateStreaming_ ? state_->privateStreaming_->GetDiagnosticPhaseName() : "no_session", "");
 #endif
         try
         {
-            if (privateStreaming_) privateStreaming_->Advance();
+            if (state_->privateStreaming_) state_->privateStreaming_->Advance();
             SubmitPendingImageProcessing();
             AcceptCompletedImageProcessing();
             AdvancePrivateCaptureBatch();
-            if (privateStreaming_ && privateCaptureBatch_.Status != CaptureBatchStatus::Running &&
-                privateStreaming_->GetStatus() == Capture::PrivateStreamingSession::Status::Retired &&
-                privateStreaming_->TryShutdown())
+            if (state_->privateStreaming_ && state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running &&
+                state_->privateStreaming_->GetStatus() == Capture::PrivateStreamingSession::Status::Retired &&
+                state_->privateStreaming_->TryShutdown())
             {
-                privateStreaming_.reset();
-                privateCaptureBatch_.OwnsStreamingSession = false;
+                state_->privateStreaming_.reset();
+                state_->privateCaptureBatch_.OwnsStreamingSession = false;
             }
         }
         catch (const std::exception& error)
         {
-            if (privateCaptureBatch_.Status == CaptureBatchStatus::Running)
+            if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running)
                 FailPrivateCaptureBatch(error.what());
             throw;
         }
         catch (...)
         {
-            if (privateCaptureBatch_.Status == CaptureBatchStatus::Running)
+            if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running)
                 FailPrivateCaptureBatch("Private capture batch advancement threw an unknown exception.");
             throw;
         }
@@ -1137,113 +1247,113 @@ namespace Services::Map::Terrain
     /** Copies only the next requested page label; the diagnostics owner stores it in fixed memory. */
     std::string_view TerrainService::GetCurrentCaptureDiagnosticLevel() const noexcept
     {
-        if (privateCaptureBatch_.Status != CaptureBatchStatus::Running)
+        if (state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running)
             return {};
-        if (privateCaptureBatch_.NextMissingIndex >= privateCaptureBatch_.MissingDefinitionIndices.size())
+        if (state_->privateCaptureBatch_.NextMissingIndex >= state_->privateCaptureBatch_.MissingDefinitionIndices.size())
             return {};
-        const auto definitionIndex = privateCaptureBatch_.MissingDefinitionIndices[
-            privateCaptureBatch_.NextMissingIndex];
-        if (definitionIndex >= privateCaptureBatch_.Definitions.size())
+        const auto definitionIndex = state_->privateCaptureBatch_.MissingDefinitionIndices[
+            state_->privateCaptureBatch_.NextMissingIndex];
+        if (definitionIndex >= state_->privateCaptureBatch_.Definitions.size())
             return {};
-        return privateCaptureBatch_.Definitions[definitionIndex].Page.CollectionKey;
+        return state_->privateCaptureBatch_.Definitions[definitionIndex].Page.CollectionKey;
     }
 #endif
 
-    /** Logical cancellation never destroys the native session or its callback owners. */
+    /** Logical cancellation never destroys the native session_ or its callback owners. */
     void TerrainService::RetirePrivateStreaming()
     {
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Running)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running)
             CancelPrivateCaptureBatch("Private capture batch was cancelled by streaming retirement.");
-        if (privateStreaming_)
-            privateStreaming_->RequestRetirement();
+        if (state_->privateStreaming_)
+            state_->privateStreaming_->RequestRetirement();
     }
 
-    /** Retires only the matching private session and releases it after terminal native acknowledgement. */
+    /** Retires only the matching private session_ and releases it after terminal native acknowledgement. */
     bool TerrainService::BeforeGameplayWorldEnd(Native::WorldHandle world)
     {
-        if (!privateStreaming_ || !privateStreaming_->IsForGameplayWorld(world))
+        if (!state_->privateStreaming_ || !state_->privateStreaming_->IsForGameplayWorld(world))
             return true;
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
-            privateCaptureBatch_.GameplayWorld == world)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running &&
+            state_->privateCaptureBatch_.GameplayWorld == world)
             CancelPrivateCaptureBatch("Gameplay world ended before the capture batch completed.");
-        if (!privateStreaming_->BeforeGameplayWorldEnd(world))
+        if (!state_->privateStreaming_->BeforeGameplayWorldEnd(world))
             return false;
-        const auto status = privateStreaming_->GetStatus();
+        const auto status = state_->privateStreaming_->GetStatus();
         if (status != Capture::PrivateStreamingSession::Status::Inactive &&
             status != Capture::PrivateStreamingSession::Status::Retired)
             return false;
-        privateStreaming_.reset();
-        privateCaptureBatch_.OwnsStreamingSession = false;
+        state_->privateStreaming_.reset();
+        state_->privateCaptureBatch_.OwnsStreamingSession = false;
         return true;
     }
 
     /** Keeps event advancement, hook ownership and NativeApi alive when any native acknowledgement is still missing. */
     bool TerrainService::ShutdownPrivateStreaming()
     {
-        if (privateCaptureBatch_.Status == CaptureBatchStatus::Running)
+        if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running)
             CancelPrivateCaptureBatch("Private capture batch was cancelled for shutdown.");
-        if (privateStreaming_ && !privateStreaming_->TryShutdown())
+        if (state_->privateStreaming_ && !state_->privateStreaming_->TryShutdown())
             return false;
-        if (privateStreaming_)
+        if (state_->privateStreaming_)
         {
-            privateStreaming_.reset();
-            privateCaptureBatch_.OwnsStreamingSession = false;
+            state_->privateStreaming_.reset();
+            state_->privateCaptureBatch_.OwnsStreamingSession = false;
         }
-        if (imageProcessing_)
-            imageProcessing_->Stop();
-        activeProcessingRequestId_ = 0;
-        privateCaptureDefinition_.reset();
+        if (state_->imageProcessing_)
+            state_->imageProcessing_->Stop();
+        state_->activeProcessingRequestId_ = 0;
+        state_->privateCaptureDefinition_.reset();
         return true;
     }
 
     /** Moves completed native readback pixels into the sole CPU job after existing retirement. */
     void TerrainService::SubmitPendingImageProcessing()
     {
-        if (!privateStreaming_ || !imageProcessing_ || activeProcessingRequestId_ ||
-            privateStreaming_->GetCaptureResultStatus() !=
+        if (!state_->privateStreaming_ || !state_->imageProcessing_ || state_->activeProcessingRequestId_ ||
+            state_->privateStreaming_->GetCaptureResultStatus() !=
                 Capture::PrivateStreamingSession::CaptureResultStatus::Processing)
             return;
         std::size_t pixelCount = 0;
-        auto pixels = privateStreaming_->TakeProcessingPixels(pixelCount);
-        if (!pixels || pixelCount == 0 || !session_ || !privateCaptureDefinition_ ||
-            nextProcessingRequestId_ == (std::numeric_limits<std::uint64_t>::max)())
+        auto pixels = state_->privateStreaming_->TakeProcessingPixels(pixelCount);
+        if (!pixels || pixelCount == 0 || !state_->session_ || !state_->privateCaptureDefinition_ ||
+            state_->nextProcessingRequestId_ == (std::numeric_limits<std::uint64_t>::max)())
         {
-            privateStreaming_->CompleteImageProcessing(nullptr, "Terrain CPU work could not be admitted.");
+            state_->privateStreaming_->CompleteImageProcessing(nullptr, "Terrain CPU work could not be admitted.");
             return;
         }
         std::size_t sceneDepthPixelCount = 0;
         std::unique_ptr<float[]> sceneDepthPixels;
-        if (privateCaptureDefinition_->IsolateFloorBySceneDepth)
+        if (state_->privateCaptureDefinition_->IsolateFloorBySceneDepth)
         {
-            sceneDepthPixels = privateStreaming_->TakeProcessingDepthPixels(sceneDepthPixelCount);
+            sceneDepthPixels = state_->privateStreaming_->TakeProcessingDepthPixels(sceneDepthPixelCount);
             if (!sceneDepthPixels || sceneDepthPixelCount == 0)
             {
-                privateStreaming_->CompleteImageProcessing(nullptr,
+                state_->privateStreaming_->CompleteImageProcessing(nullptr,
                     "Required terrain scene-depth readback was unavailable.");
                 return;
             }
         }
         if (!TrySubmitImageProcessing(std::move(pixels), pixelCount,
             std::move(sceneDepthPixels), sceneDepthPixelCount))
-            privateStreaming_->CompleteImageProcessing(nullptr,
+            state_->privateStreaming_->CompleteImageProcessing(nullptr,
                 "Terrain CPU processing job could not be created or admitted.");
     }
 
     /** Creates one permit for the logical page and shares it with its worker jobs. */
     std::shared_ptr<std::atomic_bool> TerrainService::GetPageStoreAdmission()
     {
-        if (!privateCaptureBatch_.StoreAdmission)
-            privateCaptureBatch_.StoreAdmission = std::make_shared<std::atomic_bool>(true);
-        return privateCaptureBatch_.StoreAdmission;
+        if (!state_->privateCaptureBatch_.StoreAdmission)
+            state_->privateCaptureBatch_.StoreAdmission = std::make_shared<std::atomic_bool>(true);
+        return state_->privateCaptureBatch_.StoreAdmission;
     }
 
     /** Revokes a pending write and drops CPU composition at a logical page boundary. */
     void TerrainService::DiscardCapturePageWork() noexcept
     {
-        if (privateCaptureBatch_.StoreAdmission)
-            privateCaptureBatch_.StoreAdmission->store(false);
-        privateCaptureBatch_.StoreAdmission.reset();
-        privateCaptureBatch_.Composition.reset();
+        if (state_->privateCaptureBatch_.StoreAdmission)
+            state_->privateCaptureBatch_.StoreAdmission->store(false);
+        state_->privateCaptureBatch_.StoreAdmission.reset();
+        state_->privateCaptureBatch_.Composition.reset();
     }
 
     bool TerrainService::HandleIntermediatePass(std::size_t resultPass, bool succeeded,
@@ -1251,27 +1361,27 @@ namespace Services::Map::Terrain
         std::unique_ptr<Processing::TerrainCaptureComposition>& composition, std::string& error)
     {
         const auto* page = GetCurrentBatchPage();
-        const auto passIndex = page ? privateCaptureBatch_.PassIndex : 0u;
+        const auto passIndex = page ? state_->privateCaptureBatch_.PassIndex : 0u;
         if (resultPass != passIndex)
         {
             error = "Terrain worker returned an unexpected pass.";
-            privateStreaming_->CompleteImageProcessing(nullptr, error);
+            state_->privateStreaming_->CompleteImageProcessing(nullptr, error);
             return true;
         }
         if (!page || passIndex == page->AdditionalPasses.size())
             return false;
         if (!succeeded || !composition || !MatchesCaptureCacheIdentity(identity, *page) ||
-            !privateStreaming_->CompleteIntermediatePass())
+            !state_->privateStreaming_->CompleteIntermediatePass())
         {
             if (error.empty())
                 error = "Terrain worker result did not complete the admitted intermediate pass.";
-            privateStreaming_->CompleteImageProcessing(nullptr, error);
+            state_->privateStreaming_->CompleteImageProcessing(nullptr, error);
             return true;
         }
-        privateCaptureBatch_.Composition = std::move(composition);
-        ++privateCaptureBatch_.PassIndex;
-        privateCaptureBatch_.Phase = CaptureBatchPhase::AwaitingCaptureRetirement;
-        privateCaptureDefinition_.reset();
+        state_->privateCaptureBatch_.Composition = std::move(composition);
+        ++state_->privateCaptureBatch_.PassIndex;
+        state_->privateCaptureBatch_.Phase = CaptureBatchPhase::AwaitingCaptureRetirement;
+        state_->privateCaptureDefinition_.reset();
         return true;
     }
 
@@ -1286,12 +1396,12 @@ namespace Services::Map::Terrain
         try
         {
             Processing::TerrainImageProcessing::Job job;
-            job.RequestId = ++nextProcessingRequestId_;
-            job.WorldId = session_->WorldId;
-            job.Generation = session_->Generation;
-            job.Definition = *privateCaptureDefinition_;
+            job.RequestId = ++state_->nextProcessingRequestId_;
+            job.WorldId = state_->session_->WorldId;
+            job.Generation = state_->session_->Generation;
+            job.Definition = *state_->privateCaptureDefinition_;
             const auto* page = GetCurrentBatchPage();
-            job.PassIndex = page ? privateCaptureBatch_.PassIndex : 0u;
+            job.PassIndex = page ? state_->privateCaptureBatch_.PassIndex : 0u;
             job.PassCount = page ? page->AdditionalPasses.size() + 1u : 1u;
             job.StoreAdmission = GetPageStoreAdmission();
             CreateCaptureCacheIdentity(job.Definition, job.CacheIdentity);
@@ -1299,10 +1409,10 @@ namespace Services::Map::Terrain
             job.CapturePixelCount = pixelCount;
             job.SceneDepthPixels = std::move(sceneDepthPixels);
             job.SceneDepthPixelCount = sceneDepthPixelCount;
-            job.FileCache = fileCache_.get();
+            job.FileCache = state_->fileCache_.get();
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            job.CaptureAdmissionAt = privateCaptureStart_;
-            job.ExportDiagnostics = exportCaptureDiagnostics_;
+            job.CaptureAdmissionAt = state_->privateCaptureStart_;
+            job.ExportDiagnostics = state_->exportCaptureDiagnostics_;
             job.RetainPreCompressionPixels = job.ExportDiagnostics &&
                 HasDistinctPreCompressionDiagnostic(job.Definition);
             if (job.ExportDiagnostics && !GetCaptureDiagnosticPath(job.Definition,
@@ -1313,12 +1423,12 @@ namespace Services::Map::Terrain
             job.DispatchedAt = std::chrono::steady_clock::now();
 #endif
             const auto requestId = job.RequestId;
-            job.Composition = std::move(privateCaptureBatch_.Composition);
-            if (!imageProcessing_->TrySubmit(std::move(job)))
+            job.Composition = std::move(state_->privateCaptureBatch_.Composition);
+            if (!state_->imageProcessing_->TrySubmit(std::move(job)))
                 return false;
-            activeProcessingRequestId_ = requestId;
-            if (privateCaptureBatch_.Status == CaptureBatchStatus::Running)
-                privateCaptureBatch_.Phase = CaptureBatchPhase::Processing;
+            state_->activeProcessingRequestId_ = requestId;
+            if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running)
+                state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Processing;
             return true;
         }
         catch (...)
@@ -1330,16 +1440,16 @@ namespace Services::Map::Terrain
     /** Polls the completion slot and publishes only the admitted image for the current generation. */
     void TerrainService::AcceptCompletedImageProcessing()
     {
-        if (!imageProcessing_) return;
+        if (!state_->imageProcessing_) return;
         Processing::TerrainImageProcessing::Result result;
-        if (!imageProcessing_->TryTakeResult(result)) return;
+        if (!state_->imageProcessing_->TryTakeResult(result)) return;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto acceptanceStart = std::chrono::steady_clock::now();
 #endif
         if (!AcceptProcessingRequest(result.RequestId)) return;
         if (!IsCurrentImageProcessing(result.WorldId, result.Generation)) return;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        const auto sourceId = privateCaptureDefinition_->Source.SourceId;
+        const auto sourceId = state_->privateCaptureDefinition_->Source.SourceId;
         const auto* page = GetCurrentBatchPage();
         const auto passCount = page ? page->AdditionalPasses.size() + 1u : 1u;
 #endif
@@ -1347,7 +1457,7 @@ namespace Services::Map::Terrain
         if (!HandleIntermediatePass(result.PassIndex, !result.ProcessingFailed && !result.Image,
             result.CacheIdentity, result.Composition, result.ProcessingError))
         {
-            const auto& definition = *privateCaptureDefinition_;
+            const auto& definition = *state_->privateCaptureDefinition_;
             imageMatches = result.Image && MatchesCaptureDefinition(*result.Image, definition);
             const bool cacheIdentityMatches = MatchesCaptureCacheIdentity(result.CacheIdentity, definition);
             if (!cacheIdentityMatches || (result.Image && !imageMatches))
@@ -1355,11 +1465,11 @@ namespace Services::Map::Terrain
                 result.Cache = {CacheStatus::InvalidInput};
                 result.ProcessingError = "Terrain worker result did not match its admitted capture identity.";
             }
-            privateCaptureCacheResult_ = result.Cache;
+            state_->privateCaptureCacheResult_ = result.Cache;
             const bool failed = result.ProcessingFailed || !imageMatches || !cacheIdentityMatches;
             if (failed && result.ProcessingError.empty())
                 result.ProcessingError = "Terrain CPU image processing failed validation or conversion.";
-            privateStreaming_->CompleteImageProcessing(failed ? nullptr : result.Image,
+            state_->privateStreaming_->CompleteImageProcessing(failed ? nullptr : result.Image,
                 failed ? result.ProcessingError : std::string{});
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1384,21 +1494,21 @@ namespace Services::Map::Terrain
     /** Consumes the active request stamp and fails the current capture on an unexpected response. */
     bool TerrainService::AcceptProcessingRequest(std::uint64_t requestId)
     {
-        if (requestId == std::exchange(activeProcessingRequestId_, 0)) return true;
-        if (privateStreaming_ && privateStreaming_->GetCaptureResultStatus() ==
+        if (requestId == std::exchange(state_->activeProcessingRequestId_, 0)) return true;
+        if (state_->privateStreaming_ && state_->privateStreaming_->GetCaptureResultStatus() ==
             Capture::PrivateStreamingSession::CaptureResultStatus::Processing)
-            privateStreaming_->CompleteImageProcessing(nullptr,
+            state_->privateStreaming_->CompleteImageProcessing(nullptr,
                 "Terrain CPU processing returned an unexpected request identity.");
         return false;
     }
 
-    /** Rejects obsolete or already-retired session work before examining its image/cache payload. */
+    /** Rejects obsolete or already-retired session_ work before examining its image/cache payload. */
     bool TerrainService::IsCurrentImageProcessing(const std::string& worldId,
         std::uint64_t generation) const noexcept
     {
-        return session_ && session_->WorldId == worldId && session_->Generation == generation &&
-            privateStreaming_ && privateCaptureDefinition_ &&
-            privateStreaming_->GetCaptureResultStatus() ==
+        return state_->session_ && state_->session_->WorldId == worldId && state_->session_->Generation == generation &&
+            state_->privateStreaming_ && state_->privateCaptureDefinition_ &&
+            state_->privateStreaming_->GetCaptureResultStatus() ==
                 Capture::PrivateStreamingSession::CaptureResultStatus::Processing;
     }
 
@@ -1435,7 +1545,7 @@ namespace Services::Map::Terrain
         double admissionToWorkerCompletionMs,
         double workerExecutionMs, const TerrainImage* image, std::size_t candidateChunkCount) const
     {
-        const auto& bindings = privateCaptureBatch_.PendingBindings;
+        const auto& bindings = state_->privateCaptureBatch_.PendingBindings;
         if (bindings.LogDiagnostic)
         {
             const auto logicalChunks = image ? image->GetChunkCount() : 0u;
@@ -1469,17 +1579,15 @@ namespace Services::Map::Terrain
     /** Reads state without submitting work or consulting native objects. */
     Capture::PrivateStreamingSession::Status TerrainService::GetPrivateStreamingStatus() const noexcept
     {
-        return privateStreaming_ ? privateStreaming_->GetStatus() : Capture::PrivateStreamingSession::Status::Inactive;
+        return state_->privateStreaming_ ? state_->privateStreaming_->GetStatus() : Capture::PrivateStreamingSession::Status::Inactive;
     }
 
     /** Returns copied failure evidence without changing native ownership. */
     std::string TerrainService::GetPrivateStreamingReason() const
     {
-        return privateStreaming_ ? privateStreaming_->GetReason() : std::string{};
+        return state_->privateStreaming_ ? state_->privateStreaming_->GetReason() : std::string{};
     }
-#endif
 
-#if defined(MODLOADER_CLIENT_BUILD)
     /** Shares only CPU availability/image ownership; this call never progresses acquisition. */
     TerrainImageDelivery TerrainService::ImageRequest::GetDelivery() const
     {
@@ -1490,29 +1598,29 @@ namespace Services::Map::Terrain
     TerrainService::ImageRequest TerrainService::RequestImage(ImageRequestParameters parameters)
     {
         auto state = std::make_shared<Acquisition::TerrainImageAcquisition>(std::move(parameters),
-            GetProvider(selectedProvider_), physicalPosition_.value_or(ITerrainDataProvider::Position{}));
+            GetProvider(state_->selectedProvider_), state_->physicalPosition_.value_or(ITerrainDataProvider::Position{}));
         const auto& context = state->parameters_.Context;
         if (!IsRequestCurrent(*state) || !state->parameters_.SamplePosition.IsFinite() ||
             !context.RequestGeneration || !TerrainImage::IsValidSourceDimensions(
                 state->parameters_.WidthPixels, state->parameters_.HeightPixels) ||
             state->parameters_.PixelX % 4u || state->parameters_.PixelY % 4u ||
-            (lastRequestStamp_ && context.RequestGeneration <= lastRequestStamp_->RequestGeneration))
+            (state_->lastRequestStamp_ && context.RequestGeneration <= state_->lastRequestStamp_->RequestGeneration))
         {
             state->Fail("Invalid, stale or reused terrain request identity or rectangle.");
             return ImageRequest(std::move(state));
         }
         auto admittedStamp = context;
-        imageRequests_.push_back(state);
+        state_->imageRequests_.push_back(state);
         try
         {
-            pendingImageRequests_.push_back(state);
+            state_->pendingImageRequests_.push_back(state);
         }
         catch (...)
         {
-            imageRequests_.pop_back();
+            state_->imageRequests_.pop_back();
             throw;
         }
-        lastRequestStamp_ = std::move(admittedStamp);
+        state_->lastRequestStamp_ = std::move(admittedStamp);
         return ImageRequest(std::move(state));
     }
 
@@ -1520,8 +1628,8 @@ namespace Services::Map::Terrain
     TerrainService::ImageRequest TerrainService::ReplaceImageRequest(
         const ImageRequest& previous, ImageRequestParameters parameters)
     {
-        if (!previous.state_ || std::find(imageRequests_.begin(), imageRequests_.end(), previous.state_) ==
-            imageRequests_.end())
+        if (!previous.state_ || std::find(state_->imageRequests_.begin(), state_->imageRequests_.end(), previous.state_) ==
+            state_->imageRequests_.end())
         {
             auto rejected = std::make_shared<Acquisition::TerrainImageAcquisition>(std::move(parameters),
                 nullptr, ITerrainDataProvider::Position{});
@@ -1540,11 +1648,11 @@ namespace Services::Map::Terrain
     /** Withdrawal retains the exact original stamp/region on all copies of the observation handle. */
     TerrainImageDelivery TerrainService::WithdrawImageRequest(const ImageRequest& request)
     {
-        const auto found = std::find(imageRequests_.begin(), imageRequests_.end(), request.state_);
-        if (found == imageRequests_.end()) return request.GetDelivery();
+        const auto found = std::find(state_->imageRequests_.begin(), state_->imageRequests_.end(), request.state_);
+        if (found == state_->imageRequests_.end()) return request.GetDelivery();
         request.state_->Withdraw();
-        imageRequests_.erase(found);
-        std::erase(pendingImageRequests_, request.state_);
+        state_->imageRequests_.erase(found);
+        std::erase(state_->pendingImageRequests_, request.state_);
         request.state_->delivery_.Error = "Terrain request withdrawn.";
         return request.GetDelivery();
     }
@@ -1552,47 +1660,47 @@ namespace Services::Map::Terrain
     /** Completes available work for one queued request, without a phase cap or timing allowance. */
     void TerrainService::AdvanceImageRequests()
     {
-        if (advancingImages_ || pendingImageRequests_.empty()) return;
-        auto request = pendingImageRequests_.front();
-        pendingImageRequests_.pop_front();
+        if (state_->advancingImages_ || state_->pendingImageRequests_.empty()) return;
+        auto request = state_->pendingImageRequests_.front();
+        state_->pendingImageRequests_.pop_front();
         if (!IsRequestCurrent(*request)) return;
-        advancingImages_ = true;
+        state_->advancingImages_ = true;
         try
         {
             request->Advance(*this);
-            if (request->IsPending() && IsRequestCurrent(*request)) pendingImageRequests_.push_back(request);
-            advancingImages_ = false;
+            if (request->IsPending() && IsRequestCurrent(*request)) state_->pendingImageRequests_.push_back(request);
+            state_->advancingImages_ = false;
         }
         catch (const std::exception& error)
         {
-            advancingImages_ = false;
+            state_->advancingImages_ = false;
             if (IsRequestCurrent(*request)) request->Fail(error.what());
             throw;
         }
         catch (...)
         {
-            advancingImages_ = false;
+            state_->advancingImages_ = false;
             if (IsRequestCurrent(*request)) request->Fail("Terrain acquisition threw an unknown exception.");
             throw;
         }
     }
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
     /** Borrows one observer through the unchanged advancement, restoring it on every exception path. */
     void TerrainService::AdvanceImageRequests(const ImageRequestTrace& trace)
     {
-        if (advancingImages_) return;
-        imageRequestTrace_ = &trace;
+        if (state_->advancingImages_) return;
+        state_->imageRequestTrace_ = &trace;
         try
         {
             AdvanceImageRequests();
         }
         catch (...)
         {
-            imageRequestTrace_ = nullptr;
+            state_->imageRequestTrace_ = nullptr;
             throw;
         }
-        imageRequestTrace_ = nullptr;
+        state_->imageRequestTrace_ = nullptr;
     }
 #endif
 
@@ -1600,21 +1708,21 @@ namespace Services::Map::Terrain
     bool TerrainService::IsRequestCurrent(const Acquisition::TerrainImageAcquisition& request) const noexcept
     {
         const auto& parameters = request.parameters_;
-        return request.IsPending() && session_ && physicalPosition_ &&
-            parameters.Context.WorldId == session_->WorldId &&
-            parameters.Context.SessionGeneration == session_->Generation &&
-            parameters.Context.SelectionRevision == selectionRevision_ &&
-            parameters.Provider == selectedProvider_ && selectedProvider_.IsRegistered() &&
-            parameters.RegionId == selectedRegionId_;
+        return request.IsPending() && state_->session_ && state_->physicalPosition_ &&
+            parameters.Context.WorldId == state_->session_->WorldId &&
+            parameters.Context.SessionGeneration == state_->session_->Generation &&
+            parameters.Context.SelectionRevision == state_->selectionRevision_ &&
+            parameters.Provider == state_->selectedProvider_ && state_->selectedProvider_.IsRegistered() &&
+            parameters.RegionId == state_->selectedRegionId_;
     }
 
     /** Invalidates even externally retained completed handles; no source operation or filesystem work occurs. */
     void TerrainService::InvalidateImageRequests() noexcept
     {
-        for (const auto& request : imageRequests_) request->Withdraw();
-        imageRequests_.clear();
-        pendingImageRequests_.clear();
-        retainedSource_ = {};
+        for (const auto& request : state_->imageRequests_) request->Withdraw();
+        state_->imageRequests_.clear();
+        state_->pendingImageRequests_.clear();
+        state_->retainedSource_ = {};
     }
 
     /** Validates metadata and transfers existing blocks without decompression or recompression. */
@@ -1672,26 +1780,24 @@ namespace Services::Map::Terrain
         if (!registration.IsValid()) return std::nullopt;
         return image.Extract(x, y, width, height, registration);
     }
-#endif
 
-#if defined(MODLOADER_CLIENT_BUILD)
     /** Installs immutable application settings before any concurrent file operation. */
     bool TerrainService::ConfigureTerrainCache(const CacheConfiguration& configuration)
     {
-        if (fileCache_)
+        if (state_->fileCache_)
         {
-            if (!fileCache_->HasConfiguration(configuration) ||
-                (imageProcessing_ && imageProcessing_->IsBusy())) return false;
-            fileCache_->Close();
+            if (!state_->fileCache_->HasConfiguration(configuration) ||
+                (state_->imageProcessing_ && state_->imageProcessing_->IsBusy())) return false;
+            state_->fileCache_->Close();
         }
         else
         {
             if (configuration.Root.empty() || !configuration.Root.is_absolute()) return false;
-            fileCache_ = std::make_unique<Cache::TerrainFileCache>(configuration);
+            state_->fileCache_ = std::make_unique<Cache::TerrainFileCache>(configuration);
         }
-        if (!imageProcessing_)
-            imageProcessing_ = std::make_unique<Processing::TerrainImageProcessing>();
-        if (!imageProcessing_->Start())
+        if (!state_->imageProcessing_)
+            state_->imageProcessing_ = std::make_unique<Processing::TerrainImageProcessing>();
+        if (!state_->imageProcessing_->Start())
             return false;
         return true;
     }
@@ -1699,78 +1805,73 @@ namespace Services::Map::Terrain
     /** Reports the configured subtree without creating it. */
     bool TerrainService::GetTerrainCacheRoot(std::filesystem::path& root) const
     {
-        if (!fileCache_) return false;
-        root = fileCache_->GetRoot();
+        if (!state_->fileCache_) return false;
+        root = state_->fileCache_->GetRoot();
         return true;
     }
 
     /** Opens only after root invalidation, without changing cache identity or configuration. */
     void TerrainService::OpenTerrainCache()
     {
-        if (fileCache_) fileCache_->Open();
+        if (state_->fileCache_) state_->fileCache_->Open();
     }
 
     /** Drains and closes the service-owned cache without taking shared CacheRoot locks. */
     void TerrainService::CloseTerrainCache()
     {
-        if (imageProcessing_)
-            imageProcessing_->Stop();
-        if (fileCache_) fileCache_->Close();
+        if (state_->imageProcessing_)
+            state_->imageProcessing_->Stop();
+        if (state_->fileCache_) state_->fileCache_->Close();
     }
 
     /** Delegates subtree clearing and concurrent IO exclusion to the cache owner. */
     bool TerrainService::ClearTerrainCache()
     {
-        return fileCache_ && fileCache_->Clear();
+        return state_->fileCache_ && state_->fileCache_->Clear();
     }
 
     /** Forwards complete generic page evidence to the sole file IO owner without source access. */
     TerrainService::CacheResult TerrainService::TryLoadCacheTile(const Cache::TerrainCacheIdentity& key,
         int chunkX, int chunkY, std::vector<std::uint8_t>& compressedChunk, const CacheTrace* trace) const
     {
-        if (!fileCache_) return {};
-        return fileCache_->TryLoadChunk(key, chunkX, chunkY, compressedChunk, trace);
+        if (!state_->fileCache_) return {};
+        return state_->fileCache_->TryLoadChunk(key, chunkX, chunkY, compressedChunk, trace);
     }
 
     /** Forwards one packed page read to the cache owner. */
     TerrainService::CacheResult TerrainService::TryLoadCachePage(const Cache::TerrainCacheIdentity& key,
         std::vector<std::uint8_t>& occupancy, std::vector<std::uint8_t>& payload, const CacheTrace* trace) const
     {
-        if (!fileCache_) return {};
-        return fileCache_->TryLoadPage(key, occupancy, payload, trace);
+        if (!state_->fileCache_) return {};
+        return state_->fileCache_->TryLoadPage(key, occupancy, payload, trace);
     }
 
     /** Passes immutable image occupancy and payload to the cache owner. */
     TerrainService::CacheResult TerrainService::StoreCachePage(const Cache::TerrainCacheIdentity& key,
         const TerrainImage& image, const CacheTrace* trace) const
     {
-        if (!fileCache_) return {};
-        return fileCache_->StorePage(key, image, trace);
+        if (!state_->fileCache_) return {};
+        return state_->fileCache_->StorePage(key, image, trace);
     }
-#endif
 
-    /** Replaces prior session ownership only after copying/validating the next identity. */
-    bool TerrainService::BeginSession(const Session& session)
+    /** Replaces prior session_ ownership only after copying/validating the next identity. */
+    bool TerrainService::BeginSession(const Session& session_)
     {
-        if (!session.IsValid()) return false;
-        if (session_ && *session_ == session) return true;
-        Session nextSession = session;
-#if defined(MODLOADER_CLIENT_BUILD)
+        if (!session_.IsValid()) return false;
+        if (state_->session_ && *state_->session_ == session_) return true;
+        Session nextSession = session_;
         RetirePrivateStreaming();
-#endif
         AdvanceSelectionRevision();
         ClearSession();
-        session_ = std::move(nextSession);
+        state_->session_ = std::move(nextSession);
         return true;
     }
 
-    /** Clears only the expected active session, ignoring obsolete world-end notifications. */
-    bool TerrainService::StopSession(const Session& session)
+    /** Clears only the expected active session_, ignoring obsolete world-end notifications. */
+    bool TerrainService::StopSession(const Session& session_)
     {
-        if (!session_ || *session_ != session) return false;
-#if defined(MODLOADER_CLIENT_BUILD)
+        if (!state_->session_ || *state_->session_ != session_) return false;
         RetirePrivateStreaming();
-#endif
         AdvanceSelectionRevision();
         ClearSession();
         return true;
@@ -1780,21 +1881,21 @@ namespace Services::Map::Terrain
     TerrainService::Registration TerrainService::RegisterProvider(
         std::shared_ptr<ITerrainDataProvider> provider)
     {
-        if (!session_ || !provider) return {};
+        if (!state_->session_ || !provider) return {};
         auto coverage = provider->DescribeCoverage();
-        if (!coverage.IsValid() || coverage.WorldId != session_->WorldId ||
+        if (!coverage.IsValid() || coverage.WorldId != state_->session_->WorldId ||
             !CanRegister(provider.get(), coverage)) return {};
         Entry entry{std::move(provider), std::move(coverage),
             std::make_shared<const RegistrationIdentity>()};
         Registration registration(entry.Identity);
-        entries_.push_back(std::move(entry));
+        state_->entries_.push_back(std::move(entry));
         try
         {
             RefreshSelection();
         }
         catch (...)
         {
-            entries_.pop_back();
+            state_->entries_.pop_back();
             throw;
         }
         return registration;
@@ -1803,10 +1904,10 @@ namespace Services::Map::Terrain
     /** Withdraws a local registration immediately and selects any remaining applicable source. */
     bool TerrainService::UnregisterProvider(const Registration& registration)
     {
-        for (auto entry = entries_.begin(); entry != entries_.end(); ++entry)
+        for (auto entry = state_->entries_.begin(); entry != state_->entries_.end(); ++entry)
         {
             if (Registration(entry->Identity) != registration) continue;
-            entries_.erase(entry);
+            state_->entries_.erase(entry);
             RefreshSelection();
             return true;
         }
@@ -1821,17 +1922,17 @@ namespace Services::Map::Terrain
         return entry ? entry->Provider : nullptr;
     }
 
-    /** Records finite current-session physical position; stale notifications cannot replace current selection. */
+    /** Records finite current-session_ physical position; stale notifications cannot replace current selection. */
     bool TerrainService::UpdatePlayerPosition(const PhysicalPlayerSample& sample)
     {
-        if (!session_ || *session_ != sample.Context) return false;
+        if (!state_->session_ || *state_->session_ != sample.Context) return false;
         if (!sample.WorldPosition.IsFinite())
         {
-            physicalPosition_.reset();
+            state_->physicalPosition_.reset();
             RefreshSelection();
             return false;
         }
-        physicalPosition_ = sample.WorldPosition;
+        state_->physicalPosition_ = sample.WorldPosition;
         RefreshSelection();
         return true;
     }
@@ -1839,8 +1940,8 @@ namespace Services::Map::Terrain
     /** Returns copied observation identity without transferring service registration ownership. */
     std::optional<TerrainService::Selection> TerrainService::GetSelection() const
     {
-        if (!session_ || !selectedProvider_.IsRegistered()) return std::nullopt;
-        return Selection{*session_, selectedProvider_, selectedRegionId_, selectionRevision_};
+        if (!state_->session_ || !state_->selectedProvider_.IsRegistered()) return std::nullopt;
+        return Selection{*state_->session_, state_->selectedProvider_, state_->selectedRegionId_, state_->selectionRevision_};
     }
 
     /** Membership is not player selection: Default rejects any Alternate's retained marker positions. */
@@ -1860,7 +1961,7 @@ namespace Services::Map::Terrain
         if (!selection) return std::nullopt;
         SelectionCoverage observation;
         observation.Current = *selection;
-        for (const auto& entry : entries_)
+        for (const auto& entry : state_->entries_)
         {
             if (entry.Coverage.Role != ITerrainDataProvider::CoverageRole::Alternate) continue;
             for (const auto& region : entry.Coverage.Regions)
@@ -1877,7 +1978,7 @@ namespace Services::Map::Terrain
     const TerrainService::Entry* TerrainService::FindEntry(
         const Registration& registration) const noexcept
     {
-        for (const auto& entry : entries_)
+        for (const auto& entry : state_->entries_)
         {
             if (Registration(entry.Identity) == registration) return &entry;
         }
@@ -1888,7 +1989,7 @@ namespace Services::Map::Terrain
     bool TerrainService::CanRegister(const ITerrainDataProvider* provider,
         const ITerrainDataProvider::Coverage& coverage) const noexcept
     {
-        for (const auto& entry : entries_)
+        for (const auto& entry : state_->entries_)
         {
             if (entry.Provider.get() == provider || entry.Coverage.ProviderId == coverage.ProviderId)
                 return false;
@@ -1899,7 +2000,7 @@ namespace Services::Map::Terrain
         return true;
     }
 
-    /** Detects duplicate region IDs and positive-volume intersections, including regions of one world session. */
+    /** Detects duplicate region IDs and positive-volume intersections, including regions of one world session_. */
     bool TerrainService::HasRegionConflict(const ITerrainDataProvider::Coverage& left,
         const ITerrainDataProvider::Coverage& right) noexcept
     {
@@ -1917,19 +2018,19 @@ namespace Services::Map::Terrain
     /** Uses mutually exclusive alternate boxes first; a lone default requires a valid physical sample too. */
     void TerrainService::RefreshSelection()
     {
-        if (!session_ || !physicalPosition_)
+        if (!state_->session_ || !state_->physicalPosition_)
         {
             SetSelection({}, {});
             return;
         }
         const Entry* defaultEntry = nullptr;
-        for (const auto& entry : entries_)
+        for (const auto& entry : state_->entries_)
         {
             if (entry.Coverage.Role == ITerrainDataProvider::CoverageRole::Default)
                 defaultEntry = &entry;
             for (const auto& region : entry.Coverage.Regions)
             {
-                if (!region.SelectionBounds.Contains(*physicalPosition_)) continue;
+                if (!region.SelectionBounds.Contains(*state_->physicalPosition_)) continue;
                 SetSelection(Registration(entry.Identity), region.Id);
                 return;
             }
@@ -1940,35 +2041,31 @@ namespace Services::Map::Terrain
     /** Preserves revision on same-region motion; changes carry a newly issued observation revision. */
     void TerrainService::SetSelection(Registration registration, const std::string& regionId)
     {
-        if (selectedProvider_ == registration && selectedRegionId_ == regionId) return;
+        if (state_->selectedProvider_ == registration && state_->selectedRegionId_ == regionId) return;
         std::string nextRegionId = regionId;
         AdvanceSelectionRevision();
-#if defined(MODLOADER_CLIENT_BUILD)
         InvalidateImageRequests();
-#endif
-        selectedProvider_ = std::move(registration);
-        selectedRegionId_.swap(nextRegionId);
+        state_->selectedProvider_ = std::move(registration);
+        state_->selectedRegionId_.swap(nextRegionId);
     }
 
     /** Fails explicitly before observation identity could wrap and alias an older selection. */
     void TerrainService::AdvanceSelectionRevision()
     {
-        if (selectionRevision_ == (std::numeric_limits<std::uint64_t>::max)())
+        if (state_->selectionRevision_ == (std::numeric_limits<std::uint64_t>::max)())
             throw std::overflow_error("Terrain selection revision exhausted.");
-        ++selectionRevision_;
+        ++state_->selectionRevision_;
     }
 
     /** Invalidates all handles before releasing providers; retains no synthetic async retirement state. */
     void TerrainService::ClearSession() noexcept
     {
-#if defined(MODLOADER_CLIENT_BUILD)
         InvalidateImageRequests();
-        lastRequestStamp_.reset();
-#endif
-        selectedProvider_ = {};
-        selectedRegionId_.clear();
-        physicalPosition_.reset();
-        entries_.clear();
-        session_.reset();
+        state_->lastRequestStamp_.reset();
+        state_->selectedProvider_ = {};
+        state_->selectedRegionId_.clear();
+        state_->physicalPosition_.reset();
+        state_->entries_.clear();
+        state_->session_.reset();
     }
 }

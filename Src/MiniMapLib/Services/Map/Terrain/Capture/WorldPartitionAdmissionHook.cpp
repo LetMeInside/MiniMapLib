@@ -1,6 +1,5 @@
 // Implements the narrow native admission hook lifecycle through the existing host hook backend.
 // Its game-thread serialization follows subsystem collection creation, not a general hook-drain abstraction.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionHook.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionScope.h>
 #include <cstdlib>
@@ -181,4 +180,11 @@ namespace Services::Map::Terrain::Capture
             std::terminate();
     }
 }
-#endif
+
+namespace Services::Map::Terrain::Native
+{
+    bool TerrainAdmissionDispatcher::Dispatch(ObjectHandleBase subsystemDefault, ObjectHandleBase outer)
+    {
+        return Capture::WorldPartitionAdmissionHook::Dispatch(subsystemDefault, outer);
+    }
+}

@@ -1,4 +1,4 @@
-﻿// Owns canonical immutable sprite sources, persistent incremental CPU atlas storage,
+// Owns canonical immutable sprite sources, persistent incremental CPU atlas storage,
 // deterministic packing state, the published sprite registry and shared GPU textures.
 #pragma once
 
@@ -18,50 +18,14 @@
 #include <vector>
 
 #include <MiniMapLib/Services/Textures.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
 
 namespace Services::Map::Buildings::Cache
 {
 	class SpriteDiskCache;
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Aggregates source admission, atlas publication and retirement work for periodic diagnostics. */
-	struct SpriteAtlasDiagnosticsSnapshot
-	{
-		/** Stores a bounded duration aggregate without retaining per-operation records. */
-		struct Duration
-		{
-			double TotalMs = 0.0;
-			/** Adds one elapsed operation duration to the interval total. */
-			void Add(double elapsedMs) noexcept;
-		};
-
-		std::uint64_t CpuSourcesAdmitted = 0;
-		std::uint64_t PendingSprites = 0;
-		bool PublicationPending = false;
-		std::uint32_t AtlasWidth = 0;
-		std::uint32_t AtlasHeight = 0;
-		std::uint32_t PublishedAtlasWidth = 0;
-		std::uint32_t PublishedAtlasHeight = 0;
-		std::uint64_t CapacityRejectedSources = 0;
-		std::uint64_t PackingCalls = 0;
-		std::uint64_t AtlasGrowths = 0;
-		std::uint64_t UploadAttempts = 0;
-		std::uint64_t SuccessfulPublications = 0;
-		std::uint64_t UnavailableUploads = 0;
-		std::uint64_t RejectedPublications = 0;
-		std::uint64_t OwnershipUncertainUploads = 0;
-		std::uint64_t RetirementReleaseAttempts = 0;
-		std::uint64_t RetirementReleaseSuccesses = 0;
-		std::uint64_t RetirementReleaseFailures = 0;
-		std::uint64_t RetirementOwnershipUncertain = 0;
-		std::uint64_t PendingTextureRetirements = 0;
-		std::uint64_t DiagnosticPngSuccesses = 0;
-		std::uint64_t DiagnosticPngFailures = 0;
-		std::uint64_t PublicationSequence = 0;
-		Duration Packing;
-		Duration Upload;
-		Duration DiagnosticExport;
-		Duration RetirementRelease;
-	};
+	using SpriteAtlasDiagnosticsSnapshot = ::Services::Map::Buildings::BuildingSpriteAtlasDiagnosticsSnapshot;
 	#endif
 	/** Owns immutable CPU payloads, persistent atlas storage, published sprite metadata, its GPU texture and the solid white batch texture.
 	 * All calls are serialized on the designated game thread. Shared results remain valid

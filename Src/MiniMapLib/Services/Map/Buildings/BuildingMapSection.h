@@ -3,6 +3,7 @@
 #pragma once
 
 #include <MiniMapLib/Services/Map/Buildings/Cache/OwnedSpriteKey.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSectionImageView.h>
 #include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Buildings/Visuals/PreparedBuildingGeometry.h>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -35,6 +36,7 @@ namespace Services::Map::Buildings::Visuals
 namespace Services::Map::Buildings
 {
 	class BuildingMapGpuViewport;
+	class BuildingMapGpuViewportState;
 	/** Compact immutable GPU transfer geometry shared by snapshots while this Section lives. */
 	struct BuildingMapSectionPresentation final
 	{
@@ -131,19 +133,6 @@ namespace Services::Map::Buildings
 		/** Returns the integer world-grid coordinate on the Y axis. */
 		std::int64_t GetGridY() const;
 
-		/**
-		 * Describes the actual dimensions and borrowed immutable bytes of a stored
-		 * completed straight-alpha sRGB RGBA8 Section image. The Section owns the storage; this view
-		 * does not extend its lifetime and is usable only under the borrowing
-		 * restrictions documented by TryBorrowCompletedImage.
-		 */
-		struct CompletedImageView
-		{
-			std::uint32_t PixelWidth = 0;
-			std::uint32_t PixelHeight = 0;
-			std::span<const std::uint8_t> Rgba8Bytes;
-		};
-
 		/** Borrows the selected presentation scene for one serialized synchronous read interval.
 		 * A completed scene wins during replacement; otherwise the available preparing
 		 * contributions are exposed with IsComplete false until atomic adoption. The scene
@@ -174,7 +163,7 @@ namespace Services::Map::Buildings
 		 *               It is reset to an empty view when no completed image exists.
 		 * @return True only when a completed image is stored.
 		 */
-		bool TryBorrowCompletedImage(CompletedImageView& image) const;
+		bool TryBorrowCompletedImage(BuildingSectionImageView& image) const;
 
 		/** Reports whether a fully completed scene matches the supplied source hash. */
 		bool HasCompletedSceneForContentHash(std::uint64_t sourceContentHash) const noexcept;
@@ -184,6 +173,7 @@ namespace Services::Map::Buildings
 		friend class Scheduling::SectionSchedulingCoordinator;
 		friend class Scheduling::SectionScheduler;
 		friend class BuildingMapGpuViewport;
+		friend class BuildingMapGpuViewportState;
 
 		/** Creates a section for the service-owned grid coordinate. */
 		BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMap::Services::ILog* log);

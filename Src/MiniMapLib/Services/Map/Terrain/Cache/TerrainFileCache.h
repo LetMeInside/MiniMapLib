@@ -1,6 +1,5 @@
 // Owns generic terrain page cache paths, IO and synchronization for its configured subtree only.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "../TerrainCacheTypes.h"
 #include "TerrainCacheIdentity.h"
 #include <atomic>
@@ -120,4 +119,3 @@ namespace Services::Map::Terrain::Cache
         bool closed_ = true; // Protected by fileMutex_; independent of application root metadata.
     };
 }
-#endif

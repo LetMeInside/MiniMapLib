@@ -1,6 +1,5 @@
 // Implements the exact private-world admission decision through opaque host bindings.
 // It is dormant until an independently safe streaming owner and installed detour invoke it.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionScope.h>
 #include <exception>
 
@@ -176,4 +175,3 @@ namespace Services::Map::Terrain::Capture
         return original(originalContext, subsystemDefault, outer);
     }
 }
-#endif

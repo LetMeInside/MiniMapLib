@@ -1,6 +1,5 @@
 // Submits native warm-up and final renders of one gameplay-configured view into a borrowed private scene.
 // Native references and RHI-thread fences protect capture resources independently of world ownership.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "TerrainImageCapture.h"
 #include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
@@ -982,4 +981,3 @@ namespace Services::Map::Terrain::Capture
     }
 
 }
-#endif

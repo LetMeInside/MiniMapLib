@@ -1,6 +1,5 @@
 // Orchestrates one retained private region using neutral native handles and isolated host SDK bridges.
 // Submission is internal and explicit; this file adds no automatic request, scheduler or capture work.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "PrivateStreamingSession.h"
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionScope.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionUnregistration.h>
@@ -2531,4 +2530,3 @@ namespace Services::Map::Terrain::Capture
             world_);
     }
 }
-#endif

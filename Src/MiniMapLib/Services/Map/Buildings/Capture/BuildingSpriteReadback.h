@@ -1,7 +1,7 @@
 // Owns one asynchronous RGBA16F GPU readback and its render-command state.
 #pragma once
 
-#include <MiniMapLib/Services/Map/Buildings/Capture/BuildingSpriteReadbackBindings.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSpriteReadbackIntegration.h>
 
 #include <cstdint>
 #include <memory>

@@ -12,6 +12,14 @@
 
 namespace Services::Map::Terrain::Native
 {
+    /** Provides the library-owned continuation entry used by a host's generated native detour adapter. */
+    class TerrainAdmissionDispatcher final
+    {
+    public:
+        /** Dispatches opaque subsystem and outer identities through the active capture admission scope. */
+        static bool Dispatch(ObjectHandleBase subsystemDefault, ObjectHandleBase outer);
+    };
+
     /** Describes one borrowed detour request without exposing a host hook framework. */
     struct DetourRequest final
     {

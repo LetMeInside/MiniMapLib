@@ -1,5 +1,4 @@
-﻿// Implements capturer lifecycle, persistent world/light ownership, sprite capture and asynchronous retirement.
-#if defined(MODLOADER_CLIENT_BUILD)
+// Implements capturer lifecycle, persistent world/light ownership, sprite capture and asynchronous retirement.
 
 #include "BuildingSpriteRenderer.h"
 
@@ -2150,5 +2149,3 @@ namespace Services::Map::Buildings::Capture
 		return true;
 	}
 }
-
-#endif // MODLOADER_CLIENT_BUILD

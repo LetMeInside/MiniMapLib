@@ -3,7 +3,7 @@
 // Implements independent v1 sprite validation, WIC payload decoding and atomic persistence.
 #include "SpriteDiskCache.h"
 
-#include "SpritePngCodec.h"
+#include <MiniMapLib/Utilities/Image/PngCodec.h>
 
 #include <windows.h>
 
@@ -46,7 +46,8 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		try
 		{
 			std::vector<std::uint8_t> png;
-			if (SpritePngCodec::Encode(rgba, width, height, png).Status != SpritePngCodec::ResultStatus::Complete ||
+			if (MiniMapLib::Utilities::Image::PngCodec::Encode(rgba, width, height, png).Status !=
+				MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Complete ||
 				png.empty())
 			{
 				return false;
@@ -102,9 +103,11 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 			std::filesystem::path path;
 			if (!TryGetPath(key, path) || !IsPayloadMappable(payload)) return WriteStatus::Invalid;
 			std::vector<std::uint8_t> png;
-			const auto encoded = SpritePngCodec::Encode(payload.Pixels(), payload.Width(), payload.Height(), png);
-			if (encoded.Status == SpritePngCodec::ResultStatus::Unavailable) return WriteStatus::Unavailable;
-			if (encoded.Status != SpritePngCodec::ResultStatus::Complete ||
+			const auto encoded = MiniMapLib::Utilities::Image::PngCodec::Encode(
+				payload.Pixels(), payload.Width(), payload.Height(), png);
+			if (encoded.Status == MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Unavailable)
+				return WriteStatus::Unavailable;
+			if (encoded.Status != MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Complete ||
 				png.empty() || png.size() > kMaximumPngBytes) return WriteStatus::Invalid;
 			return SerializeAndPersist(path, payload, png);
 		}
@@ -171,12 +174,12 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		if (!ReadFile(file, png.data(), pngBytes, &read, nullptr)) return {LoadStatus::IOError, {}, GetLastError()};
 		if (read != pngBytes) return {LoadStatus::Invalid, {}, 0};
 		std::vector<std::uint8_t> rgba;
-		const auto decoded = SpritePngCodec::Decode(png, header.Width, header.Height, rgba);
-		if (decoded.Status == SpritePngCodec::ResultStatus::Unavailable)
+		const auto decoded = MiniMapLib::Utilities::Image::PngCodec::Decode(png, header.Width, header.Height, rgba);
+		if (decoded.Status == MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Unavailable)
 		{
 			return {LoadStatus::Unavailable, {}, ERROR_SUCCESS, decoded.Error};
 		}
-		if (decoded.Status != SpritePngCodec::ResultStatus::Complete)
+		if (decoded.Status != MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Complete)
 		{
 			return {LoadStatus::Invalid, {}, ERROR_SUCCESS, decoded.Error};
 		}

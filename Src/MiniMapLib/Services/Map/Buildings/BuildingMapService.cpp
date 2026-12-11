@@ -12,13 +12,28 @@
 
 #include "BuildingMapSection.h"
 #include "BuildingMapGpuViewport.h"
+#include "BuildingMapGpuViewportState.h"
 #include "BuildingMapViewport.h"
 #include "Cache/SpriteSourceManager.h"
 #include "Scheduling/SectionSchedulingCoordinator.h"
+#include "Capture/BuildingSpriteRenderer.h"
+#include "Coordination/FrameBudgetController.h"
 #include <MiniMapLib/Services/Map/Buildings/Visuals/PreparedBuildingGeometry.h>
 
 namespace Services::Map::Buildings
 {
+	/** Publishes the validated process-wide metadata through the private renderer owner. */
+	bool BuildingMapService::PublishCaptureMetadata(const Capture::CaptureFieldOffsets& metadata) noexcept
+	{
+		return Capture::BuildingSpriteRenderer::PublishCaptureFieldOffsets(metadata);
+	}
+
+	/** Resets the existing process-wide metadata after failed admission or owner retirement. */
+	void BuildingMapService::ResetCaptureMetadata() noexcept
+	{
+		Capture::BuildingSpriteRenderer::ResetCaptureFieldOffsets();
+	}
+
 	/** Validates map/cache settings, copies policies and derives the owned Buildings path. */
 	BuildingMapService::BuildingMapService(
 		double sectionSizeMapUnits,
@@ -27,17 +42,17 @@ namespace Services::Map::Buildings
 		std::filesystem::path cacheRoot,
 		std::span<const SplinePolicy> splinePolicies,
 		CollectorFactory collectorFactory,
-		std::unique_ptr<Capture::ICaptureExecutor> captureExecutor,
+		Capture::BuildingSpriteRendererBindings captureBindings,
 		MiniMap::Services::ITextureBackend* textures,
 		MiniMap::Services::ILog* log,
 		bool (*atlasExportEnabled)())
 		: sectionSizeMapUnits_(sectionSizeMapUnits)
 		, sectionResolutionPixels_(sectionResolutionPixels)
 		, spriteCaptureDensityPixelsPerMapUnit_(spriteCaptureDensityPixelsPerMapUnit)
+		, _frameBudgetController(std::make_unique<Coordination::FrameBudgetController>())
 		, splinePolicies_(splinePolicies.begin(), splinePolicies.end())
 		, collectorFactory_(collectorFactory)
 		, _log(log)
-		, _captureExecutor(std::move(captureExecutor))
 		, atlasExportEnabled_(atlasExportEnabled)
 	{
 		if (!std::isfinite(sectionSizeMapUnits_) || sectionSizeMapUnits_ <= 0.0 ||
@@ -49,6 +64,17 @@ namespace Services::Map::Buildings
 		if (collectorFactory_ == nullptr)
 		{
 			throw std::invalid_argument("Building Map requires a collector factory.");
+		}
+		if (!captureBindings.IsComplete())
+		{
+			if (_log != nullptr)
+			{
+				MiniMap::Services::Logf(
+					*_log,
+					MiniMap::Services::Level::Error,
+					"MiniMap: Building capture bindings are incomplete");
+			}
+			throw std::invalid_argument("Building Map native capture bindings are incomplete.");
 		}
 		if (cacheRoot.empty())
 		{
@@ -62,11 +88,13 @@ namespace Services::Map::Buildings
 		}
 		std::filesystem::path buildingsCacheDirectory = cacheRoot / L"Buildings";
 		spriteSourceManager_.reset(new Cache::SpriteSourceManager(buildingsCacheDirectory, textures, atlasExportEnabled_));
+		_captureRenderer = std::make_unique<Capture::BuildingSpriteRenderer>(
+			std::move(captureBindings), spriteCaptureDensityPixelsPerMapUnit_);
 		sectionSchedulingCoordinator_.reset(new Scheduling::SectionSchedulingCoordinator(
 			sectionSizeMapUnits_,
 			sectionResolutionPixels_,
 			std::move(buildingsCacheDirectory),
-			spriteSourceManager_.get(), _captureExecutor.get(), _log));
+			spriteSourceManager_.get(), _captureRenderer.get(), _log));
 	}
 
 	/** Creates one caller-owned collector through the plugin-supplied factory. */
@@ -80,12 +108,6 @@ namespace Services::Map::Buildings
 	{
 		return sectionSchedulingCoordinator_ != nullptr &&
 			sectionSchedulingCoordinator_->ClearCache();
-	}
-
-	/** Provides the service-owned atlas manager as a read-only viewport dependency. */
-	const Cache::SpriteSourceManager* BuildingMapService::PublishedSpriteAtlas() const noexcept
-	{
-		return spriteSourceManager_.get();
 	}
 
 	/** Starts a gameplay session against the renderer already owned by the service. */
@@ -138,7 +160,7 @@ namespace Services::Map::Buildings
 		{
 			if (auto* gpuViewport = dynamic_cast<BuildingMapGpuViewport*>(viewportEntry.second))
 			{
-				gpuViewport->ClearPresentationSnapshot();
+				gpuViewport->_state->ClearPresentationSnapshot();
 			}
 			viewportEntry.second->InvalidateService();
 		}
@@ -176,14 +198,14 @@ namespace Services::Map::Buildings
 	 */
 	void BuildingMapService::OnGameTick(float engineDeltaSeconds) noexcept
 	{
-		frameBudgetController_.OnTick(static_cast<double>(engineDeltaSeconds));
+		_frameBudgetController->OnTick(static_cast<double>(engineDeltaSeconds));
 		if (spriteSourceManager_ != nullptr)
 		{
 			spriteSourceManager_->DrainRetiredTextures();
 		}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		Coordination::FrameBudgetController::DiagnosticsSnapshot diagnostics;
-		if (frameBudgetController_.TakeDiagnosticsSnapshot(diagnostics))
+		if (_frameBudgetController->TakeDiagnosticsSnapshot(diagnostics))
 		{
 			if (MiniMap::Services::ILog* log = _log)
 			{
@@ -214,10 +236,66 @@ namespace Services::Map::Buildings
 #endif
 	}
 
-	/** Returns the persistent renderer without processing its private lifecycle state. */
-	MiniMap::Services::ILog* BuildingMapService::Logger() const noexcept
+	/** Advances the internal renderer at the host's established shared tick position. */
+	void BuildingMapService::AdvanceLifecycle()
 	{
-		return _log;
+		if (_captureRenderer != nullptr)
+		{
+			_captureRenderer->ProcessLifecycle();
+		}
+	}
+
+	/** Requests initialization without performing native work on the caller. */
+	bool BuildingMapService::RequestInitialization() noexcept
+	{
+		return _captureRenderer != nullptr && _captureRenderer->RequestInitialization();
+	}
+
+	/** Requests cancellation while retaining renderer-owned native resources until retirement. */
+	void BuildingMapService::RequestStop() noexcept
+	{
+		if (_captureRenderer != nullptr)
+		{
+			_captureRenderer->RequestStop();
+		}
+	}
+
+	/** Requests permanent exit while preserving the existing caller-selected advancement policy. */
+	void BuildingMapService::RequestExit() noexcept
+	{
+		if (_captureRenderer != nullptr)
+		{
+			_captureRenderer->RequestExit();
+		}
+	}
+
+	/** Synchronously retires an already requested Stop at the existing native barrier. */
+	bool BuildingMapService::RetireStopSynchronously()
+	{
+		return _captureRenderer == nullptr || _captureRenderer->RetireLifecycleSynchronously();
+	}
+
+	/** Reports completion of restartable renderer stop cleanup. */
+	bool BuildingMapService::IsStopComplete() const noexcept
+	{
+		return _captureRenderer == nullptr || _captureRenderer->IsStopComplete();
+	}
+
+	/** Reports whether renderer-owned native resources are retired at the existing exit barrier. */
+	bool BuildingMapService::IsExitComplete() const noexcept
+	{
+		return _captureRenderer == nullptr || _captureRenderer->IsExitComplete();
+	}
+
+	/** Requests permanent exit and waits only through the renderer's existing synchronous operation. */
+	bool BuildingMapService::RequestExitAndRetireSynchronously()
+	{
+		if (_captureRenderer == nullptr)
+		{
+			return true;
+		}
+		RequestExit();
+		return _captureRenderer->RetireLifecycleSynchronously() && _captureRenderer->IsExitComplete();
 	}
 
 	/** Returns the active gameplay map width without modifying service state. */
@@ -233,9 +311,17 @@ namespace Services::Map::Buildings
 	}
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+	/** Returns one completed capture interval without exposing renderer diagnostics ownership. */
+	bool BuildingMapService::TakeCaptureDiagnosticsSnapshot(BuildingCaptureDiagnosticsSnapshot& output) noexcept
+	{
+		return _captureRenderer != nullptr && _captureRenderer->TakeDiagnosticsSnapshot(output);
+	}
+#endif
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Delegates one completed numeric interval to the coordinator that owns its aggregates. */
 	bool BuildingMapService::TakeSectionSchedulingDiagnosticsSnapshot(
-		Scheduling::SectionSchedulingDiagnosticsSnapshot& output) noexcept
+		BuildingSectionSchedulingDiagnosticsSnapshot& output) noexcept
 	{
 		return sectionSchedulingCoordinator_ != nullptr &&
 			sectionSchedulingCoordinator_->TakeDiagnosticsSnapshot(output);
@@ -243,7 +329,7 @@ namespace Services::Map::Buildings
 
 	/** Delegates the independent sprite-acquisition interval without owning its measurements. */
 	bool BuildingMapService::TakeSpriteAcquisitionDiagnosticsSnapshot(
-		Scheduling::BuildingScheduler::DiagnosticsSnapshot& output) noexcept
+		BuildingSpriteAcquisitionDiagnosticsSnapshot& output) noexcept
 	{
 		return sectionSchedulingCoordinator_ != nullptr &&
 			sectionSchedulingCoordinator_->TakeSpriteAcquisitionDiagnosticsSnapshot(output);
@@ -251,7 +337,7 @@ namespace Services::Map::Buildings
 
 	/** Forwards one interval of atlas costs and outcomes from the service-owned manager. */
 	bool BuildingMapService::TakeSpriteAtlasDiagnosticsSnapshot(
-		Cache::SpriteAtlasDiagnosticsSnapshot& output) noexcept
+		BuildingSpriteAtlasDiagnosticsSnapshot& output) noexcept
 	{
 		return spriteSourceManager_ != nullptr && spriteSourceManager_->TakeDiagnosticsSnapshot(output);
 	}
@@ -264,7 +350,7 @@ namespace Services::Map::Buildings
 		{
 			if (auto* gpuViewport = dynamic_cast<BuildingMapGpuViewport*>(viewportEntry.second))
 			{
-				gpuViewport->ClearPresentationSnapshot();
+				gpuViewport->_state->ClearPresentationSnapshot();
 			}
 			viewportEntry.second->InvalidateService();
 		}
@@ -310,7 +396,7 @@ namespace Services::Map::Buildings
 		{
 			return false;
 		}
-		frameBudgetController_.RecordSchedulingAdvancement();
+		_frameBudgetController->RecordSchedulingAdvancement();
 		if (sectionImageResidencyReconciliationPending_)
 		{
 			ReconcileSectionImageResidency();
@@ -1468,13 +1554,13 @@ namespace Services::Map::Buildings
 		}
 		startedNewAssembly = requiresNewAssembly;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		const auto tick = frameBudgetController_.TickSequence();
+		const auto tick = _frameBudgetController->TickSequence();
 		if (!requiresNewAssembly && activeAssembly->DiagnosticLastAdvanceTick != tick)
 		{
 			++BuildingMapPerformanceDiagnostics::Game().ResumedOnLaterTick;
 		}
 #endif
-		if (!BuildingMapGpuViewport::AdvanceSectionGeometryPublication(
+		if (!BuildingMapGpuViewportState::AdvanceSectionGeometryPublication(
 			section, *presentation.Scene, *spriteSourceManager_, deadline))
 		{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1558,7 +1644,7 @@ namespace Services::Map::Buildings
 			}
 			if (affected)
 			{
-				gpuViewport->RefreshPresentationSnapshot(*spriteSourceManager_);
+				gpuViewport->_state->RefreshPresentationSnapshot(*spriteSourceManager_);
 			}
 		}
 		gpuPresentationSnapshotChangedSections_.clear();

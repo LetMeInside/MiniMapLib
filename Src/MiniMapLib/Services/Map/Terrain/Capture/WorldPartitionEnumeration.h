@@ -1,7 +1,6 @@
 // Bridges synchronous partition enumeration without exposing either external header family.
 // Object pointers and callback context are borrowed only until ForEach returns.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 
 namespace Services::Map::Terrain::Capture
@@ -21,4 +20,3 @@ namespace Services::Map::Terrain::Capture
             Native::WorldPartitionSubsystemHandle subsystem, Visitor visitor, void* context);
     };
 }
-#endif

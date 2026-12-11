@@ -1,7 +1,6 @@
 // Owns one terrain texture readback and packed CPU-owned RGBA16F-compatible acquisition data.
 // Native texture/copy/callback ownership follows the established Building Map readback mechanism.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 #include <chrono>
 #include <cstddef>
@@ -105,4 +104,3 @@ namespace Services::Map::Terrain::Capture
 #endif
     };
 }
-#endif

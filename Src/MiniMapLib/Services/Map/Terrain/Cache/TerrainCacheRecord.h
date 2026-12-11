@@ -1,6 +1,5 @@
 // Encodes generic v3 page records and stable filenames; never resolves application sources.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "TerrainCacheIdentity.h"
 #include "../TerrainCacheTypes.h"
 #include <iosfwd>
@@ -85,4 +84,3 @@ namespace Services::Map::Terrain::Cache
 
     };
 }
-#endif

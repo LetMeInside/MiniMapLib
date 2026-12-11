@@ -1,5 +1,4 @@
 // Implements the single terrain cache IO owner; root identity and invalidation policy remain application-owned.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "TerrainFileCache.h"
 #include "TerrainCacheRecord.h"
 #include <windows.h>
@@ -222,4 +221,3 @@ namespace Services::Map::Terrain::Cache
         return {Status::WriteFailure};
     }
 }
-#endif

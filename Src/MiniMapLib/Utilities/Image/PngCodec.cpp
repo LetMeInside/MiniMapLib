@@ -1,8 +1,6 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
-
-// Implements the independent WIC PNG codec for compatible sprite cache payloads.
-#include "SpritePngCodec.h"
-#include "SpritePngCodecApartment.h"
+// Implements the general-purpose PNG utility with private WIC and COM dependencies.
+#if defined(MINIMAP_BUILDING_PIPELINE)
+#include <MiniMapLib/Utilities/Image/PngCodec.h>
 
 #include <windows.h>
 #include <objbase.h>
@@ -15,13 +13,90 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Utilities::Image::Private
+{
+	/** Balances one per-operation COM initialization count on the calling thread. */
+	class PngCodecApartment final
+	{
+	public:
+		/** Initializes MTA COM or observes an already selected apartment model. */
+		PngCodecApartment() noexcept
+			: _initializationResult(CoInitializeEx(nullptr, COINIT_MULTITHREADED)),
+			  _ownsInitialization(SUCCEEDED(_initializationResult))
+		{
+		}
+
+		/** Releases only the COM initialization count acquired by this instance. */
+		~PngCodecApartment()
+		{
+			if (_ownsInitialization) CoUninitialize();
+		}
+
+		/** Returns whether the legacy codec accepts the current apartment state. */
+		bool IsAvailable() const noexcept
+		{
+			return SUCCEEDED(_initializationResult) || _initializationResult == RPC_E_CHANGED_MODE;
+		}
+
+		/** Returns the original COM initialization HRESULT. */
+		HRESULT InitializationError() const noexcept { return _initializationResult; }
+
+	private:
+		HRESULT _initializationResult;
+		bool _ownsInitialization;
+	};
+
+	/** Keeps all Windows and WIC declarations inside this implementation unit. */
+	class PngCodecImplementation final
+	{
+	public:
+		using ResultStatus = PngCodec::ResultStatus;
+		struct Result { ResultStatus Status; HRESULT Error; };
+		static Result Decode(std::span<const std::uint8_t>, std::uint32_t, std::uint32_t,
+			std::vector<std::uint8_t>&);
+		static Result Encode(std::span<const std::uint8_t>, std::uint32_t, std::uint32_t,
+			std::vector<std::uint8_t>&);
+
+	private:
+		static Result DecodeWithWic(std::span<const std::uint8_t>, std::uint32_t, std::uint32_t,
+			std::vector<std::uint8_t>&);
+		static HRESULT CreateFactory(Microsoft::WRL::ComPtr<IWICImagingFactory>&);
+		static HRESULT InitializeRgbaConverter(Microsoft::WRL::ComPtr<IWICFormatConverter>&,
+			Microsoft::WRL::ComPtr<IWICBitmapFrameDecode>&);
+		static bool CopyDecodedPixels(Microsoft::WRL::ComPtr<IWICFormatConverter>&, UINT, UINT,
+			std::vector<std::uint8_t>&);
+		static Result EncodeWithWic(std::span<const std::uint8_t>, std::uint32_t, std::uint32_t,
+			std::vector<std::uint8_t>&);
+		static bool WriteRgbaFrame(Microsoft::WRL::ComPtr<IWICBitmapFrameEncode>&,
+			Microsoft::WRL::ComPtr<IWICBitmapEncoder>&, std::span<const std::uint8_t>, std::uint32_t, std::uint32_t);
+		static bool ExtractPngStream(Microsoft::WRL::ComPtr<IStream>&, std::vector<std::uint8_t>&);
+	};
+}
+
+namespace MiniMapLib::Utilities::Image
+{
+	/** Converts the internal Windows result into the platform-neutral public value. */
+	PngCodec::Result PngCodec::Decode(std::span<const std::uint8_t> png,
+		std::uint32_t expectedWidth, std::uint32_t expectedHeight, std::vector<std::uint8_t>& rgba)
+	{
+		const auto result = Private::PngCodecImplementation::Decode(png, expectedWidth, expectedHeight, rgba);
+		return {result.Status, static_cast<std::int32_t>(result.Error)};
+	}
+
+	/** Converts the internal Windows result into the platform-neutral public value. */
+	PngCodec::Result PngCodec::Encode(std::span<const std::uint8_t> rgba,
+		std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t>& png)
+	{
+		const auto result = Private::PngCodecImplementation::Encode(rgba, width, height, png);
+		return {result.Status, static_cast<std::int32_t>(result.Error)};
+	}
+}
+
+namespace MiniMapLib::Utilities::Image::Private
 {
 	/** Decodes one PNG to RGBA8 and leaves the output unchanged on failure. */
-	SpritePngCodec::Result SpritePngCodec::Decode(
-		std::span<const std::uint8_t> png,
-		std::uint32_t expectedWidth,
-		std::uint32_t expectedHeight,
+	PngCodecImplementation::Result PngCodecImplementation::Decode(
+		std::span<const std::uint8_t> png, std::uint32_t expectedWidth, std::uint32_t expectedHeight,
 		std::vector<std::uint8_t>& rgba)
 	{
 		if (!expectedWidth || !expectedHeight || expectedWidth > 4096 || expectedHeight > 4096 ||
@@ -29,16 +104,14 @@ namespace Services::Map::Buildings::Cache
 		{
 			return {ResultStatus::Invalid, E_INVALIDARG};
 		}
-		SpritePngCodecApartment apartment;
+		PngCodecApartment apartment;
 		if (!apartment.IsAvailable()) return {ResultStatus::Unavailable, apartment.InitializationError()};
 		return DecodeWithWic(png, expectedWidth, expectedHeight, rgba);
 	}
 
 	/** Encodes RGBA8 pixels to PNG without copying or mutating the source allocation. */
-	SpritePngCodec::Result SpritePngCodec::Encode(
-		std::span<const std::uint8_t> rgba,
-		std::uint32_t width,
-		std::uint32_t height,
+	PngCodecImplementation::Result PngCodecImplementation::Encode(
+		std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
 		std::vector<std::uint8_t>& png)
 	{
 		if (!width || !height || width > 4096 || height > 4096 ||
@@ -47,16 +120,14 @@ namespace Services::Map::Buildings::Cache
 		{
 			return {ResultStatus::Invalid, E_INVALIDARG};
 		}
-		SpritePngCodecApartment apartment;
+		PngCodecApartment apartment;
 		if (!apartment.IsAvailable()) return {ResultStatus::Unavailable, apartment.InitializationError()};
 		return EncodeWithWic(rgba, width, height, png);
 	}
 
-	/** Creates WIC decoder objects and validates PNG frame dimensions and output size. */
-	SpritePngCodec::Result SpritePngCodec::DecodeWithWic(
-		std::span<const std::uint8_t> png,
-		std::uint32_t expectedWidth,
-		std::uint32_t expectedHeight,
+	/** Creates WIC decoder objects and validates the input frame and output size. */
+	PngCodecImplementation::Result PngCodecImplementation::DecodeWithWic(
+		std::span<const std::uint8_t> png, std::uint32_t expectedWidth, std::uint32_t expectedHeight,
 		std::vector<std::uint8_t>& rgba)
 	{
 		using Microsoft::WRL::ComPtr;
@@ -79,9 +150,7 @@ namespace Services::Map::Buildings::Cache
 		UINT height = 0;
 		result = frame->GetSize(&width, &height);
 		if (FAILED(result) || width != expectedWidth || height != expectedHeight)
-		{
 			return {ResultStatus::Invalid, result};
-		}
 		result = factory->CreateFormatConverter(&converter);
 		if (FAILED(result)) return {ResultStatus::Unavailable, result};
 		result = InitializeRgbaConverter(converter, frame);
@@ -90,14 +159,14 @@ namespace Services::Map::Buildings::Cache
 			? Result{ResultStatus::Complete, S_OK} : Result{ResultStatus::Invalid, E_FAIL};
 	}
 
-	/** Creates the WIC factory required by both independent codec operations. */
-	HRESULT SpritePngCodec::CreateFactory(Microsoft::WRL::ComPtr<IWICImagingFactory>& factory)
+	/** Creates the WIC factory required by both codec operations. */
+	HRESULT PngCodecImplementation::CreateFactory(Microsoft::WRL::ComPtr<IWICImagingFactory>& factory)
 	{
 		return CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
 	}
 
 	/** Configures WIC conversion to the exact straight 32-bit RGBA format. */
-	HRESULT SpritePngCodec::InitializeRgbaConverter(
+	HRESULT PngCodecImplementation::InitializeRgbaConverter(
 		Microsoft::WRL::ComPtr<IWICFormatConverter>& converter,
 		Microsoft::WRL::ComPtr<IWICBitmapFrameDecode>& frame)
 	{
@@ -105,11 +174,9 @@ namespace Services::Map::Buildings::Cache
 			WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom);
 	}
 
-	/** Copies decoded rows only after the checked dimensions bound the destination allocation. */
-	bool SpritePngCodec::CopyDecodedPixels(
-		Microsoft::WRL::ComPtr<IWICFormatConverter>& converter,
-		UINT width,
-		UINT height,
+	/** Publishes decoded pixels only after checked dimensions bound the destination allocation. */
+	bool PngCodecImplementation::CopyDecodedPixels(
+		Microsoft::WRL::ComPtr<IWICFormatConverter>& converter, UINT width, UINT height,
 		std::vector<std::uint8_t>& rgba)
 	{
 		const std::size_t bytes = std::size_t(width) * height * 4;
@@ -120,11 +187,9 @@ namespace Services::Map::Buildings::Cache
 		return true;
 	}
 
-	/** Encodes the bounded image into an owned HGLOBAL stream and extracts its PNG bytes. */
-	SpritePngCodec::Result SpritePngCodec::EncodeWithWic(
-		std::span<const std::uint8_t> rgba,
-		std::uint32_t width,
-		std::uint32_t height,
+	/** Encodes the bounded image into an owned HGLOBAL stream and extracts PNG bytes. */
+	PngCodecImplementation::Result PngCodecImplementation::EncodeWithWic(
+		std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
 		std::vector<std::uint8_t>& png)
 	{
 		using Microsoft::WRL::ComPtr;
@@ -151,16 +216,15 @@ namespace Services::Map::Buildings::Cache
 			? Result{ResultStatus::Complete, S_OK} : Result{ResultStatus::Unavailable, E_FAIL};
 	}
 
-	/** Converts only the bounded encoder input to BGRA, matching the legacy WIC pixel format. */
-	bool SpritePngCodec::WriteRgbaFrame(
+	/** Converts bounded encoder input to BGRA as required by the legacy WIC path. */
+	bool PngCodecImplementation::WriteRgbaFrame(
 		Microsoft::WRL::ComPtr<IWICBitmapFrameEncode>& frame,
-		Microsoft::WRL::ComPtr<IWICBitmapEncoder>& encoder,
-		std::span<const std::uint8_t> rgba,
-		std::uint32_t width,
-		std::uint32_t height)
+		Microsoft::WRL::ComPtr<IWICBitmapEncoder>& encoder, std::span<const std::uint8_t> rgba,
+		std::uint32_t width, std::uint32_t height)
 	{
 		std::vector<std::uint8_t> bgra(rgba.begin(), rgba.end());
-		for (std::size_t offset = 0; offset < bgra.size(); offset += 4) std::swap(bgra[offset], bgra[offset + 2]);
+		for (std::size_t offset = 0; offset < bgra.size(); offset += 4)
+			std::swap(bgra[offset], bgra[offset + 2]);
 		WICPixelFormatGUID pixelFormat = GUID_WICPixelFormat32bppBGRA;
 		return SUCCEEDED(frame->SetPixelFormat(&pixelFormat)) &&
 			IsEqualGUID(pixelFormat, GUID_WICPixelFormat32bppBGRA) &&
@@ -168,10 +232,9 @@ namespace Services::Map::Buildings::Cache
 			SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
 	}
 
-	/** Rewinds the committed PNG stream and publishes its bytes after strict size checks. */
-	bool SpritePngCodec::ExtractPngStream(
-		Microsoft::WRL::ComPtr<IStream>& stream,
-		std::vector<std::uint8_t>& png)
+	/** Rewinds the committed PNG stream and publishes bytes after strict size checks. */
+	bool PngCodecImplementation::ExtractPngStream(
+		Microsoft::WRL::ComPtr<IStream>& stream, std::vector<std::uint8_t>& png)
 	{
 		STATSTG info{};
 		LARGE_INTEGER start{};

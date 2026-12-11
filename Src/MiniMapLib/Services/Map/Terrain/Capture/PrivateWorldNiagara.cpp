@@ -1,5 +1,4 @@
 // Plans Niagara eligibility and CPU/GPU progression using SDK-independent facts and host operations.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "PrivateWorldNiagara.h"
 #include <chrono>
 #include <cmath>
@@ -421,4 +420,3 @@ namespace Services::Map::Terrain::Capture
         _preparationTimingFinished = true;
     }
 }
-#endif

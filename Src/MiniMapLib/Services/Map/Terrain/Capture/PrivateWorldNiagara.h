@@ -1,6 +1,5 @@
 // Plans and advances eligible Niagara systems through SDK-independent facts and host operations.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateWorldNative.h>
 #include <cstddef>
 #include <cstdint>
@@ -138,4 +137,3 @@ namespace Services::Map::Terrain::Capture
         bool _preparationTimingFinished = false;
     };
 }
-#endif

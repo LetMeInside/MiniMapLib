@@ -1,5 +1,4 @@
 // Forwards a borrowed visitor through the supplied synchronous native partition capability.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "WorldPartitionEnumeration.h"
 
 namespace Services::Map::Terrain::Capture
@@ -11,4 +10,3 @@ namespace Services::Map::Terrain::Capture
         access.Enumerate(access.Context, subsystemHandle, visitor, context);
     }
 }
-#endif

@@ -2,7 +2,7 @@
 // Storage is compiled only when the existing development diagnostics are enabled.
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 namespace MiniMapTerrainProfile
 {
     State StateData{};

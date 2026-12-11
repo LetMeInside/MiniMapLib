@@ -7,7 +7,7 @@
 #include "../BuildingMapSection.h"
 #include "../Cache/SpriteDiskCache.h"
 #include "../Cache/SpriteSourceManager.h"
-#include "../Cache/SpritePngCodec.h"
+#include <MiniMapLib/Utilities/Image/PngCodec.h>
 #include "../../../Log.h"
 #include <MiniMapLib/Services/Map/Buildings/Rendering/SectionRendering.h>
 #include <MiniMapLib/Services/Map/Buildings/Visuals/SpriteGeometry.h>
@@ -199,12 +199,12 @@ namespace Services::Map::Buildings::Scheduling
 				return;
 			}
 			std::vector<std::uint8_t> pngBytes;
-			const auto encoded = Cache::SpritePngCodec::Encode(
+			const auto encoded = MiniMapLib::Utilities::Image::PngCodec::Encode(
 				rgba8Bytes,
 				sectionResolutionPixels_,
 				sectionResolutionPixels_,
 				pngBytes);
-			if (encoded.Status != Cache::SpritePngCodec::ResultStatus::Complete)
+			if (encoded.Status != MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Complete)
 			{
 				throw std::runtime_error("PNG encoding failed");
 			}
@@ -1738,7 +1738,7 @@ namespace Services::Map::Buildings::Scheduling
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - adoptionStarted).count();
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		BuildingMapSection::CompletedImageView completedImage;
+		BuildingSectionImageView completedImage;
 		if (section.TryBorrowCompletedImage(completedImage))
 		{
 			ExportCompletedSectionImage(

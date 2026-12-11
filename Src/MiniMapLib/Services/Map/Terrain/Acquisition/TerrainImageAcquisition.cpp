@@ -1,6 +1,5 @@
 // Implements demand-driven BC1 source inspection, private page cache coordination and immutable delivery.
 // Each advancement completes available work for one request; native/provider calls remain synchronous and application-admitted.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "TerrainImageAcquisition.h"
 #include <MiniMapLib/Services/Map/Terrain/Processing/TerrainBc1Codec.h>
 #include <algorithm>
@@ -90,9 +89,10 @@ namespace Services::Map::Terrain::Acquisition
     /** Dispatches one phase; the caller rechecks admission and yields on unavailable readiness. */
     void TerrainImageAcquisition::AdvancePhase(TerrainService& service)
     {
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
-        if (service.imageRequestTrace_ && service.imageRequestTrace_->Progress)
-            service.imageRequestTrace_->Progress(service.imageRequestTrace_->Cache.Context, false);
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const auto* trace = service.GetImageRequestTrace();
+        if (trace && trace->Progress)
+            trace->Progress(trace->Cache.Context, false);
 #endif
         switch (phase_)
         {
@@ -118,7 +118,7 @@ namespace Services::Map::Terrain::Acquisition
             Store(service);
             break;
         case Phase::Admit:
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             AdmitObserved(service);
 #else
             Admit();
@@ -179,7 +179,6 @@ namespace Services::Map::Terrain::Acquisition
             Fail("Terrain source dimensions must be positive multiples of 256 within image limits.");
             return;
         }
-#if defined(MODLOADER_CLIENT_BUILD)
         if (capture)
         {
             if (description.Source != capture->Source || description.Page != capture->Page ||
@@ -198,16 +197,11 @@ namespace Services::Map::Terrain::Acquisition
             phase_ = Phase::AssociateCache;
             return;
         }
-#endif
         const auto* retrieval = std::get_if<ITerrainDataProvider::RetrievalSource>(&description.Acquisition);
         if (!description.Source.IsValid() || !retrieval || !retrieval->Capability ||
             retrieval->Locator.Value.empty() || !retrieval->ImageRegistration.IsValid())
         {
-#if defined(MODLOADER_CLIENT_BUILD)
             Fail("A valid BC1 retrieval source is required.");
-#else
-            Fail("A valid BC1 retrieval source is required; capture acquisition is not implemented.");
-#endif
             return;
         }
         delivery_.Source = description.Source;
@@ -270,7 +264,6 @@ namespace Services::Map::Terrain::Acquisition
     /** Derives private cache evidence without another provider/native call; preserves this explicit phase. */
     void TerrainImageAcquisition::AssociateCache(TerrainService& service)
     {
-#if defined(MODLOADER_CLIENT_BUILD)
         Cache::TerrainCacheIdentity identity;
         if (const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition))
         {
@@ -284,9 +277,6 @@ namespace Services::Map::Terrain::Acquisition
                 inspection_.SRgb, retrieval.ImageRegistration, inspection_.Page};
             if (identity.IsValid()) cacheKey_ = std::move(identity);
         }
-#else
-        (void)service;
-#endif
         phase_ = Phase::ReadCache;
     }
 
@@ -294,7 +284,6 @@ namespace Services::Map::Terrain::Acquisition
     void TerrainImageAcquisition::ReadCache(TerrainService& service)
     {
         const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition);
-#if defined(MODLOADER_CLIENT_BUILD)
         if (cacheKey_)
         {
             const auto result = ReadCachedImage(service);
@@ -314,23 +303,14 @@ namespace Services::Map::Terrain::Acquisition
             ReportCaptureCacheUnavailable("Capture cache identity is incompatible with the existing page cache.");
             return;
         }
-#else
-        (void)service;
-        if (capture)
-        {
-            ReportCaptureCacheUnavailable("Capture cache is unavailable in this build.");
-            return;
-        }
-#endif
         phase_ = Phase::Retrieve;
     }
 
-#if defined(MODLOADER_CLIENT_BUILD)
     TerrainService::CacheResult TerrainImageAcquisition::ReadCachedImage(TerrainService& service)
     {
         const TerrainService::CacheTrace* trace = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        if (service.imageRequestTrace_) trace = &service.imageRequestTrace_->Cache;
+        if (const auto* imageTrace = service.GetImageRequestTrace()) trace = &imageTrace->Cache;
 #endif
         const auto& key = *cacheKey_;
         const auto alignedTile = IsCacheChunk();
@@ -341,8 +321,8 @@ namespace Services::Map::Terrain::Acquisition
                 parameters_.PixelY / Cache::TerrainCacheIdentity::TileDimension, payload, trace) :
             service.TryLoadCachePage(key, bitmap, payload, trace);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        if (service.imageRequestTrace_ && service.imageRequestTrace_->ReadResult)
-            service.imageRequestTrace_->ReadResult(service.imageRequestTrace_->Cache.Context, result);
+        if (const auto* imageTrace = service.GetImageRequestTrace(); imageTrace && imageTrace->ReadResult)
+            imageTrace->ReadResult(imageTrace->Cache.Context, result);
 #endif
         if (!service.IsRequestCurrent(*this) || result.Status != TerrainService::CacheStatus::Hit)
             return result;
@@ -369,7 +349,6 @@ namespace Services::Map::Terrain::Acquisition
         phase_ = Phase::ValidateDelivery;
         return result;
     }
-#endif
 
     /** Ends capture image demand as an explicit unavailable cache-only request. */
     void TerrainImageAcquisition::ReportCaptureCacheUnavailable(std::string reason)
@@ -384,7 +363,6 @@ namespace Services::Map::Terrain::Acquisition
     void TerrainImageAcquisition::WaitForCaptureOutputOrReportUnavailable(TerrainService& service,
         const ITerrainDataProvider::CaptureDefinition& definition, std::string reason)
     {
-#if defined(MODLOADER_CLIENT_BUILD)
         const auto state = service.GetPrivateCaptureOutputState(definition);
         if (state == TerrainService::CaptureOutputState::AwaitingBatchAdmission ||
             state == TerrainService::CaptureOutputState::Generating)
@@ -394,17 +372,11 @@ namespace Services::Map::Terrain::Acquisition
             return;
         }
         ReportCaptureCacheUnavailable(std::move(reason));
-#else
-        (void)service;
-        (void)definition;
-        ReportCaptureCacheUnavailable(std::move(reason));
-#endif
     }
 
     /** Advances through the existing pending request queue without touching the filesystem. */
     void TerrainImageAcquisition::WaitForCaptureBatch(TerrainService& service)
     {
-#if defined(MODLOADER_CLIENT_BUILD)
         const auto* definition = std::get_if<ITerrainDataProvider::CaptureDefinition>(
             &description_.Acquisition);
         if (!definition)
@@ -425,10 +397,6 @@ namespace Services::Map::Terrain::Acquisition
         std::string reason = "Capture batch ended before the requested image became available.";
         if (!delivery_.Error.empty()) reason = std::move(delivery_.Error);
         ReportCaptureCacheUnavailable(std::move(reason));
-#else
-        (void)service;
-        ReportCaptureCacheUnavailable("Capture batch is unavailable in this build.");
-#endif
     }
 
     /** Exact metadata equality makes a sink submission evidence of the inspected source, not a new source. */
@@ -444,10 +412,10 @@ namespace Services::Map::Terrain::Acquisition
     /** Reuses one full image only for the issuing registration and all inspected source/placement evidence. */
     bool TerrainImageAcquisition::CanReuseSource(const TerrainService& service) const noexcept
     {
-        const auto& retained = service.retainedSource_;
-        if (retained.Provider != parameters_.Provider || !retained.Image ||
-            !SameInspection(retained.Inspection, inspection_)) return false;
-        const auto& image = *retained.Image;
+        const auto& retainedImage = service.GetRetainedSourceImage();
+        if (service.GetRetainedSourceProvider() != parameters_.Provider || !retainedImage ||
+            !SameInspection(service.GetRetainedSourceInspection(), inspection_)) return false;
+        const auto& image = *retainedImage;
         const auto& actual = image.GetRegistration();
         const auto& expected = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition).ImageRegistration;
         return image.GetIdentity() == inspection_.Source && image.GetWidthPixels() == inspection_.WidthPixels &&
@@ -462,7 +430,7 @@ namespace Services::Map::Terrain::Acquisition
     {
         if (CanReuseSource(service))
         {
-            sourceImage_ = service.retainedSource_.Image;
+            sourceImage_ = service.GetRetainedSourceImage();
             phase_ = Phase::Admit;
             return;
         }
@@ -477,20 +445,19 @@ namespace Services::Map::Terrain::Acquisition
             Fail("Successful terrain retrieval did not supply exactly one valid BC1 image.");
             return;
         }
-        service.retainedSource_ = {parameters_.Provider, sourceImage_, inspection_};
+        service.SetRetainedSource(parameters_.Provider, sourceImage_, inspection_);
         phase_ = Phase::Store;
     }
 
     /** Service cache ownership handles complete page persistence; usable data survives write failure. */
     void TerrainImageAcquisition::Store(TerrainService& service)
     {
-#if defined(MODLOADER_CLIENT_BUILD)
         if (cacheKey_)
         {
             const auto image = sourceImage_;
             const TerrainService::CacheTrace* trace = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            if (service.imageRequestTrace_) trace = &service.imageRequestTrace_->Cache;
+            if (const auto* imageTrace = service.GetImageRequestTrace()) trace = &imageTrace->Cache;
 #endif
             const auto result = service.StoreCachePage(*cacheKey_, *image, trace);
             if (!service.IsRequestCurrent(*this)) return;
@@ -498,9 +465,6 @@ namespace Services::Map::Terrain::Acquisition
                 cacheWarning_ = "Terrain cache persistence did not complete; status " +
                     std::to_string(static_cast<int>(result.Status)) + ".";
         }
-#else
-        (void)service;
-#endif
         phase_ = Phase::Admit;
     }
 
@@ -518,11 +482,11 @@ namespace Services::Map::Terrain::Acquisition
         }
     }
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
     /** Observation spans this phase only; staged work in other callbacks is not charged again. */
     void TerrainImageAcquisition::AdmitObserved(TerrainService& service)
     {
-        const auto* trace = service.imageRequestTrace_;
+        const auto* trace = service.GetImageRequestTrace();
         if (trace && trace->Extraction) trace->Extraction(trace->Cache.Context, true);
         try
         {
@@ -588,9 +552,10 @@ namespace Services::Map::Terrain::Acquisition
         delivery_.Image = std::move(image);
         delivery_.Error = std::move(cacheWarning_);
         delivery_.State = TerrainImageDelivery::Availability::Ready;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
-        if (service.imageRequestTrace_ && service.imageRequestTrace_->Progress)
-            service.imageRequestTrace_->Progress(service.imageRequestTrace_->Cache.Context, true);
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const auto* trace = service.GetImageRequestTrace();
+        if (trace && trace->Progress)
+            trace->Progress(trace->Cache.Context, true);
 #endif
         phase_ = Phase::Done;
         ReleaseSource();
@@ -610,7 +575,6 @@ namespace Services::Map::Terrain::Acquisition
             {original.U.X * u, original.U.Y * u}, {original.V.X * v, original.V.Y * v}};
     }
 
-#if defined(MODLOADER_CLIENT_BUILD)
     /** A compatible record supplies one 256-square image at a chunk-aligned pixel origin. */
     bool TerrainImageAcquisition::IsCacheChunk() const noexcept
     {
@@ -619,6 +583,4 @@ namespace Services::Map::Terrain::Acquisition
             parameters_.PixelX % Cache::TerrainCacheIdentity::TileDimension == 0 &&
             parameters_.PixelY % Cache::TerrainCacheIdentity::TileDimension == 0;
     }
-#endif
 }
-#endif

@@ -1,5 +1,4 @@
 // Tracks private streams through host bindings while preserving session-owned native retention.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "PrivateStreamingLevels.h"
 #include <algorithm>
 #include <exception>
@@ -134,4 +133,3 @@ namespace Services::Map::Terrain::Capture
         _levels.clear();
     }
 }
-#endif

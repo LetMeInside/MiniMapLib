@@ -7,46 +7,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSourceGeometry.h>
 
 namespace Services::Map::Buildings::Visuals
 {
-	/** Holds source-image dimensions used to validate projected starts and map pixels to world space. */
-	struct SpriteSourceSize
-	{
-		std::uint32_t Width = 0;
-		std::uint32_t Height = 0;
-	};
-
-	/** Holds the 3D position, signed scale, and quaternion rotation of one sprite placement. */
-	struct SpritePlacement
-	{
-		std::array<double, 3> Position{};
-		std::array<double, 3> SignedScale{};
-		std::array<double, 4> Rotation{};
-	};
-
-	/** Holds capture-space bounds used to map sprite pixels into world space. */
-	struct SpriteCaptureBounds
-	{
-		std::array<double, 3> Minimum{};
-		std::array<double, 3> Maximum{};
-	};
-
-	/** Holds half-open output-image edges mapped into original capture-pixel coordinates. */
-	struct SpriteProjectionRectangle
-	{
-		double Left = 0.0;
-		double Top = 0.0;
-		double Right = 0.0;
-		double Bottom = 0.0;
-	};
-
-	/** Stores the four world-space sprite corners in top-left, top-right, bottom-right, bottom-left order. */
-	struct SpriteWorldQuad
-	{
-		std::array<std::array<double, 3>, 4> Corners{};
-	};
-
 	/** Calculates world-space corners for a projected sprite image. */
 	class SpriteGeometry final
 	{

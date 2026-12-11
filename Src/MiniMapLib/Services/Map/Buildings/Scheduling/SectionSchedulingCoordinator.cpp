@@ -3,6 +3,7 @@
 // Owns shared viewport demand, delegates per-Section work to SectionScheduler, and reports completed-image changes to the service.
 #include "../BuildingMapLoadingTrace.h"
 #include "SectionSchedulingCoordinator.h"
+#include "../Coordination/FrameBudgetController.h"
 
 #include "../BuildingMapSection.h"
 #include "../BuildingMapService.h"
@@ -404,7 +405,7 @@ namespace Services::Map::Buildings::Scheduling
 			, cumulativeAllowanceAlreadyReached
 #endif
 			);
-		buildingMapService.frameBudgetController_.RecordSchedulingExecutionTime(measuredSchedulingMs);
+		buildingMapService._frameBudgetController->RecordSchedulingExecutionTime(measuredSchedulingMs);
 	}
 
 	/** Reads a new controller allowance only when its monotonic tick sequence changes. */
@@ -412,15 +413,15 @@ namespace Services::Map::Buildings::Scheduling
 		const ::Services::Map::Buildings::BuildingMapService& buildingMapService,
 		std::chrono::steady_clock::time_point allowanceStarted)
 	{
-		const std::uint64_t tickSequence = buildingMapService.frameBudgetController_.TickSequence();
+		const std::uint64_t tickSequence = buildingMapService._frameBudgetController->TickSequence();
 		if (budgetTickAvailable_ && budgetTickSequence_ == tickSequence)
 		{
 			return;
 		}
 		budgetTickAvailable_ = true;
 		budgetTickSequence_ = tickSequence;
-		nominalTickBudgetMs_ = buildingMapService.frameBudgetController_.NominalBudgetMs();
-		interactiveTickBudgetMs_ = buildingMapService.frameBudgetController_.InteractiveNominalBudgetMs();
+		nominalTickBudgetMs_ = buildingMapService._frameBudgetController->NominalBudgetMs();
+		interactiveTickBudgetMs_ = buildingMapService._frameBudgetController->InteractiveNominalBudgetMs();
 		consumedSchedulingMs_ = 0.0;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		diagnosticAllowanceMs_ = nominalTickBudgetMs_;

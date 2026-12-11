@@ -1,6 +1,5 @@
 // Implements pitch-aware RGBA16F GPU acquisition with the existing native Building Map RHI primitives.
 // Cancellation drains genuine GPU/callback work; no RHI submission fence substitutes for GPU completion.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <Windows.h>
 #include <strsafe.h>
 #undef Yield
@@ -551,4 +550,3 @@ namespace Services::Map::Terrain::Capture
         return true;
     }
 }
-#endif

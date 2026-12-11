@@ -1,6 +1,5 @@
 // Owns one sleeping CPU worker for terrain image processing, cache persistence and optional diagnostics.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "../TerrainService.h"
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainCacheIdentity.h>
 #include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
@@ -298,4 +297,3 @@ namespace Services::Map::Terrain::Processing
         bool occupied_ = false;
     };
 }
-#endif

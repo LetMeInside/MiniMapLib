@@ -1,21 +1,22 @@
-﻿// Owns one plugin-lifetime capture renderer, its requested lifecycle, private world and lighting rig.
+// Owns one plugin-lifetime capture renderer, its requested lifecycle, private world and lighting rig.
 // Request-scoped sprite resources use the existing capture/readback retirement operations.
 #pragma once
 
 #include <MiniMapLib/Services/Map/Buildings/Capture/ICaptureExecutor.h>
-#include <MiniMapLib/Services/Map/Buildings/Capture/BuildingSpriteRendererBindings.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapNativeIntegration.h>
 #include <MiniMapLib/Services/Map/Buildings/Capture/CaptureRequest.h>
 #include <MiniMapLib/Services/Map/Buildings/Capture/CaptureResult.h>
 #include <MiniMapLib/Services/Map/Buildings/Capture/BuildingSpriteReadback.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
 #include <MiniMapLib/Services/Map/Buildings/Visuals/SpriteGeometry.h>
-#if defined(MODLOADER_CLIENT_BUILD) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <MiniMapLib/Services/Map/Buildings/Capture/CaptureFeedback.h>
 #endif
 
 #include <array>
 #include <atomic>
 #include <cstddef>
-#if defined(MODLOADER_CLIENT_BUILD) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <chrono>
 #endif
 #include <cstdint>
@@ -41,84 +42,6 @@ namespace Services::Map::Buildings::Scheduling
 
 namespace Services::Map::Buildings::Capture
 {
-	/** Plain offsets and masks copied at Client admission and cleared after renderer shutdown. */
-	struct CaptureFieldOffsets
-	{
-		enum class Property : std::size_t
-		{
-			PrimaryComponentTick,
-			Mobility,
-			Intensity,
-			LightColor,
-			PrimitiveRenderMode,
-			CaptureSource,
-			AlwaysPersistRenderingState,
-			UseRayTracingIfEnabled,
-			ProjectionType,
-			OrthoWidth,
-			AutoCalculateOrthoPlanes,
-			UpdateOrthoPlanes,
-			UseCameraHeightAsViewTarget,
-			TextureTarget,
-			CompositeMode,
-			PostProcessBlendWeight,
-			UseCustomProjectionMatrix,
-			EnableOrthographicTiling,
-			EnableClipPlane,
-			RenderInMainRenderer,
-			TargetGamma,
-			ClearColor,
-			ForwardShadingPriority,
-			LightSourceAngle,
-			Count
-		};
-
-		enum class BitField : std::size_t
-		{
-			TickCanEverTick,
-			Replicates,
-			AutoActivate,
-			CanEverAffectNavigation,
-			UseTemperature,
-			AffectsWorld,
-			CastShadows,
-			CastStaticShadows,
-			CastDynamicShadows,
-			AffectTranslucentLighting,
-			CaptureEveryFrame,
-			CaptureOnMovement,
-			MainViewFamily,
-			MainViewResolution,
-			MainViewCamera,
-			InheritMainViewCameraPostProcessSettings,
-			SupportsUAV,
-			AutoGenerateMips,
-			AtmosphereSunLight,
-			PerPixelAtmosphereTransmittance,
-			CastShadowsOnClouds,
-			CastShadowsOnAtmosphere,
-			CastCloudShadows,
-			Count
-		};
-
-		struct ResolvedBitField
-		{
-			std::int32_t Offset = -1;
-			std::uint8_t Mask = 0;
-		};
-
-		static constexpr std::size_t PropertyCount =
-			static_cast<std::size_t>(Property::Count);
-		static constexpr std::size_t BitFieldCount =
-			static_cast<std::size_t>(BitField::Count);
-		static_assert(PropertyCount == 24);
-		static_assert(BitFieldCount == 23);
-
-		std::array<std::int32_t, PropertyCount> Properties{};
-		std::array<ResolvedBitField, BitFieldCount> BitFields{};
-		bool IsValid = false;
-	};
-
 	/** Owns one plugin-lifetime private world and shared lighting rig plus one active capture request.
 	 * Queue-driven advancement admits one moved request and reports terminal feedback through
 	 * the independent FIFOs. The renderer never observes scheduler status or disk/cache ownership.
@@ -129,64 +52,8 @@ namespace Services::Map::Buildings::Capture
 	class BuildingSpriteRenderer final : public ICaptureExecutor
 	{
 	public:
-#if defined(MODLOADER_CLIENT_BUILD) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		/** Fixed-size numeric evidence for one renderer-owned capture interval. */
-		struct DiagnosticsSnapshot
-		{
-			/** Repeated elapsed wall-time aggregate; MeanMs is derived by the reporter. */
-			struct Duration
-			{
-				std::uint64_t Samples = 0;
-				double TotalMs = 0.0;
-				double MaxMs = 0.0;
-
-				/** Adds one observed elapsed duration. */
-				void Add(double elapsedMs) noexcept
-				{
-					++Samples;
-					TotalMs += elapsedMs;
-					if (elapsedMs > MaxMs)
-					{
-						MaxMs = elapsedMs;
-					}
-				}
-			};
-
-			double IntervalMs = 0.0;
-			/** End-to-end elapsed request time from retention through terminal FIFO enqueue. */
-			Duration AcceptedRequestLifetime;
-			/** Synchronous elapsed game-thread time inside accepted Advance() calls. */
-			Duration ActiveAdvance;
-			Duration PrivateWorldPreparation;
-			Duration SubjectPreparation;
-			Duration CaptureSceneSubmission;
-			/** Entries follow CaptureResult::Acceptance::Status declaration order. */
-			std::array<std::uint64_t, 4> AcceptanceStatusCounts{};
-			/** Entries follow CaptureSubmissionPurpose: HdrWarmup, HdrCapture, FinalColor. */
-			std::array<std::uint64_t, 3> CaptureSubmissionAttempts{};
-			/** Counts submissions returning true; this is not GPU completion evidence. */
-			std::array<std::uint64_t, 3> CaptureSubmissionSuccesses{};
-			Duration HdrReadbackStart;
-			Duration HdrReadbackAdvance;
-			Duration FinalReadbackStart;
-			Duration FinalReadbackAdvance;
-			/** Entries follow BuildingSpriteReadback::Status declaration order. */
-			std::array<std::uint64_t, 4> HdrReadbackStatusCounts{};
-			std::array<std::uint64_t, 4> FinalReadbackStatusCounts{};
-			Duration HdrReadbackCompletion;
-			Duration FinalReadbackCompletion;
-			Duration FinalCaptureProcessing;
-			Duration SpriteProcessing;
-			/** Entries follow SpriteProcessingResult::Status declaration order. */
-			std::array<std::uint64_t, 4> SpriteProcessingStatusCounts{};
-			Duration AdvanceRetirement;
-			Duration SubmittedSceneRetirement;
-			Duration RequestResourceRetirement;
-			/** Entries follow CaptureFeedback::Outcome declaration order. */
-			std::array<std::uint64_t, 3> TerminalFeedbackOutcomeCounts{};
-			/** Entries follow CaptureResult::Completion::Failure declaration order. */
-			std::array<std::uint64_t, 8> TerminalFailureCounts{};
-		};
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		using DiagnosticsSnapshot = BuildingCaptureDiagnosticsSnapshot;
 
 		/** Hands off one due nonempty numeric interval without changing active capture state. */
 		bool TakeDiagnosticsSnapshot(DiagnosticsSnapshot& output) noexcept;
@@ -228,7 +95,7 @@ namespace Services::Map::Buildings::Capture
 		};
 
 	private:
-#if defined(MODLOADER_CLIENT_BUILD) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Identifies which existing capture submission call site performed the operation. */
 		enum class CaptureSubmissionPurpose : std::uint8_t
 		{

@@ -1,10 +1,9 @@
 ﻿// Runs the existing terrain pixel conversion, encoding, cache persistence and optional export off the game thread.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "TerrainImageProcessing.h"
 #include <MiniMapLib/Services/Map/Terrain/Processing/TerrainBc1Codec.h>
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainFileCache.h>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-#include <MiniMapLib/Services/Map/Buildings/Cache/SpritePngCodec.h>
+#include <MiniMapLib/Utilities/Image/PngCodec.h>
 #include <fstream>
 #endif
 #include <algorithm>
@@ -1067,8 +1066,8 @@ namespace Services::Map::Terrain::Processing
         std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height)
     {
         std::vector<std::uint8_t> png;
-        const auto encoded = Services::Map::Buildings::Cache::SpritePngCodec::Encode(rgba, width, height, png);
-        return encoded.Status == Services::Map::Buildings::Cache::SpritePngCodec::ResultStatus::Complete &&
+        const auto encoded = MiniMapLib::Utilities::Image::PngCodec::Encode(rgba, width, height, png);
+        return encoded.Status == MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Complete &&
             WriteDiagnosticFile(path, png);
     }
 
@@ -1097,4 +1096,3 @@ namespace Services::Map::Terrain::Processing
     }
 #endif
 }
-#endif

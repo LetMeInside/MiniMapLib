@@ -1,11 +1,12 @@
 // Defines the minimal host operations used by reusable Building sprite capture.
 #pragma once
 
-#include <MiniMapLib/Services/Map/Buildings/Capture/BuildingSpriteReadbackBindings.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSpriteReadbackIntegration.h>
 #include <MiniMapLib/Services/Log.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 
 class AActor;
 class UActorComponent;
@@ -18,6 +19,41 @@ class UTextureRenderTarget2D;
 class UWorld;
 namespace Services::Map::Buildings::Capture
 {
+	/** Resolved native field offsets and packed-bit masks required by Building capture. */
+	struct CaptureFieldOffsets
+	{
+		enum class Property : std::size_t
+		{
+			PrimaryComponentTick, Mobility, Intensity, LightColor, PrimitiveRenderMode,
+			CaptureSource, AlwaysPersistRenderingState, UseRayTracingIfEnabled, ProjectionType,
+			OrthoWidth, AutoCalculateOrthoPlanes, UpdateOrthoPlanes, UseCameraHeightAsViewTarget,
+			TextureTarget, CompositeMode, PostProcessBlendWeight, UseCustomProjectionMatrix,
+			EnableOrthographicTiling, EnableClipPlane, RenderInMainRenderer, TargetGamma, ClearColor,
+			ForwardShadingPriority, LightSourceAngle, Count
+		};
+		enum class BitField : std::size_t
+		{
+			TickCanEverTick, Replicates, AutoActivate, CanEverAffectNavigation, UseTemperature,
+			AffectsWorld, CastShadows, CastStaticShadows, CastDynamicShadows, AffectTranslucentLighting,
+			CaptureEveryFrame, CaptureOnMovement, MainViewFamily, MainViewResolution, MainViewCamera,
+			InheritMainViewCameraPostProcessSettings, SupportsUAV, AutoGenerateMips, AtmosphereSunLight,
+			PerPixelAtmosphereTransmittance, CastShadowsOnClouds, CastShadowsOnAtmosphere,
+			CastCloudShadows, Count
+		};
+		struct ResolvedBitField
+		{
+			std::int32_t Offset = -1;
+			std::uint8_t Mask = 0;
+		};
+		static constexpr std::size_t PropertyCount = static_cast<std::size_t>(Property::Count);
+		static constexpr std::size_t BitFieldCount = static_cast<std::size_t>(BitField::Count);
+		static_assert(PropertyCount == 24);
+		static_assert(BitFieldCount == 23);
+		std::array<std::int32_t, PropertyCount> Properties{};
+		std::array<ResolvedBitField, BitFieldCount> BitFields{};
+		bool IsValid = false;
+	};
+
 	/** Carries the existing private-world initialization values without SDK layout assumptions. */
 	struct BuildingWorldInitialization final
 	{

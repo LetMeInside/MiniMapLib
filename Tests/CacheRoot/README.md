@@ -18,7 +18,7 @@ The runner exits nonzero when a build, required case, process-restart check or o
 
 ## Compare with the preserved M4 source
 
-The reference build is optional. It compiles the original `CacheRoot.cpp` and original header into a separate executable, with `MODLOADER_CLIENT_BUILD`, and never links that executable to MiniMapLib. The normal permanent suite links the actual `MiniMapLib.lib` archive. The executables use separate object and output directories to avoid duplicate symbols.
+The reference build is optional. It compiles the original `CacheRoot.cpp` and original header into a separate executable and never links that executable to MiniMapLib. The normal permanent suite links the actual `MiniMapLib.lib` archive. The executables use separate object and output directories to avoid duplicate symbols.
 
 ```powershell
 Unblock-File .\Run-CacheRootTests.ps1

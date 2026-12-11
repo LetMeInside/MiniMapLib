@@ -1,5 +1,4 @@
 // Builds a game-quality normal UE view for the private Terrain Service scene and submits it off-screen.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Native/ReadbackUEConfiguration.h>
 #include "NativeOrthographicRenderer.h"
 #if defined(WITH_MGPU) && WITH_MGPU != 1
@@ -1100,5 +1099,3 @@ void FGCObject::UnregisterGCObject()
 {
     MiniMapNative::NativeOrthographicRendererState::UnregisterGCObject(this);
 }
-
-#endif

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <MiniMapLib/Services/Map/Buildings/IBuildingCollector.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSectionImageView.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,7 @@ namespace Services::Map::Buildings
 {
 	class BuildingMapSection;
 	class BuildingMapService;
+	class BuildingMapGpuViewportState;
 
 	/** Tracks a 2D map rectangle, exposes nullable references to its Sections, and owns one optional synchronous image-change handler.
 	 * Local (0, 0) is the top-left cell; columns increase rightward and rows
@@ -90,8 +92,11 @@ namespace Services::Map::Buildings
 			std::int64_t& gridX,
 			std::int64_t& gridY) const;
 
-		/** Returns the shared section at a local cell, or null if absent or out of range. */
-		const BuildingMapSection* GetSectionAt(std::size_t localX, std::size_t localY) const;
+		/** Borrows one completed image for this viewport cell; false means absent or unavailable. */
+		bool TryGetCompletedImage(
+			std::size_t localX,
+			std::size_t localY,
+			BuildingSectionImageView& image) const;
 		/** Reports whether this viewport contributes demand for numerical Section images. */
 		bool RenderSectionImages() const noexcept;
 
@@ -134,6 +139,7 @@ namespace Services::Map::Buildings
 
 	private:
 		friend class BuildingMapGpuViewport;
+		friend class BuildingMapGpuViewportState;
 		/** Advances the non-owning collector once after its current exact region is accepted. */
 		void AdvanceCollector();
 

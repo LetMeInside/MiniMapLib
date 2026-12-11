@@ -1,7 +1,6 @@
 // Owns one admission detour through the existing hook service under the engine's game-thread contract.
 // Installation is explicit; the detour grants no exception without WorldPartitionAdmissionScope.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 #include <atomic>
 #include <cstdint>
@@ -67,4 +66,3 @@ namespace Services::Map::Terrain::Capture
         bool _originalValidated = false;
     };
 }
-#endif

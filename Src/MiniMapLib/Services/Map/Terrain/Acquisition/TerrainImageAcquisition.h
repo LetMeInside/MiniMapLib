@@ -1,7 +1,6 @@
 // Owns one private, explicitly advanced BC1 request and its transient ingestion state.
 // Provider/native borrows never enter this owner; all public results remain TerrainImageDelivery.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include "../TerrainService.h"
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainCacheIdentity.h>
 
@@ -50,17 +49,15 @@ namespace Services::Map::Terrain::Acquisition
         /** Preserves capture demand only while admission is pending or this exact output is generating. */
         void WaitForCaptureOutputOrReportUnavailable(TerrainService& service,
             const ITerrainDataProvider::CaptureDefinition& definition, std::string reason);
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Admits a v3 hit for either encoding while retaining request and source validation. */
         TerrainService::CacheResult ReadCachedImage(TerrainService& service);
-#endif
         /** Consumes one full-source retrieval synchronously, or shares the single validated reuse slot. */
         void Retrieve(TerrainService& service);
         /** Attempts one complete eligible page write; failure does not invalidate usable CPU data. */
         void Store(TerrainService& service);
         /** Uses canonical extraction/admission, preserving logical extent and affine registration. */
         void Admit();
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         /** Balances optional extraction observation around the unchanged canonical admission operation. */
         void AdmitObserved(TerrainService& service);
 #endif
@@ -81,11 +78,9 @@ namespace Services::Map::Terrain::Acquisition
         TerrainImage::Registration GetRequestedRegistration() const noexcept;
         /** Matches immutable content, interpretation, placement and originating registration for bounded reuse. */
         bool CanReuseSource(const TerrainService& service) const noexcept;
-#if defined(MODLOADER_CLIENT_BUILD)
         /** Allows direct cache reads only for one exactly aligned canonical tile. */
         bool IsCacheChunk() const noexcept;
         std::optional<Cache::TerrainCacheIdentity> cacheKey_;
-#endif
         TerrainService::ImageRequestParameters parameters_;
         std::shared_ptr<ITerrainDataProvider> provider_;
         ITerrainDataProvider::SourceQuery query_;
@@ -98,4 +93,3 @@ namespace Services::Map::Terrain::Acquisition
         Phase phase_ = Phase::Describe;
     };
 }
-#endif

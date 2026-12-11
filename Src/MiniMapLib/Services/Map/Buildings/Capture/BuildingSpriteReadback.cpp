@@ -1,5 +1,4 @@
 // Implements nonblocking GPU readback with typed RHI ownership and packed CPU rows.
-#if defined(MODLOADER_CLIENT_BUILD)
 
 #include <Windows.h>
 #include <strsafe.h>
@@ -503,5 +502,3 @@ namespace Services::Map::Buildings::Capture
 		return true;
 	}
 }
-
-#endif // MODLOADER_CLIENT_BUILD

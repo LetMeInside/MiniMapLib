@@ -22,11 +22,6 @@
 namespace Services::Map::Buildings::Cache
 {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-	void SpriteAtlasDiagnosticsSnapshot::Duration::Add(double elapsedMs) noexcept
-	{
-		TotalMs += elapsedMs;
-	}
-
 	/** Records one scalar duration without allocating or retaining an operation record. */
 	void SpriteSourceManager::AddDiagnosticDuration(
 		SpriteAtlasDiagnosticsSnapshot::Duration& aggregate,

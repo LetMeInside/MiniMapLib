@@ -4,8 +4,7 @@
 
 #include "TerrainImageDelivery.h"
 #include <MiniMapLib/Services/Viewport.h>
-#include <list>
-#include <atomic>
+#include <memory>
 
 namespace Services::Map::Terrain
 {
@@ -46,7 +45,7 @@ namespace Services::Map::Terrain
         };
 
         /** Borrows an application-owned generic texture capability; performs no native work. */
-        explicit TerrainViewport(MiniMap::Services::ITextureBackend& textures) noexcept;
+        explicit TerrainViewport(MiniMap::Services::ITextureBackend& textures);
         /** Prevents copying authoritative receipt ownership or viewport demand. */
         TerrainViewport(const TerrainViewport&) = delete;
         /** Prevents overwriting receipt debt through assignment. */
@@ -148,38 +147,15 @@ namespace Services::Map::Terrain
 
     private:
         /** Stable authoritative receipt slot. Retired/uncertain slots remain owned until explicit return. */
-        struct Presentation
-        {
-            std::shared_ptr<const TerrainImage> Image;
-            std::size_t ChunkIndex = 0;
-            Presentation* Next = nullptr;
-            MiniMap::Services::OwnedTexture Owner;
-            bool Retired = false;
-            bool Uncertain = false;
-            std::uint64_t RetireAfterRenderFrame = 0;
-        };
+        struct Presentation;
 
         /** Nonowning links into the existing receipt ledger, in logical chunk order. */
-        struct PresentationGroup
-        {
-            Presentation* First = nullptr;
-            Presentation* Last = nullptr;
-        };
+        struct PresentationGroup;
 
         /** Holds one declared demand and nonowning current and staged receipt pointers. Shared lifetime keeps
          * reentrant withdrawal safe during upload; receipt ownership stays solely in presentations_.
          */
-        struct ImageSlot
-        {
-            std::string Id;
-            TerrainImageDelivery::Stamp Context;
-            std::string RegionId;
-            std::int64_t Order = 0;
-            std::shared_ptr<const TerrainImage> DesiredImage;
-            bool UploadAttempted = false;
-            PresentationGroup Current;
-            PresentationGroup Staged;
-        };
+        struct ImageSlot;
 
         /** Compares existing world/session/selection evidence without request generations. */
         static bool SameSelection(const TerrainImageDelivery::Stamp& left,
@@ -207,15 +183,8 @@ namespace Services::Map::Terrain
         /** Projects this image's logical corners through the shared viewport, rejecting overflow. */
         bool BuildQuad(const Presentation& presentation, MiniMap::Services::Quad& positions) const noexcept;
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        const PresentationTrace* presentationTrace_ = nullptr;
-#endif
-        MiniMap::Services::ITextureBackend& textures_;
-        std::optional<TerrainImageDelivery::Stamp> demand_;
-        View view_;
-        bool nativeOperationInProgress_ = false;
-        std::atomic<std::uint64_t> completedRenderFrames_{0};
-        std::list<std::shared_ptr<ImageSlot>> slots_;
-        std::list<Presentation> presentations_;
-    };
+        /** Owns private receipt and slot storage for this persistent viewport instance. */
+        struct State;
+        std::unique_ptr<State> state_;
+};
 }

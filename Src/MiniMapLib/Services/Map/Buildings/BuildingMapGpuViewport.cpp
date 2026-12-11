@@ -1,7 +1,8 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements game-thread presentation publication and render-thread canvas submission.
 #include "BuildingMapGpuViewport.h"
+#include "BuildingMapGpuViewportState.h"
 #include "BuildingMapService.h"
 #include "Cache/SpriteSourceManager.h"
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -18,42 +19,45 @@ namespace Services::Map::Buildings
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	using Performance = BuildingMapPerformanceDiagnostics;
 #endif
-	/** Clears the renderer-owned transfer snapshot before base destruction closes registration. */
+	/** Closes the existing registration before the opaque state member is destroyed. */
 	BuildingMapGpuViewport::~BuildingMapGpuViewport()
 	{
-		ClearPresentationSnapshot();
+		Close();
 	}
 
-	/** Borrows the service-owned manager without transferring texture or registry ownership. */
-	const Cache::SpriteSourceManager* BuildingMapGpuViewport::GetPublishedSpriteAtlas() const noexcept
-	{
-		return service_ != nullptr ? service_->PublishedSpriteAtlas() : nullptr;
-	}
-
-	/** Delegates deterministic borrowed reads to the service that owns every Section. */
-	void BuildingMapGpuViewport::EnumerateDrawableSections(const DrawableSectionHandler& handler) const
-	{
-		if (service_ != nullptr && handler)
-		{
-			service_->EnumerateDrawableSections(*this, handler);
-		}
-	}
 
 	/** Drops the immutable snapshot before closing the game-thread service registration. */
 	void BuildingMapGpuViewport::Close()
 	{
-		ClearPresentationSnapshot();
+		_state->ClearPresentationSnapshot();
 		BuildingMapViewport::Close();
 	}
 
+	/** Draws from the current opaque immutable presentation owner. */
+	void BuildingMapGpuViewport::Draw(
+		MiniMap::Services::ICanvas& canvas,
+		MiniMap::Services::DrawLayer layer,
+		const CanvasTransform& transform
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		, BuildingMapPerformanceDiagnostics::RenderWork* measurements
+#endif
+		) const
+	{
+		_state->Draw(canvas, layer, transform
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+			, measurements
+#endif
+		);
+	}
+
 	/** Reuses unchanged Section transfer data and publishes one complete immutable render value. */
-	void BuildingMapGpuViewport::RefreshPresentationSnapshot(
+	void BuildingMapGpuViewportState::RefreshPresentationSnapshot(
 		Cache::SpriteSourceManager& atlas)
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		Performance::Timer refresh(&Performance::Game().Snapshot);
 #endif
-		const auto previous = presentationSnapshot_.load(std::memory_order_acquire);
+		const auto previous = _presentationSnapshot.load(std::memory_order_acquire);
 		const MiniMap::Services::Texture atlasTexture = atlas.PublishedTexture();
 		const MiniMap::Services::TextureSize atlasSize = atlas.PublishedAtlasSize();
 		const std::uint64_t atlasDrawingRevision = atlas.PublishedDrawingRevision();
@@ -65,13 +69,13 @@ namespace Services::Map::Buildings
 			(atlasTexture.id == 0 || atlasSize.width == 0 || atlasSize.height == 0) &&
 			!previous->Sections.empty())
 		{
-			if (auto* log = service_ != nullptr ? service_->Logger() : nullptr)
+			if (auto* log = _viewport.service_ != nullptr ? _viewport.service_->_log : nullptr)
 			{
 				MiniMap::Services::Logf(*log, MiniMap::Services::Level::Warn,
 					"MiniMap: BuildingMapPresentationTrace event=atlas-texture-withdrawal viewport=%llu "
 					"previousTexture=%llu nextTexture=%llu nextSize=%ux%u "
 					"previousRevision=%llu nextRevision=%llu sections=%llu",
-					static_cast<unsigned long long>(viewportHandle_),
+					static_cast<unsigned long long>(_viewport.viewportHandle_),
 					static_cast<unsigned long long>(previous->AtlasTexture.id),
 					static_cast<unsigned long long>(atlasTexture.id), atlasSize.width, atlasSize.height,
 					static_cast<unsigned long long>(previous->AtlasDrawingRevision),
@@ -121,14 +125,14 @@ namespace Services::Map::Buildings
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			RecordSnapshotAdoption(*next);
 #endif
-			presentationSnapshot_.store(
+			_presentationSnapshot.store(
 				std::shared_ptr<const PresentationSnapshot>(std::move(next)), std::memory_order_release);
 		}
 	}
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Stamps the imminent release store for newly adopted sampled draw buffers. */
-	void BuildingMapGpuViewport::RecordSnapshotAdoption(const PresentationSnapshot& snapshot) noexcept
+	void BuildingMapGpuViewportState::RecordSnapshotAdoption(const PresentationSnapshot& snapshot) noexcept
 	{
 		auto& work = Performance::Game();
 		++work.SnapshotReplacements;
@@ -145,7 +149,7 @@ namespace Services::Map::Buildings
 #endif
 
 	/** Resolves one enumerated Section and appends its already published presentation. */
-	void BuildingMapGpuViewport::AppendCurrentSection(
+	void BuildingMapGpuViewportState::AppendCurrentSection(
 		std::shared_ptr<PresentationSnapshot>& next,
 		const std::shared_ptr<const PresentationSnapshot>& previous,
 		std::int64_t gridX,
@@ -159,8 +163,8 @@ namespace Services::Map::Buildings
 		MiniMap::Services::Texture splineWhiteTexture,
 		const std::shared_ptr<const void>& splineWhiteTextureLease)
 	{
-		BuildingMapSection* section = service_ != nullptr
-			? service_->FindSectionAt(gridX, gridY)
+		BuildingMapSection* section = _viewport.service_ != nullptr
+			? _viewport.service_->FindSectionAt(gridX, gridY)
 			: nullptr;
 		if (section == nullptr)
 		{
@@ -179,7 +183,7 @@ namespace Services::Map::Buildings
 
 	/** Reuses immutable Section geometry and rebuilds only bindings for a new atlas revision. */
 	std::shared_ptr<const BuildingMapSectionPresentation>
-	BuildingMapGpuViewport::GetOrBuildSectionPresentation(
+	BuildingMapGpuViewportState::GetOrBuildSectionPresentation(
 		BuildingMapSection& section,
 		Cache::SpriteSourceManager& atlas,
 		std::uint64_t atlasDrawingRevision)
@@ -203,7 +207,7 @@ namespace Services::Map::Buildings
 				const std::uint64_t sourceHash = section.completedScene_ != nullptr
 					? section.completedScene_->SourceContentHash()
 					: section.preparingScene_ != nullptr ? section.preparingScene_->SourceContentHash() : 0;
-				if (auto* log = service_ != nullptr ? service_->Logger() : nullptr)
+				if (auto* log = _viewport.service_ != nullptr ? _viewport.service_->_log : nullptr)
 				{
 					MiniMap::Services::Logf(*log, MiniMap::Services::Level::Warn,
 						"MiniMap: BuildingMapPresentationTrace event=atlas-binding-suppression grid=(%lld,%lld) "
@@ -225,7 +229,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Retains the old snapshot prefix until one Section or atlas value requires replacement. */
-	void BuildingMapGpuViewport::AppendSnapshotSection(
+	void BuildingMapGpuViewportState::AppendSnapshotSection(
 		std::shared_ptr<PresentationSnapshot>& next,
 		const std::shared_ptr<const PresentationSnapshot>& previous,
 		const std::shared_ptr<const BuildingMapSectionPresentation>& section,
@@ -257,7 +261,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Rebinds keys retained with the published geometry and keeps each triangle range unchanged. */
-	void BuildingMapGpuViewport::RebindSpriteBindings(
+	void BuildingMapGpuViewportState::RebindSpriteBindings(
 		const std::vector<BuildingMapSectionPresentation::SpriteBinding>& source,
 		Cache::SpriteSourceManager& atlas,
 		std::vector<BuildingMapSectionPresentation::SpriteBinding>& output,
@@ -288,7 +292,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Resumes one Section's ordered draw layout and transfers it only when every pass is sealed. */
-	bool BuildingMapGpuViewport::AdvanceSectionGeometryPublication(
+	bool BuildingMapGpuViewportState::AdvanceSectionGeometryPublication(
 		BuildingMapSection& section,
 		const Visuals::PreparedBuildingGeometry& geometry,
 		Cache::SpriteSourceManager& atlas,
@@ -350,7 +354,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Captures an append-only input boundary and allocates this generation's private staging owners. */
-	void BuildingMapGpuViewport::BeginSectionGeometryAssembly(
+	void BuildingMapGpuViewportState::BeginSectionGeometryAssembly(
 		BuildingMapSection& section,
 		const Visuals::PreparedBuildingGeometry& geometry)
 	{
@@ -385,7 +389,7 @@ namespace Services::Map::Buildings
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Resolves previous frozen bounds for exact copies of previously sealed append-only ranges. */
-	const BuildingMapSectionPresentation::Geometry* BuildingMapGpuViewport::PreviousAssemblyGeometry(
+	const BuildingMapSectionPresentation::Geometry* BuildingMapGpuViewportState::PreviousAssemblyGeometry(
 		const BuildingMapSection& section) noexcept
 	{
 		const auto& previous = section.gpuPresentation_;
@@ -399,7 +403,7 @@ namespace Services::Map::Buildings
 #endif
 
 	/** Publishes sealed vectors by ownership transfer and preserves old snapshot owners. */
-	void BuildingMapGpuViewport::PublishSectionGeometryAssembly(BuildingMapSection& section)
+	void BuildingMapGpuViewportState::PublishSectionGeometryAssembly(BuildingMapSection& section)
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		auto& work = Performance::Game();
@@ -447,7 +451,7 @@ namespace Services::Map::Buildings
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Reports first appearance, first spline publication, or a sealed replacement that loses triangles. */
-	void BuildingMapGpuViewport::ReportSectionGeometrySeal(
+	void BuildingMapGpuViewportState::ReportSectionGeometrySeal(
 		const BuildingMapSection& section,
 		const BuildingMapSectionPresentation::Geometry& geometry,
 		std::uint64_t sourceContentHash) noexcept
@@ -511,7 +515,7 @@ namespace Services::Map::Buildings
 #endif
 
 	/** Appends one painter-ordered sprite pass without converting retained triangles again. */
-	bool BuildingMapGpuViewport::AdvanceSpritePassAssembly(
+	bool BuildingMapGpuViewportState::AdvanceSpritePassAssembly(
 		BuildingMapSection& section,
 		const Visuals::PreparedBuildingGeometry& geometry,
 		bool overlayLast,
@@ -642,7 +646,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Appends converted spline values and contiguous binding ranges in established surface order. */
-	bool BuildingMapGpuViewport::AdvanceSplineTriangleAssembly(
+	bool BuildingMapGpuViewportState::AdvanceSplineTriangleAssembly(
 		BuildingMapSection& section,
 		const Visuals::PreparedBuildingGeometry& geometry,
 		std::chrono::steady_clock::time_point deadline)
@@ -692,7 +696,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Resumes binding lookup by source key and restarts only this stage on atlas revision changes. */
-	bool BuildingMapGpuViewport::AdvanceBindingAssembly(
+	bool BuildingMapGpuViewportState::AdvanceBindingAssembly(
 		BuildingMapSection& section,
 		Cache::SpriteSourceManager& atlas,
 		std::chrono::steady_clock::time_point deadline)
@@ -732,7 +736,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Refreshes one staged binding's rectangle while retaining its source key and triangle range. */
-	void BuildingMapGpuViewport::UpdateSpriteBindingRectangle(
+	void BuildingMapGpuViewportState::UpdateSpriteBindingRectangle(
 		BuildingMapSectionPresentation::SpriteBinding& binding,
 		Cache::SpriteSourceManager& atlas)
 	{
@@ -749,7 +753,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Draws all categories from immutable snapshot data without touching service or atlas state. */
-	void BuildingMapGpuViewport::Draw(
+	void BuildingMapGpuViewportState::Draw(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		const CanvasTransform& transform
@@ -762,7 +766,7 @@ namespace Services::Map::Buildings
 		Performance::RenderScope scope(measurements);
 		Performance::Timer draw(measurements != nullptr ? &measurements->Draw : nullptr);
 #endif
-		const auto snapshot = presentationSnapshot_.load(std::memory_order_acquire);
+		const auto snapshot = _presentationSnapshot.load(std::memory_order_acquire);
 		if (!snapshot)
 		{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -789,7 +793,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Applies the map's rotation, upper-left origin and independent screen-axis scales. */
-	MiniMap::Services::Vec2 BuildingMapGpuViewport::TransformWorldPoint(
+	MiniMap::Services::Vec2 BuildingMapGpuViewportState::TransformWorldPoint(
 		const std::array<double, 3>& world,
 		const CanvasTransform& transform) noexcept
 	{
@@ -802,7 +806,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Draws one sprite category while retaining deterministic Section and triangle order. */
-	void BuildingMapGpuViewport::DrawSpriteCategory(
+	void BuildingMapGpuViewportState::DrawSpriteCategory(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		const CanvasTransform& transform,
@@ -1048,7 +1052,7 @@ namespace Services::Map::Buildings
 
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Records one vertex insertion's capacity change and vector high-water marks. */
-	void BuildingMapGpuViewport::RecordVertexBatchInsertion(
+	void BuildingMapGpuViewportState::RecordVertexBatchInsertion(
 		BuildingMapPerformanceDiagnostics::DrawPass* measurements,
 		std::size_t previousCapacity,
 		const std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices) noexcept
@@ -1067,7 +1071,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Records one index insertion's capacity change and vector high-water marks. */
-	void BuildingMapGpuViewport::RecordIndexBatchInsertion(
+	void BuildingMapGpuViewportState::RecordIndexBatchInsertion(
 		BuildingMapPerformanceDiagnostics::DrawPass* measurements,
 		std::size_t previousCapacity,
 		const std::vector<std::uint16_t>& indices) noexcept
@@ -1087,7 +1091,7 @@ namespace Services::Map::Buildings
 	#endif
 
 	/** Projects one retained triangle into the portable transient batch arrays. */
-	void BuildingMapGpuViewport::AppendSpriteTriangle(
+	void BuildingMapGpuViewportState::AppendSpriteTriangle(
 		const CanvasTransform& transform,
 		MiniMap::Services::TextureSize atlasSize,
 		const BuildingMapSectionPresentation::SpriteBinding& binding,
@@ -1135,7 +1139,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Projects an ordinary triangle into the transient batch using its preconverted UV operands. */
-	void BuildingMapGpuViewport::AppendOrdinarySpriteTriangle(
+	void BuildingMapGpuViewportState::AppendOrdinarySpriteTriangle(
 		const CanvasTransform& transform,
 		const BuildingMapSectionPresentation::SpriteTriangle& triangle,
 		const SpriteUvOperands& uvOperands,
@@ -1183,7 +1187,7 @@ namespace Services::Map::Buildings
 
 
 	/** Rejects nonfinite or empty clip rectangles before any spline submission. */
-	bool BuildingMapGpuViewport::IsValidSplineClip(const CanvasTransform& transform) noexcept
+	bool BuildingMapGpuViewportState::IsValidSplineClip(const CanvasTransform& transform) noexcept
 	{
 		return std::isfinite(transform.ClipMinimum.x) && std::isfinite(transform.ClipMinimum.y) &&
 			std::isfinite(transform.ClipMaximum.x) && std::isfinite(transform.ClipMaximum.y) &&
@@ -1192,7 +1196,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Draws prepared spline ranges in Section and triangle order. */
-	void BuildingMapGpuViewport::DrawSplineTriangles(
+	void BuildingMapGpuViewportState::DrawSplineTriangles(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		const CanvasTransform& transform,
@@ -1240,7 +1244,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Draws one Section while sharing spline batching state with adjacent Sections. */
-	void BuildingMapGpuViewport::DrawSplineSection(
+	void BuildingMapGpuViewportState::DrawSplineSection(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		const CanvasTransform& transform,
@@ -1282,7 +1286,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Clears and retains the existing bounded render-thread spline batch scratch. */
-	void BuildingMapGpuViewport::PrepareSplineBatchScratch(
+	void BuildingMapGpuViewportState::PrepareSplineBatchScratch(
 		std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
 		std::vector<std::uint16_t>& indices)
 	{
@@ -1297,7 +1301,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Proves separation on one screen axis using the callback clip and all four world corners. */
-	bool BuildingMapGpuViewport::IsSplineBoundsOutsideClip(
+	bool BuildingMapGpuViewportState::IsSplineBoundsOutsideClip(
 		const BuildingMapSectionPresentation::SplineWorldBounds& bounds,
 		const CanvasTransform& transform) noexcept
 	{
@@ -1333,7 +1337,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Resolves and culls one binding interval while retaining the active cross-range batch. */
-	void BuildingMapGpuViewport::DrawSplineBindingRange(
+	void BuildingMapGpuViewportState::DrawSplineBindingRange(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		const CanvasTransform& transform,
@@ -1393,7 +1397,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Checks consecutive child intervals within a validated range and appends surviving triangles. */
-	void BuildingMapGpuViewport::DrawSplineTriangleGroups(
+	void BuildingMapGpuViewportState::DrawSplineTriangleGroups(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		const CanvasTransform& transform,
@@ -1459,7 +1463,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Projects and validates finite, nondegenerate, visible spline positions. */
-	bool BuildingMapGpuViewport::TryProjectSplinePositions(
+	bool BuildingMapGpuViewportState::TryProjectSplinePositions(
 		const BuildingMapSectionPresentation::SplineTriangle& triangle,
 		const CanvasTransform& transform,
 		std::array<MiniMap::Services::Vec2, 3>& positions,
@@ -1519,7 +1523,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Projects and winding-normalizes one textured triangle with paired UVs. */
-	bool BuildingMapGpuViewport::TryProjectSplineTriangle(
+	bool BuildingMapGpuViewportState::TryProjectSplineTriangle(
 		const BuildingMapSectionPresentation::SplineTriangle& triangle,
 		const CanvasTransform& transform,
 		std::array<MiniMap::Services::TexturedTriangleVertex, 3>& vertices
@@ -1562,7 +1566,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Appends one valid triangle, flushing only when three more vertices exceed capacity. */
-	bool BuildingMapGpuViewport::TryAppendSplineTriangle(
+	bool BuildingMapGpuViewportState::TryAppendSplineTriangle(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		MiniMap::Services::Texture texture,
@@ -1623,7 +1627,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Resolves the reserved white slot only when its immutable snapshot lease is present. */
-	MiniMap::Services::Texture BuildingMapGpuViewport::ResolveSplineTextureBinding(
+	MiniMap::Services::Texture BuildingMapGpuViewportState::ResolveSplineTextureBinding(
 		Visuals::SplineTextureBindingSlot bindingSlot,
 		MiniMap::Services::Texture splineWhiteTexture,
 		const std::shared_ptr<const void>& splineWhiteTextureLease) noexcept
@@ -1637,7 +1641,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Submits one nonempty spline batch through the existing bulk textured-triangle canvas operation. */
-	void BuildingMapGpuViewport::SubmitSplineTriangleBatch(
+	void BuildingMapGpuViewportState::SubmitSplineTriangleBatch(
 		MiniMap::Services::ICanvas& canvas,
 		MiniMap::Services::DrawLayer layer,
 		MiniMap::Services::Texture texture,
@@ -1692,9 +1696,9 @@ namespace Services::Map::Buildings
 	}
 
 	/** Atomically removes the published render-thread owner without waiting for an active draw. */
-	void BuildingMapGpuViewport::ClearPresentationSnapshot() noexcept
+	void BuildingMapGpuViewportState::ClearPresentationSnapshot() noexcept
 	{
-		presentationSnapshot_.store({}, std::memory_order_release);
+		_presentationSnapshot.store({}, std::memory_order_release);
 	}
 
 	/** Delegates all registration state and behavior to the existing base viewport. */
@@ -1715,7 +1719,24 @@ namespace Services::Map::Buildings
 			widthMapUnits,
 			heightMapUnits,
 			false)
+		, _state(std::make_unique<BuildingMapGpuViewportState>(*this))
 	{
+	}
+
+	/** Creates state only after the base viewport establishes its service registration. */
+	BuildingMapGpuViewportState::BuildingMapGpuViewportState(BuildingMapGpuViewport& viewport)
+		: _viewport(viewport)
+	{
+	}
+
+	/** Enumerates only while the base viewport retains its service association. */
+	void BuildingMapGpuViewportState::EnumerateDrawableSections(
+		const DrawableSectionHandler& handler) const
+	{
+		if (_viewport.service_ != nullptr && handler)
+		{
+			_viewport.service_->EnumerateDrawableSections(_viewport, handler);
+		}
 	}
 }
 

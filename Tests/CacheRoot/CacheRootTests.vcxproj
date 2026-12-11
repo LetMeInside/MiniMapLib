@@ -48,7 +48,7 @@
     <Link><AdditionalLibraryDirectories>$(MiniMapLibBinDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>$(MiniMapLibArchive);bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(CacheRootReferenceDirectory)'!=''">
-    <ClCompile><PreprocessorDefinitions>CACHE_ROOT_REFERENCE_BUILD;MODLOADER_CLIENT_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ClCompile><PreprocessorDefinitions>CACHE_ROOT_REFERENCE_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="CacheRootTestRunner.cpp" />

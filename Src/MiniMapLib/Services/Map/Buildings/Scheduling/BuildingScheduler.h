@@ -1,4 +1,4 @@
-﻿// Coordinates cache-aware sprite retrieval, per-key status, FIFO capture and renderer retirement.
+// Coordinates cache-aware sprite retrieval, per-key status, FIFO capture and renderer retirement.
 #pragma once
 
 #include "../Cache/SpriteSourceManager.h"
@@ -9,6 +9,7 @@
 #include "SpriteRequestQueue.h"
 #include "SpriteStatus.h"
 
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
 #include <cstdint>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <array>
@@ -47,55 +48,7 @@ namespace Services::Map::Buildings::Scheduling
 		};
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Fixed-size numeric observations for one ten-second acquisition interval. */
-		struct DiagnosticsSnapshot
-		{
-			/** Repeated elapsed CPU wall-time measurements; the reporter derives means. */
-			struct Duration
-			{
-				std::uint64_t Samples = 0;
-				double TotalMs = 0.0;
-				double MaxMs = 0.0;
-
-				/** Adds one existing operation duration to the aggregate. */
-				void Add(double elapsedMs) noexcept
-				{
-					++Samples;
-					TotalMs += elapsedMs;
-					if (elapsedMs > MaxMs)
-					{
-						MaxMs = elapsedMs;
-					}
-				}
-			};
-
-			double IntervalMs = 0.0;
-			Duration EnsureSpriteReady;
-			Duration DemandSpriteLookup;
-			Duration DemandDiskLoad;
-			Duration EnqueueCaptureRequest;
-			Duration CaptureRendererAdvance;
-			Duration CaptureFeedbackDrain;
-			Duration CaptureFeedbackProcessing;
-			Duration CapturePayloadAdoption;
-			Duration PostAdoptionLookup;
-			Duration SpritePersistence;
-			/** Entries follow the existing RequirementStatus enum declaration order. */
-			std::array<std::uint64_t, 4> RequirementStatusCounts{};
-			/** Entries follow SpriteSourceManager::SpriteResult::LookupRoute order. */
-			std::array<std::uint64_t, 11> SpriteLookupRouteCounts{};
-			std::uint64_t CapturePendingShortCircuits = 0;
-			std::uint64_t MissingCpuSourceManager = 0;
-			std::uint64_t QueuedCaptureRequests = 0;
-			std::uint64_t UnavailableEnqueueReturns = 0;
-			std::uint64_t UnmatchedFeedback = 0;
-			/** Entries follow the existing CaptureFeedback::Outcome declaration order. */
-			std::array<std::uint64_t, 3> MatchedFeedbackOutcomeCounts{};
-			/** Entry zero is Adopt success; entry one is Adopt failure. */
-			std::array<std::uint64_t, 2> CaptureAdoptionOutcomeCounts{};
-			std::uint64_t ReadinessPublications = 0;
-			/** Entries follow the existing SpriteDiskCache::WriteStatus declaration order. */
-			std::array<std::uint64_t, 4> SpritePersistenceStatusCounts{};
-		};
+		using DiagnosticsSnapshot = ::Services::Map::Buildings::BuildingSpriteAcquisitionDiagnosticsSnapshot;
 	#endif
 
 		/** Borrows the host capture executor and sibling cache/source manager.

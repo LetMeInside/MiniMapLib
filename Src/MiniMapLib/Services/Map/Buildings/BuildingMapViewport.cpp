@@ -180,18 +180,21 @@ namespace Services::Map::Buildings
 		return true;
 	}
 
-	/** Looks up an existing section without creating or owning one. */
-	const BuildingMapSection* BuildingMapViewport::GetSectionAt(
+	/** Borrows the existing completed image without exposing Section implementation. */
+	bool BuildingMapViewport::TryGetCompletedImage(
 		std::size_t localX,
-		std::size_t localY) const
+		std::size_t localY,
+		BuildingSectionImageView& image) const
 	{
+		image = {};
 		std::int64_t gridX = 0;
 		std::int64_t gridY = 0;
 		if (service_ == nullptr || !GetWorldGridCoordinate(localX, localY, gridX, gridY))
 		{
-			return nullptr;
+			return false;
 		}
-		return service_->FindSectionAt(gridX, gridY);
+		const BuildingMapSection* section = service_->FindSectionAt(gridX, gridY);
+		return section != nullptr && section->TryBorrowCompletedImage(image);
 	}
 
 	/** Releases the registered handle once and clears the service relationship. */

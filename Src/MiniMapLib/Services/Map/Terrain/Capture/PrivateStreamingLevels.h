@@ -1,6 +1,5 @@
 // Tracks the union of private streaming levels; native retention belongs to the session's one inventory.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 #include <vector>
 #include <cstdint>
@@ -59,4 +58,3 @@ namespace Services::Map::Terrain::Capture
         std::vector<Native::ObjectHandleBase> _levels;
     };
 }
-#endif

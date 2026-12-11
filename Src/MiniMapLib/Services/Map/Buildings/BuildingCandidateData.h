@@ -3,8 +3,7 @@
 
 #include "BuildingMapRegion.h"
 #include "SplineProfile.h"
-#include "Visuals/SpriteGeometry.h"
-#include "Visuals/SplineGeometry.h"
+#include "BuildingSourceGeometry.h"
 
 #include <array>
 #include <cstddef>

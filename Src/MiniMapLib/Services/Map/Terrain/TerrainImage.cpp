@@ -1,10 +1,25 @@
 // Implements immutable bitmap-indexed terrain chunks and lossless encoded row conversion.
 #include "TerrainImage.h"
+#include "Processing/TerrainBc1Codec.h"
 #include <algorithm>
 #include <bit>
 
 namespace Services::Map::Terrain
 {
+    bool TerrainImage::ExtractBc1Region(std::span<const std::uint8_t> source,
+        std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t x, std::uint32_t y,
+        std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t>& output)
+    {
+        return Processing::TerrainBc1Codec::Extract(source, sourceWidth, sourceHeight,
+            x, y, width, height, output);
+    }
+
+    bool TerrainImage::DecodeBc1(std::span<const std::uint8_t> blocks, std::uint32_t width,
+        std::uint32_t height, std::vector<std::uint8_t>& output, bool opaque)
+    {
+        return Processing::TerrainBc1Codec::Decode(blocks, width, height, output, opaque);
+    }
+
     TerrainImage::TerrainImage(Identity identity, std::uint32_t widthPixels, std::uint32_t heightPixels,
         Registration registration, bool sRgb, Encoding encoding, std::vector<std::uint8_t>&& rowMajorBytes)
         : TerrainImage(std::move(identity), widthPixels, heightPixels, registration, sRgb, encoding,

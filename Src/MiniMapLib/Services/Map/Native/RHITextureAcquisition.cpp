@@ -1,5 +1,4 @@
 // Acquires the independently owned RHI reference from a borrowed Unreal render-target resource.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Native/ReadbackUEConfiguration.h>
 #define WITH_MGPU 1
 #define WITH_RHI_BREADCRUMBS 0
@@ -22,4 +21,3 @@ namespace Services::Map::Native
         return ownedTexture.GetReference() != nullptr;
     }
 }
-#endif

@@ -168,6 +168,17 @@ namespace Services::Map::Terrain
             return rowBytes * blocksY;
         }
 
+        /** Extracts a logical BC1 rectangle for native Terrain consumers. Input is borrowed, output is owned.
+         * The existing codec requires block-aligned origins and preserves its current output-on-failure behavior.
+         */
+        static bool ExtractBc1Region(std::span<const std::uint8_t> source,
+            std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t x, std::uint32_t y,
+            std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t>& output);
+
+        /** Decodes logical BC1 pixels to row-major RGBA8; opaque selects the existing selector-3 alpha policy. */
+        static bool DecodeBc1(std::span<const std::uint8_t> blocks, std::uint32_t width,
+            std::uint32_t height, std::vector<std::uint8_t>& output, bool opaque = true);
+
         /** Returns source/content identity, borrowed for this image value's lifetime. */
         const Identity& GetIdentity() const noexcept { return identity_; }
         /** Returns logical pixel width, excluding block padding. */

@@ -6,7 +6,7 @@
 
 // All timing storage and implementation are development-only.
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS && defined(MODLOADER_CLIENT_BUILD)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <algorithm>
 #include <array>
 #include <chrono>

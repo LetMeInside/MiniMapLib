@@ -1,5 +1,4 @@
 // Bridges private streaming, actor routing, diagnostics and render-fence ownership through genuine UE types.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Native/PrivateStreamingUEConfiguration.h>
 #include "CoreMinimal.h"
 #include "Engine/Level.h"
@@ -657,4 +656,3 @@ namespace Services::Map::Terrain::Capture
     /** Keeps native fence ownership separate from logical request state. */
     bool PrivateWorldNative::HasFence() const noexcept { return _state->Active; }
 }
-#endif

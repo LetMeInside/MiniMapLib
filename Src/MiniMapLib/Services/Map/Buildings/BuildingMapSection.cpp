@@ -46,7 +46,7 @@ namespace Services::Map::Buildings
 	}
 
 	/** Borrows immutable metadata and bytes from the stored image when available. */
-	bool BuildingMapSection::TryBorrowCompletedImage(CompletedImageView& image) const
+	bool BuildingMapSection::TryBorrowCompletedImage(BuildingSectionImageView& image) const
 	{
 		image = {};
 		if (!completedImage_)

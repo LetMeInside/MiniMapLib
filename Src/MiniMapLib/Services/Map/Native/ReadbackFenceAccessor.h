@@ -1,7 +1,6 @@
 // Provides member-pointer access to the protected Unreal GPU readback fence.
 #pragma once
 
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <Generated/Unreal/RHIGPUReadbackCompat.h>
 
 namespace Services::Map::Native
@@ -22,4 +21,3 @@ namespace Services::Map::Native
         ReadbackFenceAccessor() = delete;
     };
 }
-#endif

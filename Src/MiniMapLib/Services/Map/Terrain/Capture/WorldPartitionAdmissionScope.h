@@ -2,7 +2,6 @@
 // This guard installs no hook, creates no world and owns no streaming operation.
 #pragma once
 
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeHandles.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 #include <cstdint>
@@ -78,4 +77,3 @@ namespace Services::Map::Terrain::Capture
         std::thread::id _thread;
     };
 }
-#endif

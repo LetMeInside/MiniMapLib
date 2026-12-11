@@ -1,6 +1,5 @@
 // Owns genuine Unreal private-world traversal and render-fence retirement for Terrain capture.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <memory>
 #include <cstddef>
 #include <cstdint>
@@ -166,4 +165,3 @@ namespace Services::Map::Terrain::Capture
         std::unique_ptr<State> _state;
     };
 }
-#endif

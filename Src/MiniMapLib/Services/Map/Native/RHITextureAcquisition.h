@@ -1,7 +1,6 @@
 // Acquires a genuine Unreal RHI texture reference from a host-provided render-target resource.
 #pragma once
 
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <RHIResources.h>
 
 namespace Services::Map::Native
@@ -18,4 +17,3 @@ namespace Services::Map::Native
         RHITextureAcquisition() = delete;
     };
 }
-#endif

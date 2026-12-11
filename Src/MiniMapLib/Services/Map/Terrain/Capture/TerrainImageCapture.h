@@ -1,7 +1,6 @@
 // Owns one native terrain capture, its readback and provider-encoded output.
 // The initialized resident private world is borrowed; this operation never streams or retires it.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/TerrainImageReadback.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
@@ -179,4 +178,3 @@ namespace Services::Map::Terrain::Capture
         static constexpr double kDepthIsolationRenderingRangeCm = 2097152.0;
     };
 }
-#endif

@@ -1,7 +1,6 @@
 // Separates the private partition's synchronous registration boundary from final native retirement.
 // Every additional native retention is transferred into the caller's session-owned retirement list.
 #pragma once
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 #include <vector>
 
@@ -51,4 +50,3 @@ namespace Services::Map::Terrain::Capture
         static thread_local bool _active;
     };
 }
-#endif

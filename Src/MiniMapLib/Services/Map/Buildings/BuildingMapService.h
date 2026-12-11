@@ -1,11 +1,13 @@
-﻿// Owns the shared Section grid, viewport registrations and image residency, and forwards demand to its coordinator.
+// Owns the shared Section grid, viewport registrations and image residency, and forwards demand to its coordinator.
 #pragma once
 
 #include <MiniMapLib/Services/Map/Buildings/IBuildingCollector.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapViewport.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapGpuViewport.h>
 #include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Textures.h>
-#include <MiniMapLib/Services/Map/Buildings/Capture/ICaptureExecutor.h>
-#include <MiniMapLib/Services/Map/Buildings/Coordination/FrameBudgetController.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapNativeIntegration.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
 #include <MiniMapLib/Services/Map/Buildings/SplinePolicy.h>
 
 #include <cstddef>
@@ -21,21 +23,18 @@
 #include <utility>
 #include <vector>
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-#include "Scheduling/BuildingScheduler.h"
-#endif
+namespace MiniMapLib { class Library; }
 
 namespace Services::Map::Buildings
 {
 	namespace Capture
 	{
-		class ICaptureExecutor;
+		class BuildingSpriteRenderer;
 	}
 
 	class BuildingMapSection;
 	class BuildingMapServiceABI;
-	class BuildingMapViewport;
-	class BuildingMapGpuViewport;
+	class BuildingMapGpuViewportState;
 	namespace Visuals
 	{
 		class PreparedBuildingGeometry;
@@ -43,16 +42,14 @@ namespace Services::Map::Buildings
 	namespace Cache
 	{
 		class SpriteSourceManager;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		struct SpriteAtlasDiagnosticsSnapshot;
-#endif
 	}
 	namespace Scheduling
 	{
 		class SectionSchedulingCoordinator;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		struct SectionSchedulingDiagnosticsSnapshot;
-#endif
+	}
+	namespace Coordination
+	{
+		class FrameBudgetController;
 	}
 
 	/** Owns map configuration, shared sprite manager, Sections and image residency, viewport registrations, source selection, image-change routing, tick budget and scheduling coordinator.
@@ -63,6 +60,10 @@ namespace Services::Map::Buildings
 	class BuildingMapService final
 	{
 	public:
+		/** Publishes runtime-resolved capture layout before any Building renderer is created. */
+		static bool PublishCaptureMetadata(const Capture::CaptureFieldOffsets& metadata) noexcept;
+		/** Clears process-wide capture metadata at failed admission or terminal shutdown. */
+		static void ResetCaptureMetadata() noexcept;
 		/** Creates a collector for the configured Section size and returns base-interface ownership. */
 		using CollectorFactory = std::unique_ptr<IBuildingCollector> (*)(double sectionSizeMapUnits);
 
@@ -80,7 +81,7 @@ namespace Services::Map::Buildings
 		 * @param cacheRoot Absolute application-wide MiniMap/Cache directory.
 		 * @param splinePolicies Direct-indexed policies with reserved entry zero.
 		 * @param collectorFactory Plugin-supplied creator for game-specific collector implementations.
-		 * @param captureExecutor Executor implementation transferred to and owned by this service.
+		 * @param captureBindings Host supplied native operations retained through renderer retirement.
 		 * @param textures Host texture backend used for atlas publication.
 		 * @param log Host logger used for existing diagnostics.
 		 * @param atlasExportEnabled Optional host setting queried for Debug atlas exports.
@@ -92,7 +93,7 @@ namespace Services::Map::Buildings
 			std::filesystem::path cacheRoot,
 			std::span<const SplinePolicy> splinePolicies,
 			CollectorFactory collectorFactory,
-			std::unique_ptr<Capture::ICaptureExecutor> captureExecutor,
+			Capture::BuildingSpriteRendererBindings captureBindings,
 			MiniMap::Services::ITextureBackend* textures,
 			MiniMap::Services::ILog* log,
 			bool (*atlasExportEnabled)());
@@ -111,8 +112,6 @@ namespace Services::Map::Buildings
 		 * @return True when the cache subtree was cleared without a filesystem error.
 		 */
 		bool ClearCache();
-		/** Returns read-only access to the shared, currently published sprite atlas. */
-		const Cache::SpriteSourceManager* PublishedSpriteAtlas() const noexcept;
 		/** Starts gameplay scheduling against the persistent renderer and stores map dimensions.
 		 * @param mapWidthMapUnits Active gameplay map width in map units.
 		 * @param mapHeightMapUnits Active gameplay map height in map units.
@@ -124,28 +123,26 @@ namespace Services::Map::Buildings
 		 */
 		/** Stops ownership and reports whether every atlas texture receipt was retired. */
 		bool StopGameSession();
-		/** Forwards one game-thread tick delta to the service-owned timing controller.
-		 * @param engineDeltaSeconds Engine-provided delta retained for Debug diagnostics only.
-		 */
-		void OnGameTick(float engineDeltaSeconds) noexcept;
-		/** Returns the persistent renderer for direct plugin engine-callback execution. */
-		MiniMap::Services::ILog* Logger() const noexcept;
 		/** Returns the active gameplay map width, or zero outside a gameplay session. */
 		double GetMapWidthMapUnits() const noexcept;
 		/** Returns the active gameplay map height, or zero outside a gameplay session. */
 		double GetMapHeightMapUnits() const noexcept;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		/** Hands off the next due service-owned capture diagnostic values. */
+		bool TakeCaptureDiagnosticsSnapshot(BuildingCaptureDiagnosticsSnapshot& output) noexcept;
+#endif
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Forwards one completed numeric scheduling interval without exposing its coordinator. */
 		bool TakeSectionSchedulingDiagnosticsSnapshot(
-			Scheduling::SectionSchedulingDiagnosticsSnapshot& output) noexcept;
+			BuildingSectionSchedulingDiagnosticsSnapshot& output) noexcept;
 		/** Forwards the independent scheduler-owned sprite acquisition interval.
 		 * @param output Receives the completed numeric snapshot when its interval is due.
 		 * @return True when the coordinator hands off a completed interval.
 		 */
 		bool TakeSpriteAcquisitionDiagnosticsSnapshot(
-			Scheduling::BuildingScheduler::DiagnosticsSnapshot& output) noexcept;
+			BuildingSpriteAcquisitionDiagnosticsSnapshot& output) noexcept;
 		/** Forwards atlas publication and retirement aggregates to periodic diagnostics. */
-		bool TakeSpriteAtlasDiagnosticsSnapshot(Cache::SpriteAtlasDiagnosticsSnapshot& output) noexcept;
+		bool TakeSpriteAtlasDiagnosticsSnapshot(BuildingSpriteAtlasDiagnosticsSnapshot& output) noexcept;
 		/** Counts demanded dirty Sections still waiting to be admitted to an assembly batch. */
 		std::size_t CountGpuSectionsAwaitingAdmission() const noexcept;
 #endif
@@ -200,11 +197,31 @@ namespace Services::Map::Buildings
 			double heightMapUnits);
 
 	private:
+		friend class MiniMapLib::Library;
 		friend class BuildingMapServiceABI;
 		friend class BuildingMapViewport;
 		friend class BuildingMapGpuViewport;
+		friend class BuildingMapGpuViewportState;
 		friend class Scheduling::SectionSchedulingCoordinator;
 		using SectionCoordinate = std::pair<std::int64_t, std::int64_t>;
+		/** Performs the existing service timing advancement after renderer lifecycle progression. */
+		void OnGameTick(float engineDeltaSeconds) noexcept;
+		/** Advances the private renderer lifecycle at the existing shared engine tick position. */
+		void AdvanceLifecycle();
+		/** Requests one-time private renderer initialization. */
+		bool RequestInitialization() noexcept;
+		/** Requests restartable gameplay capture stop. */
+		void RequestStop() noexcept;
+		/** Requests permanent renderer exit without native work on the caller. */
+		void RequestExit() noexcept;
+		/** Advances an already requested stop through the established synchronous barrier. */
+		bool RetireStopSynchronously();
+		/** Reports whether private renderer stop cleanup is complete. */
+		bool IsStopComplete() const noexcept;
+		/** Reports permanent renderer exit completion before the Library releases this owner. */
+		bool IsExitComplete() const noexcept;
+		/** Requests permanent exit and advances it through the established retirement boundary. */
+		bool RequestExitAndRetireSynchronously();
 		using SectionPublicationMap = std::map<
 			SectionCoordinate,
 			std::shared_ptr<const BuildingCandidatePublication>>;
@@ -477,7 +494,7 @@ namespace Services::Map::Buildings
 		const double sectionSizeMapUnits_;
 		const std::uint32_t sectionResolutionPixels_;
 		const double spriteCaptureDensityPixelsPerMapUnit_;
-		Coordination::FrameBudgetController frameBudgetController_;
+		std::unique_ptr<Coordination::FrameBudgetController> _frameBudgetController;
 		const std::vector<SplinePolicy> splinePolicies_;
 		const CollectorFactory collectorFactory_;
 		double mapWidthMapUnits_ = 0.0;
@@ -502,7 +519,7 @@ namespace Services::Map::Buildings
 		bool sectionImageResidencyReconciliationPending_ = false;
 		MiniMap::Services::ILog* _log = nullptr;
 		std::unique_ptr<Cache::SpriteSourceManager> spriteSourceManager_;
-		std::unique_ptr<Capture::ICaptureExecutor> _captureExecutor;
+		std::unique_ptr<Capture::BuildingSpriteRenderer> _captureRenderer;
 		std::unique_ptr<Scheduling::SectionSchedulingCoordinator> sectionSchedulingCoordinator_;
 		bool (*atlasExportEnabled_)() = nullptr;
 	};

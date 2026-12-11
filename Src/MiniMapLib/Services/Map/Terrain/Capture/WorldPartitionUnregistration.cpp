@@ -1,6 +1,5 @@
 // Uses the normal native partition uninitializer while retaining owners for later asynchronous drainage.
 // This is an early registration boundary, not world cleanup, a global GC manager or a completion shortcut.
-#if defined(MODLOADER_CLIENT_BUILD)
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionUnregistration.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionEnumeration.h>
 #include <algorithm>
@@ -163,4 +162,3 @@ namespace Services::Map::Terrain::Capture
         }
     }
 }
-#endif
