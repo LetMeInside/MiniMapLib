@@ -8,6 +8,10 @@
 ipch/
 
 # Current Visual Studio output and intermediate directories
+/bin/
+/obj/
+
+# Legacy Visual Studio output and intermediate directories
 /x64/
 /Src/x64/
 /Debug/

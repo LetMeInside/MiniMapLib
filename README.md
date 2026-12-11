@@ -1,19 +1,50 @@
 # MiniMapLib
 
-MiniMapLib is an early-stage C++ static library intended to provide reusable mapping capabilities for games and game mods. Milestone 0 contains an empty library foundation and a single no-op function reserved for a static-link check in the next milestone. Mapping functionality is planned.
+![MiniMapLib Dynamic World Mapping promotional banner](Docs/Images/MiniMapLib-Banner.jpg)
 
-Planned integrations include the StarRupture MiniMap and MainMap mods, a Satisfactory integration, and a native Unreal Engine demonstration. These are development targets. The current library depends only on the existing Visual Studio C++ toolchain.
+MiniMapLib is source-available C++ technology for dynamic world mapping. It gives a game team control over how live buildings, infrastructure and terrain become map images or viewport geometry.
 
-## Licensing
+[Technical documentation](Docs/README.md) · [Source build](Docs/Build.md) · [Integration and evaluation](Docs/Integration.md) · [Commercial licensing](#commercial-and-evaluation-licensing)
 
-MiniMapLib is a commercial, source-available project under a proprietary licensing model.
+## See the technology in action
 
-- The [evaluation license](LICENSE) grants free private evaluation under its terms, including full source access, private modifications, internal builds and private CI, debugging and performance testing, and private integration prototypes.
-- [Commercial licensing](Docs/Commercial-Licensing.md) describes individually negotiated commercial agreements for integration and distribution in specifically licensed games. The agreements provide perpetual, paid-up rights for the products they cover.
-- [Modding licensing](Docs/Modding-Licensing.md) describes individual project authorization for public mod distribution, whether a mod is free or paid. Authorization is available free of charge or under an individually negotiated license.
+These videos demonstrate the mapping technology through the MiniMap and MainMap integrations for StarRupture. They show library capabilities alongside host-provided game data, native integration, and presentation.
 
-Standalone redistribution or resale requires separate written authorization. GitHub's applicable public viewing and in-platform forking rights are preserved. Third-party contributions are closed. See the [contribution policy](CONTRIBUTING.md).
+| MiniMap Showcase | MainMap Showcase |
+| :---: | :---: |
+| [![Watch the MiniMap Showcase, illustrated with a local map overlay](Docs/Images/MiniMapLib-MiniMap-Showcase.jpg)](https://www.youtube.com/watch?v=YOeobJEK2S4) | [![Watch the MainMap Showcase, illustrated with a world map interface](Docs/Images/MiniMapLib-MainMap-Showcase.jpg)](https://www.youtube.com/watch?v=c1P9LzkxvQ4) |
+| [Watch MiniMap Showcase on YouTube](https://www.youtube.com/watch?v=YOeobJEK2S4) | [Watch MainMap Showcase on YouTube](https://www.youtube.com/watch?v=c1P9LzkxvQ4) |
 
-## Solution and version
+The graphics are illustrative promotional artwork based on MiniMapLib's mapping technology and the StarRupture integrations. The technical documentation defines the verified capabilities, supported configurations, and evaluation scope.
 
-Open `MiniMapLib.sln` in Visual Studio 2022. The existing project targets Debug x64 and Release x64 with MSVC v143, C++20 and precompiled headers disabled. For future consumers, the public include root is `Include`. Include `<MiniMapLib/MiniMapLib.h>` for the link-check declaration. See [versioning](Docs/Versioning.md) for the version source.
+## Mapping capabilities
+
+- **Dynamic buildings and infrastructure.** Visualize building placement and spline networks from host-supplied world data. The library prepares map geometry, applies height-aware building occlusion to splines, and composes sprites and surface passes.
+- **Incremental mapping for large worlds.** Sparse Sections organize building content around viewport demand. Preparation advances across frames and retains progress. Terrain is organized into registered logical pages with sparse image chunks.
+- **CPU and GPU presentation.** Produce RGBA8 Section images for consumers that need pixels, or draw from immutable viewport geometry with revision-matched sprite-atlas bindings.
+- **Orthographic terrain imagery.** Capture registered color and depth from a private streamed world through Unreal native bindings. Process ordered passes into page imagery and encode eligible pages as BC1.
+- **Reuse and resource lifetime.** Cache sprite and terrain images on disk. Publish and retire presentation textures separately from native readback and capture resources.
+
+## Architecture overview
+
+![Conceptual overview of how game-world data becomes dynamic maps](Docs/Images/MiniMapLib-Architecture.jpg)
+
+The infographic summarizes mapping capabilities conceptually. See the [integration contracts](Docs/Integration.md) for native binding requirements and host responsibilities.
+
+## Source integration and current limitations
+
+Build the Windows x64 static library with Visual Studio 2022, MSVC v143, C++20 and prepared Unreal Engine 5.6.1 inputs. Integration is through the existing C++ source contracts. A host supplies game data, native bindings, lifecycle dispatch and presentation services. Licensed source enables adaptation and maintenance within the applicable terms. [Source build](Docs/Build.md) · [Integration and evaluation](Docs/Integration.md)
+
+MiniMap for StarRupture is the first source consumer. It supplies StarRupture and ModLoader integration, generated-SDK native callbacks, metadata resolution and lifecycle dispatch for the library-owned Building sprite renderer and readback. MainMap demonstrates consumption of MiniMap's external BuildingMap image ABI. A native Unreal reference integration and standalone SDK distribution are development targets. [Technical documentation](Docs/README.md)
+
+Current source-build evidence covers Windows x64 with MSVC v143 and prepared Unreal Engine 5.6.1 inputs. Native capture requires host-provided operations compatible with the executable and engine build. See [known limits](Docs/Integration.md#known-limits) for evaluation scope and resource lifetime constraints.
+
+## Commercial and evaluation licensing
+
+The [evaluation license](LICENSE) permits private evaluation, modification, internal builds, private CI, debugging, performance testing and private integration prototypes under its terms. Commercial integration and distribution in specifically licensed products are available through separately negotiated agreements that include full source access, private customization and perpetual, paid-up rights for the products covered. [Commercial licensing and inquiries](Docs/Commercial-Licensing.md) · [Modding licensing](Docs/Modding-Licensing.md)
+
+Standalone redistribution or resale requires separate written authorization. Applicable GitHub public viewing and in-platform forking rights are preserved.
+
+## Contribution policy and versioning
+
+See the [contribution policy](CONTRIBUTING.md) and [versioning](Docs/Versioning.md).

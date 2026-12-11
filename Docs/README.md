@@ -1,0 +1,16 @@
+# MiniMapLib documentation
+
+- [Product capabilities](../README.md)
+- [Build environment and source build](Build.md)
+- [Integration, host responsibilities and evaluation](Integration.md)
+- [BuildingMap service](Architecture/Map-Service-Architecture.md)
+- [Spline geometry and occlusion](Engine/Spline-Geometry-and-Occlusion.md)
+- [Terrain service](Architecture/Terrain-Service-Architecture.md)
+- [Native terrain capture](Engine/Terrain-Capture.md)
+- [Terrain cache format and identity](Engine/Terrain-Acquisition-and-Cache-Identity.md)
+- [CacheRoot compatibility](Architecture/CacheRoot-Architecture.md)
+- [Permanent CacheRoot regression suite](../Tests/CacheRoot/README.md)
+- [Permanent Building sprite pixel-row test](../Tests/BuildingSpriteReadback/README.md)
+- [Commercial licensing](Commercial-Licensing.md)
+- [Modding licensing](Modding-Licensing.md)
+- [Versioning](Versioning.md)

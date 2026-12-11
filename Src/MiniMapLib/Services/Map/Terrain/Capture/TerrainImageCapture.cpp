@@ -1,0 +1,983 @@
+// Submits native warm-up and final renders of one gameplay-configured view into a borrowed private scene.
+// Native references and RHI-thread fences protect capture resources independently of world ownership.
+#include "TerrainImageCapture.h"
+#include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <exception>
+#include <atomic>
+#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace Services::Map::Terrain::Capture
+{
+    /** Leaves all native work deferred until explicit submission. */
+    TerrainImageCapture::TerrainImageCapture(Native::TerrainBindings bindings)
+        : _bindings(std::move(bindings)), native_(_bindings.PrivateWorld),
+          _readbackAccess(_bindings.Readback)
+    {
+    }
+
+    /** Never silently discards outstanding scene work or cleanup debt. */
+    TerrainImageCapture::~TerrainImageCapture()
+    {
+        if (status_ != Status::Inactive && status_ != Status::Retired)
+            std::terminate();
+    }
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+    /** Maps capture progression state to a stable, non-owning diagnostic label. */
+    const char* TerrainImageCapture::StatusName(Status status) noexcept
+    {
+        switch (status)
+        {
+        case Status::Inactive: return "inactive";
+        case Status::Preparing: return "preparing";
+        case Status::WarmingUp: return "warming_up";
+        case Status::Submitted: return "submitted";
+        case Status::ReadingBack: return "reading_back";
+        case Status::ReadingBackDepth: return "reading_back_depth";
+        case Status::Processing: return "processing";
+        case Status::Ready: return "ready";
+        case Status::Retiring: return "retiring";
+        case Status::Retired: return "retired";
+        }
+        return "unknown";
+    }
+#endif
+
+    /** Uses only typed native predicates; no arbitrary object-memory probing is performed. */
+    bool TerrainImageCapture::CanAdvance(const char** rejectionReason)
+    {
+        if (rejectionReason)
+            *rejectionReason = nullptr;
+        const auto* blocker = GetExecutionAdmissionBlocker();
+        if (!blocker)
+            blocker = GetNativeBindingBlocker();
+        if (rejectionReason)
+            *rejectionReason = blocker;
+        return blocker == nullptr;
+    }
+
+    /** Checks only thread ownership and temporary garbage collection, purge and exit restrictions. */
+    const char* TerrainImageCapture::GetExecutionAdmissionBlocker() const
+    {
+        const auto& runtime = _bindings.Runtime;
+        if (!runtime.IsCaptureAdmissionComplete || !runtime.IsCaptureAdmissionComplete(runtime.Context))
+            return "capture-native-admission-unavailable";
+        if (!runtime.IsGameThreadBindingAvailable ||
+            !runtime.IsGameThreadBindingAvailable(runtime.Context) ||
+            !runtime.IsGameThread || !runtime.IsGameThread(runtime.Context))
+            return "not-on-native-game-thread";
+        if (!runtime.IsGarbageCollectionBindingAvailable ||
+            !runtime.IsGarbageCollectionBindingAvailable(runtime.Context) ||
+            !runtime.IsGarbageCollectingAndLocking)
+            return "gc-locking-binding-unavailable";
+        if (runtime.IsGarbageCollectingAndLocking(runtime.Context))
+            return "garbage-collection-locking-active";
+        if (!runtime.IsIncrementalPurgeBindingAvailable ||
+            !runtime.IsIncrementalPurgeBindingAvailable(runtime.Context) ||
+            !runtime.IsIncrementalPurgePending)
+            return "incremental-purge-binding-unavailable";
+        if (runtime.IsIncrementalPurgePending(runtime.Context))
+            return "incremental-purge-pending";
+        if (!runtime.IsIncrementalReachabilityBindingAvailable ||
+            !runtime.IsIncrementalReachabilityBindingAvailable(runtime.Context) ||
+            !runtime.IsIncrementalReachabilityPending)
+            return "incremental-reachability-binding-unavailable";
+        if (runtime.IsIncrementalReachabilityPending(runtime.Context))
+            return "incremental-reachability-pending";
+        if (!runtime.GetExitPurgeState)
+            return "exit-purge-binding-unavailable";
+        const auto exitPurge = runtime.GetExitPurgeState(runtime.Context);
+        if (exitPurge == Native::RuntimeStateAccess::ExitPurgeState::BindingUnavailable)
+            return "exit-purge-binding-unavailable";
+        if (exitPurge == Native::RuntimeStateAccess::ExitPurgeState::Active)
+            return "exit-purge-active";
+        return nullptr;
+    }
+
+    /** Checks every native binding required by setup and ordered retirement before allocating native owners. */
+    const char* TerrainImageCapture::GetNativeBindingBlocker() const
+    {
+        if (!_bindings.PrivateWorld.CaptureBindingsAvailable ||
+            !_bindings.PrivateWorld.CaptureBindingsAvailable(_bindings.PrivateWorld.Context))
+            return "capture-native-bindings-incomplete";
+        if (!MiniMapNative::NativeOrthographicRenderer::IsInitialized())
+            return "capture-native-bindings-incomplete";
+        return nullptr;
+    }
+
+    /** Requires exact independent registration of this axis-aligned canvas and finite float projection scales. */
+    bool TerrainImageCapture::IsGeometrySupported(const ITerrainDataProvider::CaptureDefinition& definition)
+    {
+        const auto& bounds = definition.CaptureBounds;
+        const auto& registration = definition.ImageRegistration;
+        std::uint32_t captureWidth = 0;
+        std::uint32_t captureHeight = 0;
+        if (!bounds.IsValid() || !registration.IsValid() ||
+            !TerrainImage::CalculateByteCount(definition.WidthPixels, definition.HeightPixels,
+                definition.OutputEncoding) ||
+            !TerrainImage::IsValidSourceDimensions(definition.WidthPixels, definition.HeightPixels) ||
+            !GetCaptureDimensions(definition, captureWidth, captureHeight))
+            return false;
+        for (const auto& inclusionBox : definition.InclusionBoxes)
+        {
+            if (!inclusionBox.IsValid())
+                return false;
+        }
+        const double width = bounds.Maximum.X - bounds.Minimum.X;
+        const double height = bounds.Maximum.Y - bounds.Minimum.Y;
+        const double depth = bounds.Maximum.Z - bounds.Minimum.Z;
+        if (registration.Origin.X != bounds.Minimum.X || registration.Origin.Y != bounds.Minimum.Y ||
+            registration.U.X != width || registration.U.Y != 0 ||
+            registration.V.X != 0 || registration.V.Y != height)
+            return false;
+        // Match the ordinary orthographic frustum as well as the custom projection's XY aspect.
+        if (width / height != double(definition.WidthPixels) / definition.HeightPixels)
+            return false;
+        const double renderDepth = definition.IsolateFloorBySceneDepth
+            ? kDepthIsolationRenderingRangeCm
+            : depth;
+        for (double value : {width, height, depth, renderDepth,
+            2.0 / width, 2.0 / height, 1.0 / renderDepth})
+        {
+            const float nativeValue = static_cast<float>(value);
+            if (!std::isfinite(nativeValue) || nativeValue <= 0)
+                return false;
+        }
+        return true;
+    }
+
+    /** Requires integer equal-axis downsampling and validates both encoded image extents. */
+    bool TerrainImageCapture::GetCaptureDimensions(
+        const ITerrainDataProvider::CaptureDefinition& definition,
+        std::uint32_t& widthPixels, std::uint32_t& heightPixels) noexcept
+    {
+        if (!TerrainImage::IsValidSourceDimensions(definition.CaptureWidthPixels, definition.CaptureHeightPixels) ||
+            definition.CaptureWidthPixels < definition.WidthPixels ||
+            definition.CaptureHeightPixels < definition.HeightPixels ||
+            !definition.WidthPixels || !definition.HeightPixels ||
+            definition.CaptureWidthPixels % definition.WidthPixels ||
+            definition.CaptureHeightPixels % definition.HeightPixels)
+            return false;
+        const auto horizontalRatio = definition.CaptureWidthPixels / definition.WidthPixels;
+        const auto verticalRatio = definition.CaptureHeightPixels / definition.HeightPixels;
+        if (horizontalRatio != verticalRatio)
+            return false;
+        widthPixels = definition.CaptureWidthPixels;
+        heightPixels = definition.CaptureHeightPixels;
+        return true;
+    }
+
+    /** Rejects unsupported metadata before allocation; setup failure preserves explicit cleanup ownership. */
+    bool TerrainImageCapture::Submit(Native::WorldHandle residentWorld,
+        const ITerrainDataProvider::CaptureDefinition& definition, const char** rejectionReason)
+    {
+        if (rejectionReason)
+            *rejectionReason = nullptr;
+        if (status_ != Status::Inactive)
+        {
+            if (rejectionReason)
+                *rejectionReason = "capture-operation-not-inactive";
+            return false;
+        }
+        if (!definition.Source.IsValid() || !IsGeometrySupported(definition))
+        {
+            reason_ = "Unsupported terrain capture geometry, registration or dimensions.";
+            if (rejectionReason)
+                *rejectionReason = "unsupported-capture-definition";
+            return false;
+        }
+        if (!CanAdvance(rejectionReason))
+            return false;
+        if (!residentWorld || !_bindings.Worlds.IsGameWorld ||
+            !_bindings.Worlds.IsGameWorld(_bindings.Worlds.Context, residentWorld) ||
+            !_bindings.Worlds.IsPreviewWorld ||
+            !_bindings.Worlds.IsPreviewWorld(_bindings.Worlds.Context, residentWorld) ||
+            !_bindings.Worlds.HasNetworkDriver ||
+            _bindings.Worlds.HasNetworkDriver(_bindings.Worlds.Context, residentWorld) ||
+            !_bindings.Worlds.HasDemoNetworkDriver ||
+            _bindings.Worlds.HasDemoNetworkDriver(_bindings.Worlds.Context, residentWorld) ||
+            !_bindings.Worlds.HasOwningGameInstance ||
+            _bindings.Worlds.HasOwningGameInstance(_bindings.Worlds.Context, residentWorld))
+        {
+            reason_ = "Capture requires an admitted, initialized resident private GamePreview world borrow.";
+            if (rejectionReason)
+                *rejectionReason = "resident-private-world-not-admitted";
+            return false;
+        }
+        const auto persistentLevel = _bindings.Worlds.GetPersistentLevel(
+            _bindings.Worlds.Context, residentWorld);
+        if (!persistentLevel || _bindings.Worlds.GetLevelOwningWorld(
+            _bindings.Worlds.Context, persistentLevel) != residentWorld)
+        {
+            reason_ = "Capture requires an admitted, initialized resident private GamePreview world borrow.";
+            if (rejectionReason)
+                *rejectionReason = "resident-private-world-not-admitted";
+            return false;
+        }
+        const auto worldSettings = _bindings.Worlds.GetWorldSettings(
+            _bindings.Worlds.Context, persistentLevel);
+        if (!worldSettings)
+        {
+            reason_ = "Capture requires an admitted, initialized resident private GamePreview world borrow.";
+            if (rejectionReason)
+                *rejectionReason = "resident-private-world-not-admitted";
+            return false;
+        }
+        const auto worldPartition = _bindings.Worlds.GetWorldPartition(
+            _bindings.Worlds.Context, worldSettings);
+        if (!worldPartition || !_bindings.WorldPartitions.IsInitialized ||
+            !_bindings.WorldPartitions.IsInitialized(_bindings.WorldPartitions.Context, worldPartition))
+        {
+            reason_ = "Capture requires an admitted, initialized resident private GamePreview world borrow.";
+            if (rejectionReason)
+                *rejectionReason = "resident-private-world-not-admitted";
+            return false;
+        }
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        preparationStart_ = std::chrono::steady_clock::now();
+#endif
+        definition_ = definition;
+        world_ = residentWorld;
+        status_ = Status::Preparing;
+        reason_.clear();
+        advancing_ = true;
+        try
+        {
+            bool resourcesPrepared = false;
+            {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope preparationTiming(
+                    MiniMapTerrainProfile::CaptureAdvancement,
+                    MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::CapturePreparation);
+#endif
+                resourcesPrepared = PrepareCaptureResources();
+            }
+            if (resourcesPrepared)
+            {
+                _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context, world_);
+                native_.BeginFence();
+                _niagaraPreparationFenceStarted = std::chrono::steady_clock::now();
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+                preparationEnd_ = std::chrono::steady_clock::now();
+#endif
+                advancing_ = false;
+                return true;
+            }
+        }
+        catch (...)
+        {
+            // Native owners stay attached to this operation even when setup is interrupted.
+        }
+        reason_ = "Native terrain capture setup failed; retirement is required.";
+        RequestRetirement();
+        advancing_ = false;
+        return false;
+    }
+
+    /** Polls this capture's native RHI ordering boundary and reports elapsed asynchronous wait time. */
+    bool TerrainImageCapture::PollNiagaraPreparationFence(double& elapsedMilliseconds)
+    {
+        elapsedMilliseconds = 0.0;
+        if (!native_.HasFence())
+            return true;
+        if (!PollFenceWithTiming())
+            return false;
+        elapsedMilliseconds = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - _niagaraPreparationFenceStarted).count();
+        return true;
+    }
+
+    /** Uses this capture's normal non-capture renderer submission and RHI-thread ordering fence. */
+    bool TerrainImageCapture::SubmitNiagaraPreparationView()
+    {
+        if (status_ != Status::Preparing || native_.HasFence())
+            return false;
+        if (!TerrainImageReadback::InitializeNativeCapture(_readbackAccess))
+        {
+            reason_ = "Native capture GPU configuration is unavailable for Niagara preparation.";
+            RequestRetirement();
+            return false;
+        }
+        SubmitRendererView();
+        if (status_ == Status::Retiring)
+            return false;
+        _niagaraPreparationFenceStarted = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    /** Retains the spawned actor and constructs its capture root without actor reflection. */
+    bool TerrainImageCapture::CreateResources()
+    {
+        const auto& access = _bindings.PrivateWorld;
+        actor_ = access.BeginDeferredActorSpawn(access.Context, world_, access.ResolveActorClass(access.Context));
+        if (!actor_)
+            return false;
+        _bindings.Objects.Retain(_bindings.Objects.Context, actor_);
+        if (access.FinishActorSpawning(access.Context, actor_) != actor_)
+            return false;
+        const auto existingRoot = access.GetActorRootComponent(access.Context, actor_);
+        if (existingRoot)
+            return false;
+        const auto persistentLevel = _bindings.Worlds.GetPersistentLevel(_bindings.Worlds.Context, world_);
+        if (!persistentLevel ||
+            _bindings.Worlds.GetOuter(_bindings.Worlds.Context, actor_) != persistentLevel ||
+            _bindings.Worlds.GetLevelOwningWorld(_bindings.Worlds.Context, persistentLevel) != world_ ||
+            !native_.CanCreateComponentInWorld(world_))
+            return false;
+        const auto sceneComponentClass = access.ResolveSceneComponentClass(access.Context);
+        if (!sceneComponentClass || !access.HasClassFullName(access.Context, sceneComponentClass,
+            "Class Engine.SceneComponent"))
+            return false;
+        component_ = access.SpawnObject(access.Context, sceneComponentClass, actor_);
+        if (!component_)
+            return false;
+        _bindings.Objects.Retain(_bindings.Objects.Context, component_);
+        if (_bindings.Worlds.GetComponentOwner(_bindings.Worlds.Context, component_) != actor_)
+            return false;
+        const auto targetClass = access.ResolveRenderTargetClass(access.Context);
+        const auto worldOuter = Native::ObjectHandleBase::FromOpaque(world_.GetOpaque());
+        target_ = access.SpawnObject(access.Context, targetClass, worldOuter);
+        if (!target_)
+            return false;
+        _bindings.Objects.Retain(_bindings.Objects.Context, target_);
+        access.SetObjectFlags(access.Context, target_, 0x40);
+        ConfigureResources();
+        access.InitializeRenderTarget(access.Context, target_, definition_.CaptureWidthPixels,
+            definition_.CaptureHeightPixels, Native::TerrainRenderTargetFormat::FloatRgba, true);
+        if (definition_.IsolateFloorBySceneDepth)
+        {
+            depthTarget_ = access.SpawnObject(access.Context, targetClass, worldOuter);
+            if (!depthTarget_)
+                return false;
+            _bindings.Objects.Retain(_bindings.Objects.Context, depthTarget_);
+            access.SetObjectFlags(access.Context, depthTarget_, 0x40);
+            access.SetRenderTargetProperties(access.Context, depthTarget_, false, false, 1.0f,
+                std::array<float, 4>{0, 0, 0, 0});
+            access.InitializeRenderTarget(access.Context, depthTarget_, definition_.CaptureWidthPixels,
+                definition_.CaptureHeightPixels, Native::TerrainRenderTargetFormat::R32Float, true);
+        }
+        access.SetActorRootComponent(access.Context, actor_, component_);
+        access.RegisterComponent(access.Context, component_, world_);
+        registered_ = native_.IsComponentRegistered(component_);
+        if (!registered_)
+            return false;
+        const auto& bounds = definition_.CaptureBounds;
+        access.SetCaptureComponentTransform(access.Context, component_,
+            {bounds.Minimum.X + definition_.ImageRegistration.U.X * 0.5,
+             bounds.Minimum.Y + definition_.ImageRegistration.V.Y * 0.5, bounds.Maximum.Z});
+        if (access.GetActorRootComponent(access.Context, actor_) != component_ ||
+            _bindings.Worlds.GetComponentOwner(_bindings.Worlds.Context, component_) != actor_ ||
+            _bindings.Worlds.GetOuter(_bindings.Worlds.Context, actor_) != persistentLevel)
+            return false;
+        viewState_ = MiniMapNative::NativeOrthographicRenderer::AllocateViewState(component_.GetOpaque());
+        return viewState_ != nullptr;
+    }
+
+    /** Measures native capture actor/component/target setup without visiting resident world components. */
+    bool TerrainImageCapture::PrepareCaptureResources()
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const auto resourceStart = std::chrono::steady_clock::now();
+#endif
+        if (!CreateResources())
+        {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+            resourceCreationMs_ = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - resourceStart).count();
+#endif
+            return false;
+        }
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        resourceCreationMs_ = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - resourceStart).count();
+#endif
+        return true;
+    }
+
+    /** Initializes an opaque non-mipped linear HDR target and optional depth readback target. */
+    void TerrainImageCapture::ConfigureResources()
+    {
+        float channels[3]{};
+        for (std::size_t index = 0; index < 3; ++index)
+        {
+            const float channel = definition_.OpaqueBackground[index] / 255.0f;
+            channels[index] = definition_.SRgb
+                ? (channel <= 0.04045f ? channel / 12.92f : std::pow((channel + 0.055f) / 1.055f, 2.4f))
+                : channel;
+        }
+        _clearColor = {channels[0], channels[1], channels[2], 1};
+        _bindings.PrivateWorld.SetRenderTargetProperties(_bindings.PrivateWorld.Context, target_,
+            false, false, 1.0f, _clearColor);
+    }
+
+    /** Keeps native retirement separate from logical eligibility and from genuine GPU readback completion. */
+    void TerrainImageCapture::Advance()
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
+            MiniMapTerrainProfile::CaptureAdvancement,
+            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::CaptureAdvance,
+            definition_.Page.CollectionKey, "", StatusName(status_));
+#endif
+        if (advancing_ || !CanAdvance())
+            return;
+        advancing_ = true;
+        try
+        {
+            const bool fenceReady = PollFenceWithTiming();
+            if (!fenceReady)
+            {
+                advancing_ = false;
+                return;
+            }
+            if (status_ == Status::Retiring)
+            {
+                AdvanceRetirementWithTiming();
+                advancing_ = false;
+                return;
+            }
+            if (status_ == Status::Preparing || status_ == Status::WarmingUp || status_ == Status::Submitted)
+                AdvanceSubmission();
+            else if (status_ == Status::ReadingBack || status_ == Status::ReadingBackDepth)
+                AdvanceReadback();
+        }
+        catch (...)
+        {
+            reason_ = "Terrain capture/readback/encoding failed; retirement is required.";
+            RequestRetirement();
+        }
+        advancing_ = false;
+    }
+
+    /** Polls one game-thread native fence without confusing asynchronous wait with call duration. */
+    bool TerrainImageCapture::PollFenceWithTiming()
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
+            MiniMapTerrainProfile::CaptureAdvancement,
+            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
+#endif
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const auto start = std::chrono::steady_clock::now();
+#endif
+        const bool ready = native_.PollFence();
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const double elapsedMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        gameThreadFencePollTotalMs_ += elapsedMs;
+        gameThreadFencePollMaxMs_ = (std::max)(gameThreadFencePollMaxMs_, elapsedMs);
+#endif
+        return ready;
+    }
+
+    /** Measures one nonblocking retirement advancement and reports its totals at final release. */
+    void TerrainImageCapture::AdvanceRetirementWithTiming()
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
+            MiniMapTerrainProfile::CaptureAdvancement,
+            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
+#endif
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const auto start = std::chrono::steady_clock::now();
+#endif
+        AdvanceRetirement();
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const double elapsedMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        gameThreadRetirementTotalMs_ += elapsedMs;
+        gameThreadRetirementMaxMs_ = (std::max)(gameThreadRetirementMaxMs_, elapsedMs);
+        if (status_ == Status::Retired)
+            LogRetirementTiming();
+#endif
+    }
+
+    /** Reuses the same scene and target for both submissions, then reads only the final image. */
+    void TerrainImageCapture::AdvanceSubmission()
+    {
+        if (status_ == Status::Preparing)
+        {
+            if (!TerrainImageReadback::InitializeNativeCapture(_readbackAccess))
+            {
+                reason_ = "Native capture GPU configuration is unavailable.";
+                RequestRetirement();
+                return;
+            }
+            warmupSubmissions_ = 1;
+            status_ = Status::WarmingUp;
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+            initialSubmissionStart_ = std::chrono::steady_clock::now();
+#endif
+            SubmitRendererView();
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+            initialSubmissionEnd_ = std::chrono::steady_clock::now();
+#endif
+            return;
+        }
+        if (status_ == Status::WarmingUp)
+        {
+            if (warmupSubmissions_ < kCaptureWarmupSubmissionCount)
+            {
+                ++warmupSubmissions_;
+                SubmitRendererView();
+                return;
+            }
+            status_ = Status::Submitted;
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+            finalSubmissionStart_ = std::chrono::steady_clock::now();
+#endif
+            SubmitRendererView();
+            return;
+        }
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        readbackStart_ = std::chrono::steady_clock::now();
+#endif
+        if (!readback_.Start(target_, _readbackAccess,
+            definition_.CaptureWidthPixels, definition_.CaptureHeightPixels))
+        {
+            reason_ = "Native terrain render-target readback could not start.";
+            RequestRetirement();
+            return;
+        }
+        status_ = Status::ReadingBack;
+    }
+
+    /** Submits one native orthographic view; required depth is converted by its in-graph extension. */
+    void TerrainImageCapture::SubmitRendererView()
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope submissionTiming(
+            MiniMapTerrainProfile::CaptureAdvancement,
+            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::SceneSubmit);
+#endif
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        const auto submitStart = std::chrono::steady_clock::now();
+#endif
+        bool submitted = false;
+        const bool includeDepth = status_ == Status::Submitted && definition_.IsolateFloorBySceneDepth;
+        submitted = SubmitNormalView(includeDepth);
+        if (!submitted)
+        {
+            reason_ = "Native terrain orthographic renderer submission failed.";
+            RequestRetirement();
+            return;
+        }
+        sceneRenderAttempted_ = true;
+        native_.BeginFence();
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        if (status_ == Status::Submitted)
+            finalRendererSubmissionMs_ = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - submitStart).count();
+#endif
+    }
+
+    /** Submits normal HDR color and, on the final view, optional same-submission depth. */
+    bool TerrainImageCapture::SubmitNormalView(bool includeDepth)
+    {
+        if (!_readbackAccess.GetTargetResource)
+            return false;
+        void* renderTargetResource = _readbackAccess.GetTargetResource(_readbackAccess.Context, target_);
+        if (!renderTargetResource)
+            return false;
+        MiniMapNative::NativeOrthographicRenderRequest request{};
+        request.Width = definition_.CaptureWidthPixels;
+        request.Height = definition_.CaptureHeightPixels;
+        request.ViewOrigin[0] = definition_.CaptureBounds.Minimum.X +
+            definition_.ImageRegistration.U.X * 0.5;
+        request.ViewOrigin[1] = definition_.CaptureBounds.Minimum.Y +
+            definition_.ImageRegistration.V.Y * 0.5;
+        request.ViewOrigin[2] = definition_.CaptureBounds.Maximum.Z;
+        request.ViewRotationDegrees[0] = -90.0;
+        request.ViewRotationDegrees[1] = -90.0;
+        request.ViewRotationDegrees[2] = 0.0;
+        request.OrthoProjection[0] = 2.0 / definition_.ImageRegistration.U.X;
+        request.OrthoProjection[1] = 2.0 / definition_.ImageRegistration.V.Y;
+        const double renderDepth = definition_.IsolateFloorBySceneDepth
+            ? kDepthIsolationRenderingRangeCm
+            : definition_.CaptureBounds.Maximum.Z - definition_.CaptureBounds.Minimum.Z;
+        request.OrthoProjection[2] = -1.0 / renderDepth;
+        request.BackgroundColor[0] = _clearColor[0];
+        request.BackgroundColor[1] = _clearColor[1];
+        request.BackgroundColor[2] = _clearColor[2];
+        request.BackgroundColor[3] = _clearColor[3];
+        request.LodDistanceFactor = 1.0f;
+        request.FarViewDistance = 0.0f;
+        request.EnableEyeAdaptation = definition_.Exposure.ExposureMode ==
+            ITerrainDataProvider::CaptureDefinition::ExposureConfiguration::Mode::Manual &&
+            definition_.Exposure.EnableEyeAdaptation;
+        request.OverrideManualExposure = definition_.Exposure.ExposureMode ==
+            ITerrainDataProvider::CaptureDefinition::ExposureConfiguration::Mode::Manual;
+        request.ApplyPhysicalCameraExposure = definition_.Exposure.ApplyPhysicalCameraExposure;
+        request.AutoExposureBias = static_cast<float>(definition_.Exposure.AutoExposureBias);
+        request.ViewState = viewState_;
+        request.DepthConversionReceipt = includeDepth ? &depthConversionReceipt_ : nullptr;
+        if (includeDepth)
+        {
+            request.DepthTargetResource = _readbackAccess.GetTargetResource(
+                _readbackAccess.Context, depthTarget_);
+            if (!request.DepthTargetResource)
+                return false;
+            depthConversionReceipt_.store(0, std::memory_order_release);
+        }
+        return MiniMapNative::NativeOrthographicRenderer::Submit(world_.GetOpaque(),
+            component_.GetOpaque(), renderTargetResource, request);
+    }
+
+    /** Transfers owned pixels only after GPU completion and native readback retirement. */
+    void TerrainImageCapture::AdvanceReadback()
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope readbackTiming(
+            MiniMapTerrainProfile::CaptureAdvancement,
+            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::ReadbackAdvance);
+#endif
+        const auto result = readback_.Advance();
+        if (result == TerrainImageReadback::Status::Failed)
+        {
+            reason_ = status_ == Status::ReadingBackDepth
+                ? "Native terrain scene-depth readback failed; outstanding ownership must still retire."
+                : "Native terrain color readback failed; outstanding ownership must still retire.";
+            RequestRetirement();
+        }
+        else if (result == TerrainImageReadback::Status::Complete && readback_.IsRetired())
+        {
+            CompleteReadback(status_ == Status::ReadingBackDepth);
+        }
+    }
+
+    /** Moves one completed buffer and resets the reusable readback owner between submissions. */
+    void TerrainImageCapture::CompleteReadback(bool readingDepth)
+    {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        readbackEnd_ = std::chrono::steady_clock::now();
+#endif
+        if (readingDepth)
+        {
+            auto depthPixels = readback_.TakeDepthPixels(processingDepthPixelCount_);
+            if (!depthPixels || processingDepthPixelCount_ == 0)
+            {
+                reason_ = "Terrain float-depth readback completed without owned CPU pixels.";
+                RequestRetirement();
+                return;
+            }
+            processingDepthPixels_ = std::move(depthPixels);
+        }
+        else
+        {
+            auto colorPixels = readback_.TakePixels(processingPixelCount_);
+            if (!colorPixels || processingPixelCount_ == 0)
+            {
+                reason_ = "Terrain HDR readback completed without owned CPU pixels.";
+                RequestRetirement();
+                return;
+            }
+            processingPixels_ = std::move(colorPixels);
+        }
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        if (!readingDepth)
+        {
+            LogReadbackTiming();
+        }
+#endif
+        const bool preserveGpuCompletionAcknowledgement = readingDepth ||
+            !definition_.IsolateFloorBySceneDepth;
+        if (!readback_.Reset(preserveGpuCompletionAcknowledgement))
+        {
+            reason_ = "Terrain render-target readback retirement was not acknowledged.";
+            RequestRetirement();
+            return;
+        }
+        if (readingDepth)
+            CompleteDepthReadback();
+        else if (definition_.IsolateFloorBySceneDepth)
+            StartDepthReadback();
+        else
+            status_ = Status::Processing;
+    }
+
+    /** Logs successful same-view depth acquisition and marks both worker buffers ready. */
+    void TerrainImageCapture::CompleteDepthReadback()
+    {
+        LogInfo("MiniMap: terrain same-view depth readback completed source=%s width=%u height=%u "
+            "renderDepthRangeCm=%.0f floorMinimumZ=%.2f floorMaximumZ=%.2f",
+            definition_.Source.SourceId.c_str(), definition_.CaptureWidthPixels,
+            definition_.CaptureHeightPixels, kDepthIsolationRenderingRangeCm,
+            definition_.CaptureBounds.Minimum.Z, definition_.CaptureBounds.Maximum.Z);
+        status_ = Status::Processing;
+    }
+
+    /** Formats and forwards one existing informational diagnostic without a MiniMap logger dependency. */
+    void TerrainImageCapture::LogInfo(const char* format, ...) const
+    {
+        if (!_bindings.LogDiagnostic)
+            return;
+        va_list arguments;
+        va_start(arguments, format);
+        va_list sizeArguments;
+        va_copy(sizeArguments, arguments);
+        const auto size = std::vsnprintf(nullptr, 0, format, sizeArguments);
+        va_end(sizeArguments);
+        if (size >= 0)
+        {
+            std::vector<char> message(static_cast<std::size_t>(size) + 1);
+            std::vsnprintf(message.data(), message.size(), format, arguments);
+            _bindings.LogDiagnostic(_bindings.DiagnosticContext,
+                Native::DiagnosticSeverity::Info, message.data());
+        }
+        va_end(arguments);
+    }
+
+    /** Reads float device depth after the final color submission's renderer fence completed. */
+    void TerrainImageCapture::StartDepthReadback()
+    {
+        if (depthConversionReceipt_.load(std::memory_order_acquire) != 1)
+        {
+            reason_ = "Required same-submission terrain depth conversion is unavailable.";
+            RequestRetirement();
+            return;
+        }
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        readbackStart_ = std::chrono::steady_clock::now();
+#endif
+        if (!readback_.Start(depthTarget_, _readbackAccess,
+            definition_.CaptureWidthPixels, definition_.CaptureHeightPixels, true, false))
+        {
+            reason_ = "Native same-submission terrain depth readback could not start.";
+            RequestRetirement();
+            return;
+        }
+        status_ = Status::ReadingBackDepth;
+    }
+
+    /** Moves only fully retired CPU pixels to the TerrainService-owned worker handoff. */
+    std::unique_ptr<std::uint16_t[]> TerrainImageCapture::TakeProcessingPixels(std::size_t& elementCount) noexcept
+    {
+        elementCount = 0;
+        if (status_ != Status::Processing)
+            return nullptr;
+        elementCount = std::exchange(processingPixelCount_, 0);
+        return std::move(processingPixels_);
+    }
+
+    /** Moves paired scene-depth samples only after both readbacks have completed and retired. */
+    std::unique_ptr<float[]> TerrainImageCapture::TakeProcessingDepthPixels(
+        std::size_t& pixelCount) noexcept
+    {
+        pixelCount = 0;
+        if (status_ != Status::Processing || !definition_.IsolateFloorBySceneDepth)
+            return nullptr;
+        pixelCount = std::exchange(processingDepthPixelCount_, 0);
+        return std::move(processingDepthPixels_);
+    }
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+    /** Logs native capture/readback intervals; CPU conversion now has independent worker timing. */
+    void TerrainImageCapture::LogReadbackTiming() const
+    {
+        using Milliseconds = std::chrono::duration<double, std::milli>;
+        const auto gpuCompletion = readback_.GetObservedGpuCompletion();
+        LogInfo("MiniMap: terrain capture timing source=%s gameThreadPreparationMs=%.2f initialSceneSubmitMs=%.2f "
+                "warmUpElapsedMs=%.2f finalSceneSubmitMs=%.2f finalSubmitToReadbackMs=%.2f "
+                "resourceCreationMs=%.2f "
+                "gameThreadReadbackTargetAcquireMs=%.2f gameThreadCpuBufferAllocationMs=%.2f "
+                "readbackCommandSubmitCallMs=%.2f gpuReadbackMs=%.2f readbackLockMs=%.2f rowCopyMs=%.2f "
+                "readbackUnlockMs=%.2f nativeReadbackRetirementMs=%.2f retirementObservationMs=%.2f",
+                definition_.Source.SourceId.c_str(),
+                Milliseconds(preparationEnd_ - preparationStart_).count(),
+                Milliseconds(initialSubmissionEnd_ - initialSubmissionStart_).count(),
+                Milliseconds(finalSubmissionStart_ - initialSubmissionEnd_).count(),
+                finalRendererSubmissionMs_,
+                Milliseconds(readbackStart_ - finalSubmissionStart_).count(),
+                resourceCreationMs_,
+                readback_.GetTargetAcquireMs(),
+                readback_.GetCpuBufferAllocationMs(),
+                readback_.GetSubmissionCallMs(),
+                Milliseconds(gpuCompletion - readbackStart_).count(),
+                readback_.GetReadbackLockMs(),
+                readback_.GetRowCopyMs(),
+                readback_.GetReadbackUnlockMs(),
+                readback_.GetNativeRetirementMs(),
+                Milliseconds(readbackEnd_ - gpuCompletion).count());
+    }
+
+    /** Separates actual game-thread retirement and fence-call time from elapsed asynchronous retirement. */
+    void TerrainImageCapture::LogRetirementTiming() const
+    {
+        LogInfo("MiniMap: terrain capture retirement source=%s gameThreadFencePollTotalMs=%.2f "
+                "gameThreadFencePollMaxMs=%.2f gameThreadRetirementTotalMs=%.2f "
+                "gameThreadRetirementMaxCallMs=%.2f",
+                definition_.Source.SourceId.c_str(), gameThreadFencePollTotalMs_, gameThreadFencePollMaxMs_,
+                gameThreadRetirementTotalMs_, gameThreadRetirementMaxMs_);
+    }
+#endif
+
+    /** Withdraws output eligibility while retaining all scene resources and the borrowed-world obligation. */
+    void TerrainImageCapture::RequestRetirement() noexcept
+    {
+        readback_.Cancel();
+        if (status_ != Status::Inactive && status_ != Status::Retired)
+            status_ = Status::Retiring;
+    }
+
+    /** Retires capture work synchronously only from a safe game-thread lifecycle boundary. */
+    bool TerrainImageCapture::RetireSynchronously()
+    {
+        if (status_ == Status::Inactive || status_ == Status::Retired)
+            return true;
+        if (advancing_ || !CanAdvance())
+            return false;
+        advancing_ = true;
+        RequestRetirement();
+        bool retired = false;
+        try
+        {
+            if (!DrainCaptureRenderWork())
+            {
+                if (reason_.empty())
+                    reason_ = "Synchronous terrain render/readback completion was not acknowledged.";
+            }
+            else if (!FinishSynchronousRetirement())
+            {
+                if (reason_.empty())
+                    reason_ = "Synchronous terrain scene cleanup was not acknowledged.";
+            }
+            else
+            {
+                retired = true;
+            }
+        }
+        catch (...)
+        {
+            reason_ = "Synchronous terrain capture retirement failed; native ownership remains retained.";
+        }
+        advancing_ = false;
+        return retired && status_ == Status::Retired;
+    }
+
+    /** Drains the RHI submission and a real GPU readback fence before private scene teardown. */
+    bool TerrainImageCapture::DrainCaptureRenderWork()
+    {
+        if (!native_.WaitFence())
+            return false;
+        if (sceneRenderAttempted_ && !readback_.HasGpuCompletionAcknowledgement() && readback_.IsRetired())
+        {
+            if (!readback_.Reset() || !readback_.Start(
+                target_, _readbackAccess,
+                definition_.CaptureWidthPixels, definition_.CaptureHeightPixels, false, true))
+                return false;
+        }
+        readback_.RequestSynchronousRetirement();
+        // Each pass submits or joins a callback and blocks on its ordered RHI fence; it never spins on readiness.
+        while ((sceneRenderAttempted_ && !readback_.HasGpuCompletionAcknowledgement()) ||
+            !readback_.IsRetired())
+        {
+            const auto status = readback_.Advance();
+            if (status == TerrainImageReadback::Status::Failed && !readback_.IsRetired())
+                return false;
+            native_.BeginFence();
+            if (!native_.WaitFence() || readback_.HasPendingCallbackOwner())
+                return false;
+            if (readback_.GetStatus() == TerrainImageReadback::Status::Failed &&
+                readback_.IsRetired() && !readback_.HasGpuCompletionAcknowledgement())
+                return false;
+            if (readback_.GetStatus() == TerrainImageReadback::Status::Failed && !readback_.IsRetired())
+                return false;
+        }
+        return readback_.Reset();
+    }
+
+    /** Uses the existing component cleanup operations and waits for their submitted RHI fence. */
+    bool TerrainImageCapture::FinishSynchronousRetirement()
+    {
+        AdvanceRetirement();
+        if (status_ == Status::Retired)
+            return true;
+        if (!cleanupSubmitted_ || !native_.WaitFence())
+            return false;
+        ReleaseResources();
+        return status_ == Status::Retired;
+    }
+
+    /** Destroys capture-owned scene state once and retains its objects behind a second cleanup fence. */
+    void TerrainImageCapture::AdvanceRetirement()
+    {
+        if (sceneRenderAttempted_ && !readback_.HasGpuCompletionAcknowledgement())
+        {
+            if (readback_.IsRetired())
+            {
+                if (!readback_.Reset() || !readback_.Start(
+                    target_, _readbackAccess,
+                    definition_.CaptureWidthPixels, definition_.CaptureHeightPixels, false, true))
+                    return;
+            }
+            readback_.RequestGpuCompletionRetirement();
+            readback_.Advance();
+            return;
+        }
+        readback_.Advance();
+        if (!readback_.IsRetired())
+            return;
+        readback_.Reset();
+        if (cleanupSubmitted_)
+        {
+            ReleaseResources();
+            return;
+        }
+        if (registered_)
+        {
+            _bindings.PrivateWorld.UnregisterComponent(_bindings.PrivateWorld.Context, component_);
+            registered_ = false;
+        }
+        if (component_ && !componentDestroyed_)
+        {
+            _bindings.PrivateWorld.DestroyComponent(_bindings.PrivateWorld.Context, component_, false);
+            componentDestroyed_ = true;
+        }
+        if (actor_ && !actorDestroyed_)
+        {
+            if (actorDestroyAttempted_)
+                return;
+            actorDestroyAttempted_ = true;
+            actorDestroyed_ = _bindings.PrivateWorld.DestroyActor(
+                _bindings.PrivateWorld.Context, actor_, false, false);
+            if (!actorDestroyed_)
+            {
+                reason_ = "Capture actor destruction failed; native ownership remains retained.";
+                return;
+            }
+        }
+        _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context, world_);
+        native_.BeginFence();
+        cleanupSubmitted_ = true;
+    }
+
+    /** Releases only operation-owned roots; world residency and teardown remain with the session. */
+    void TerrainImageCapture::ReleaseResources()
+    {
+        if (viewState_)
+            MiniMapNative::NativeOrthographicRenderer::DestroyViewState(std::exchange(viewState_, nullptr));
+        if (depthTarget_)
+            _bindings.Objects.Release(_bindings.Objects.Context, depthTarget_);
+        depthTarget_ = {};
+        if (target_)
+            _bindings.Objects.Release(_bindings.Objects.Context, target_);
+        target_ = {};
+        if (component_)
+            _bindings.Objects.Release(_bindings.Objects.Context, component_);
+        component_ = {};
+        if (actor_)
+            _bindings.Objects.Release(_bindings.Objects.Context, actor_);
+        actor_ = {};
+        world_ = {};
+        status_ = Status::Retired;
+    }
+
+}

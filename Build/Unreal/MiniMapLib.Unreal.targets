@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="PrepareMiniMapLibUnrealHeaders" BeforeTargets="ClCompile" Condition="'$(MiniMapLibUnrealPreparationEnabled)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Build\Build.version')" Text="MiniMapLibUnrealEngineRoot must identify a prepared UE 5.6.1 source tree. Set MiniMapLibUnrealEngineRoot to the installed or prepared engine root." />
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\..\Tools\Extract-RHIGPUReadbackCompat.py')" Text="MiniMapLib UE readback compatibility generator is missing from the MiniMapLib source checkout." />
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\..\Tools\Generate-UnifiedErrorCompat.py')" Text="MiniMapLib UnifiedError compatibility generator is missing from the MiniMapLib source checkout." />
+
+
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreUObject\UHT\InstancedStruct.generated.h')" Text="Missing UE 5.6.1 UnrealGame UHT outputs. Run Tools/Prepare-UnrealEngine.ps1 from the MiniMapLib checkout workflow or prepare UnrealGame Win64 Shipping headers locally." />
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\InputCore\UHT\InputCoreTypes.generated.h')" Text="Missing UE 5.6.1 InputCore UHT output. Prepare UnrealGame Win64 Shipping headers locally." />
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\CoreOnline\UHT\CoreOnline.generated.h')" Text="Missing UE 5.6.1 CoreOnline UHT output. Prepare UnrealGame Win64 Shipping headers locally." />
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\StateStream\UHT\StateStreamHandle.generated.h')" Text="Missing UE 5.6.1 StateStream UHT output. Prepare UnrealGame Win64 Shipping headers locally." />
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\PhysicsCore\UHT\ChaosEngineInterface.generated.h')" Text="Missing UE 5.6.1 PhysicsCore UHT output. Prepare UnrealGame Win64 Shipping headers locally." />
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\NetCore\UHT\NetEnums.generated.h')" Text="Missing UE 5.6.1 NetCore UHT output. Prepare UnrealGame Win64 Shipping headers locally." />
+    <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\UnrealGame\Inc\SlateCore\UHT\SlateEnums.generated.h')" Text="Missing UE 5.6.1 SlateCore UHT output. Prepare UnrealGame Win64 Shipping headers locally." />
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\Tools\Extract-RHIGPUReadbackCompat.py&quot; --unreal-root &quot;$(MiniMapLibUnrealEngineRootNormalized).&quot; --output &quot;$(MiniMapLibUnrealGeneratedHeaderPath)&quot;" />
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\Tools\Generate-UnifiedErrorCompat.py&quot; --unreal-root &quot;$(MiniMapLibUnrealEngineRootNormalized).&quot; --output &quot;$(IntDir)UEHeaderOverlay\Experimental\UnifiedError\UnifiedError.h&quot;" />
+
+  </Target>
+  <Target Name="RetireStaleMiniMapLibScreenPassOverlay" BeforeTargets="ClCompile">
+    <Delete Files="$(IntDir)UEHeaderOverlay\ScreenPass.h;$(IntDir)UEHeaderOverlay\ScreenPass.inl" />
+  </Target>
+</Project>
