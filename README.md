@@ -47,4 +47,6 @@ Standalone redistribution or resale requires separate written authorization. App
 
 ## Contribution policy and versioning
 
-See the [contribution policy](CONTRIBUTING.md) and [versioning](Docs/Versioning.md).
+Contributions are welcome subject to review. External copyrightable contributions require explicit agreement to the [MiniMapLib Contributor Assignment and License Agreement](CLA.md) and an appropriately executed written copyright assignment before merge. See [CONTRIBUTING.md](CONTRIBUTING.md) for the limited contribution permission, execution requirements and submission process.
+
+See [versioning](Docs/Versioning.md) for the library's versioning policy.
