@@ -18,9 +18,6 @@
 #include <stdexcept>
 #include <vector>
 
-// Uncomment to set the leaf capacity in Debug Experimental builds to 8 (default), 16, or 32.
-// #define MINIMAP_EXPERIMENTAL_BVH_LEAF_CAPACITY 8
-
 namespace Services::Map::Buildings::Visuals
 {
 	class BuildingGeometryPreparation;
@@ -217,6 +214,7 @@ namespace Services::Map::Buildings::Visuals
 	class SplineOcclusionGeometry final
 	{
 		friend class SplineOcclusionPlanner;
+		friend class BuildingGeometryPreparation;
 #if defined(MINIMAP_GEOMETRY_TESTS)
 		friend class SplineOcclusionGeometryTestAccess;
 #endif
@@ -245,21 +243,10 @@ namespace Services::Map::Buildings::Visuals
 			double MinimumZ = 0.0;
 		};
 
-	public:
-		/**
-		 * Compile-time maximum occluders in one BVH leaf. Development diagnostic builds may select
-		 * 8, 16, or 32 with MINIMAP_EXPERIMENTAL_BVH_LEAF_CAPACITY; all other builds use 8.
-		 */
-#if defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS && \
-	defined(_DEBUG) && !defined(NDEBUG) && \
-	defined(MINIMAP_EXPERIMENTAL_BVH_LEAF_CAPACITY)
-		static constexpr std::size_t BvhLeafCapacity =
-			MINIMAP_EXPERIMENTAL_BVH_LEAF_CAPACITY;
-		static_assert(BvhLeafCapacity == 8 || BvhLeafCapacity == 16 || BvhLeafCapacity == 32,
-			"MINIMAP_EXPERIMENTAL_BVH_LEAF_CAPACITY must be 8, 16, or 32");
-#else
+		/** Maximum occluders assigned to one BVH leaf. */
 		static constexpr std::size_t BvhLeafCapacity = 8;
-#endif
+
+	public:
 
 #if defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Holds independent elapsed times for the three existing index preparation stages. */
