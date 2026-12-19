@@ -10,8 +10,10 @@ import sys
 from pathlib import Path
 
 
-EXPECTED_HEADER_SHA256 = "EE0708E6C69ADDC8C1AC3702D15AF7F596D77CA49DF30722FBA59CF617D10917"
-EXPECTED_VERSION = (5, 6, 1)
+SUPPORTED_ENGINE_BUILDS = {
+    (5, 6, 1, 44394996, "++UE5+Release-5.6"): "EE0708E6C69ADDC8C1AC3702D15AF7F596D77CA49DF30722FBA59CF617D10917",
+    (5, 6, 1, 87, "++5.6.1-CSS"): "8ADC018E332CDE07FE409DC4CE089C534AA070BFD4678E50AFB40B47DB75C949",
+}
 EXPECTED_ABSTRACT_TYPES = (
     "FRefCountedErrorDetails",
     "FDynamicErrorDetails",
@@ -19,22 +21,26 @@ EXPECTED_ABSTRACT_TYPES = (
 )
 
 
-def validate_engine_version(unreal_root: Path) -> None:
-    """Reject UE source trees other than the pinned 5.6.1 version."""
+def validate_engine_version(unreal_root: Path) -> str:
+    """Return the checked UnifiedError header hash for a supported exact engine build."""
     version_path = unreal_root / "Engine" / "Build" / "Build.version"
     version = json.loads(version_path.read_text(encoding="utf-8-sig"))
-    actual = (
+    identity = (
         version.get("MajorVersion"),
         version.get("MinorVersion"),
         version.get("PatchVersion"),
+        version.get("Changelist"),
+        version.get("BranchName"),
     )
-    if actual != EXPECTED_VERSION:
-        raise ValueError(f"Expected UE 5.6.1 Build.version, found {actual!r}")
+    expected_hash = SUPPORTED_ENGINE_BUILDS.get(identity)
+    if expected_hash is None:
+        raise ValueError(f"Unreal Build.version is not a supported verified engine build: {identity!r}")
+    return expected_hash
 
 
 def make_overlay(unreal_root: Path, output_path: Path) -> None:
     """Copy the pinned header and make only its three IDs declaration-only."""
-    validate_engine_version(unreal_root)
+    expected_header_sha256 = validate_engine_version(unreal_root)
     source_path = (
         unreal_root
         / "Engine"
@@ -47,7 +53,7 @@ def make_overlay(unreal_root: Path, output_path: Path) -> None:
         / "UnifiedError.h"
     )
     source_bytes = source_path.read_bytes()
-    if hashlib.sha256(source_bytes).hexdigest().upper() != EXPECTED_HEADER_SHA256:
+    if hashlib.sha256(source_bytes).hexdigest().upper() != expected_header_sha256:
         raise ValueError(
             "UnifiedError.h differs from the verified UE 5.6.1 declaration; "
             "review the macro and type usages before updating this generator"
@@ -111,3 +117,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

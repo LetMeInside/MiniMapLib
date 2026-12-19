@@ -4,7 +4,6 @@
 #include <memory>
 #include <filesystem>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeHandles.h>
-#include <MiniMapLib/MiniMapLibExport.h>
 
 #define MINIMAPLIB_VERSION "0.1.0"
 
@@ -32,7 +31,7 @@ namespace MiniMapLib
 	 * The host supplies game-specific values and native integration; Library owns
 	 * service installation, progression, retirement and shared cache coordination.
 	 */
-	class MINIMAPLIBRUNTIME_API Library final
+	class Library final
 	{
 	public:
 		/** Creates an inert owner with stable Terrain and CacheRoot storage. */
@@ -180,3 +179,4 @@ namespace MiniMapLib
 #include <MiniMapLib/Services/Map/Buildings/IBuildingCollector.h>
 #include <MiniMapLib/Services/Map/Buildings/SplinePolicy.h>
 #include <MiniMapLib/Services/Map/Buildings/SplineProfile.h>
+

@@ -2,7 +2,13 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <MiniMapLibOutputRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</MiniMapLibOutputRoot>
-    <MiniMapLibBinDir>$(MiniMapLibOutputRoot)bin\$(Platform)\$(Configuration)\</MiniMapLibBinDir>
-    <MiniMapLibObjDir>$(MiniMapLibOutputRoot)obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</MiniMapLibObjDir>
+    <MiniMapLibBuildEngineProfile Condition="'$(MiniMapLibBuildEngineProfile)' == ''">Epic-UE-5.6</MiniMapLibBuildEngineProfile>
+    <MiniMapLibBuildTargetProfile Condition="'$(MiniMapLibBuildTargetProfile)' == ''">GameShipping</MiniMapLibBuildTargetProfile>
+    <MiniMapLibArtifactSubdirectory Condition="'$(MiniMapLibBuildEngineProfile)' == 'Epic-UE-5.6' And '$(MiniMapLibBuildTargetProfile)' == 'GameShipping'">$(Platform)\$(Configuration)\</MiniMapLibArtifactSubdirectory>
+    <MiniMapLibArtifactSubdirectory Condition="'$(MiniMapLibArtifactSubdirectory)' == ''">$(MiniMapLibBuildEngineProfile)\$(MiniMapLibBuildTargetProfile)\$(Platform)\$(Configuration)\</MiniMapLibArtifactSubdirectory>
+    <MiniMapLibBinDir>$(MiniMapLibOutputRoot)bin\$(MiniMapLibArtifactSubdirectory)</MiniMapLibBinDir>
+    <MiniMapLibObjDir Condition="'$(MiniMapLibBuildEngineProfile)' == 'Epic-UE-5.6' And '$(MiniMapLibBuildTargetProfile)' == 'GameShipping'">$(MiniMapLibOutputRoot)obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</MiniMapLibObjDir>
+    <MiniMapLibObjDir Condition="'$(MiniMapLibObjDir)' == ''">$(MiniMapLibOutputRoot)obj\$(MiniMapLibBuildEngineProfile)\$(MiniMapLibBuildTargetProfile)\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</MiniMapLibObjDir>
   </PropertyGroup>
 </Project>
+

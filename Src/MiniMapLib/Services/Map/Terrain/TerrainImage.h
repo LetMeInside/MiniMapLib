@@ -3,7 +3,6 @@
 #pragma once
 
 #include <cmath>
-#include <MiniMapLib/MiniMapLibExport.h>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -17,7 +16,7 @@
 namespace MiniMapLib::Services::Map::Terrain
 {
     /** Owns validated mip-zero chunks in either encoding; copies share immutable storage. */
-    class MINIMAPLIBRUNTIME_API TerrainImage final
+    class TerrainImage final
     {
     public:
         /** Identifies the packed byte representation retained by an immutable image. */
@@ -263,3 +262,4 @@ namespace MiniMapLib::Services::Map::Terrain
         std::shared_ptr<const Storage> storage_;
     };
 }
+

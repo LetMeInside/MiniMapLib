@@ -3,7 +3,6 @@
 #pragma once
 
 #include "TerrainImageDelivery.h"
-#include <MiniMapLib/MiniMapLibExport.h>
 #include <MiniMapLib/Services/Viewport.h>
 #include <memory>
 
@@ -18,7 +17,7 @@ namespace MiniMapLib::Services::Map::Terrain
      * Before destruction: Withdraw, stop/detach drawing, then DrainRetirements until true.
      * Unresolved ownership requires retaining this object; destruction with receipt debt terminates.
      */
-    class MINIMAPLIBRUNTIME_API TerrainViewport final
+    class TerrainViewport final
     {
     public:
         /** Defines visible world coverage independently of player/provider selection. The affine basis
@@ -189,3 +188,4 @@ namespace MiniMapLib::Services::Map::Terrain
         std::unique_ptr<State> state_;
 };
 }
+

@@ -1,4 +1,4 @@
-"""Extract the pinned UE 5.6.1 GPU readback class definitions for MiniMap."""
+"""Extract validated Unreal Engine 5.6.1 GPU readback class definitions for MiniMap."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ import sys
 from pathlib import Path
 
 
-EXPECTED_HEADER_SHA256 = "27d0c4bcde6374a2d77707610fa7a25384783ac376c17ba320a63b00a57b43ef"
-EXPECTED_VERSION = (5, 6, 1)
+SUPPORTED_ENGINE_BUILDS = {
+    (5, 6, 1, 44394996, "++UE5+Release-5.6"): "27d0c4bcde6374a2d77707610fa7a25384783ac376c17ba320a63b00a57b43ef",
+    (5, 6, 1, 87, "++5.6.1-CSS"): "0124dae0fcb3fa3b3088d19587e655be6c8bbe69f75ad7c9d363528988058fca",
+}
 REQUESTED_CLASSES = ("FRHIGPUMemoryReadback", "FRHIGPUTextureReadback")
 
 
@@ -105,38 +107,42 @@ def extract_class(source: str, masked: str, class_name: str) -> str:
     return source[matches[0].start():declaration_end + 1]
 
 
-def validate_engine_version(unreal_root: Path) -> None:
-    """Reject any source root that is not the pinned UE 5.6.1 release."""
+def validate_engine_version(unreal_root: Path) -> str:
+    """Return the checked readback header hash for a supported exact engine build."""
     version_path = unreal_root / "Engine" / "Build" / "Build.version"
     version = json.loads(version_path.read_text(encoding="utf-8-sig"))
-    actual = (
+    identity = (
         version.get("MajorVersion"),
         version.get("MinorVersion"),
         version.get("PatchVersion"),
+        version.get("Changelist"),
+        version.get("BranchName"),
     )
-    if actual != EXPECTED_VERSION:
-        raise ValueError(f"Unreal Build.version does not match pinned UE 5.6.1: {actual!r}")
+    expected_hash = SUPPORTED_ENGINE_BUILDS.get(identity)
+    if expected_hash is None:
+        raise ValueError(f"Unreal Build.version is not a supported verified engine build: {identity!r}")
+    return expected_hash
 
 
 def generate(unreal_root: Path, output_path: Path) -> None:
     """Validate and extract the two exact UE definitions to the ephemeral output."""
-    validate_engine_version(unreal_root)
+    expected_header_sha256 = validate_engine_version(unreal_root)
     source_path = unreal_root / "Engine" / "Source" / "Runtime" / "RHI" / "Public" / "RHIGPUReadback.h"
     source_bytes = source_path.read_bytes()
     digest = hashlib.sha256(source_bytes).hexdigest()
-    if digest != EXPECTED_HEADER_SHA256:
-        raise ValueError("RHIGPUReadback.h does not match the verified UE 5.6.1 source definition")
+    if digest != expected_header_sha256:
+        raise ValueError("RHIGPUReadback.h does not match the exact verified engine build definition")
 
     source = source_bytes.decode("utf-8-sig")
     masked = mask_comments_and_literals(source)
     definitions = [extract_class(source, masked, name) for name in REQUESTED_CLASSES]
     generated = "\n".join(
         (
-            "// Generated from licensed Unreal Engine 5.6.1 source. Do not commit or distribute.",
+            "// Generated from licensed Unreal Engine source. Do not commit or distribute.",
             "#pragma once",
             "#include <RHIResources.h>",
             "",
-            "// Genuine declaration used by Epic's inline base constructor. NativeApi owns construction.",
+            "// Genuine declaration used by the inline base constructor. NativeApi owns construction.",
             "RHI_API FGPUFenceRHIRef RHICreateGPUFence(const FName& Name);",
             "",
             *definitions,
@@ -176,3 +182,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
