@@ -9,7 +9,7 @@
 #include <span>
 #include <string>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Provides source-specific access only; callers own scheduling and retain this capability through each call. */
     class ITerrainSourceRetrieval

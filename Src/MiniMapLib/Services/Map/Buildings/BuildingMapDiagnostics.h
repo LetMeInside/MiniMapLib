@@ -8,7 +8,7 @@
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapPerformanceDiagnostics.h>
 #endif
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Numeric capture pipeline evidence for one due diagnostic interval. */
 	struct BuildingCaptureDiagnosticsSnapshot final

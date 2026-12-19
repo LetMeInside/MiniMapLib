@@ -14,7 +14,7 @@
 #include <vector>
 #include <string>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	/** Owns configured cache-root access and performs independent compatible sprite file operations. */
 	class SpriteDiskCache final

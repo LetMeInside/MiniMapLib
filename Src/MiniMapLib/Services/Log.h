@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace MiniMap::Services
+namespace MiniMapLib::Services
 {
     enum class Level { Trace, Debug, Info, Warn, Error };
 

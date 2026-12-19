@@ -6,7 +6,7 @@
 #include <span>
 #include <string_view>
 
-namespace MiniMap::Services
+namespace MiniMapLib::Services
 {
     struct Widget { std::uint64_t id = 0; };
     struct Vec2 { float x, y; };

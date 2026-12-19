@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Identifies one provider-owned page and its optional storage filename stem; registration defines placement.
      * Providers issue stable, distinct collection keys and indices, including (0, 0) for standalone images.

@@ -1,4 +1,4 @@
-﻿// Emits synchronous BM-12.4D breadcrumbs on the game thread for one admitted session update.
+// Emits synchronous BM-12.4D breadcrumbs on the game thread for one admitted session update.
 #pragma once
 #include <MiniMapLib/DiagnosticExports.h>
 #if defined(_DEBUG) && defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -7,13 +7,13 @@
 #include <type_traits>
 #include <utility>
 
-namespace MiniMap::Diagnostics
+namespace MiniMapLib::Diagnostics
 {
     /** Owns only thread-local diagnostic flags; never owns gameplay objects or scheduling state. */
     class BuildingMapLoadingTrace
     {
     public:
-        using LoggerResolver = Services::ILog* (*)() noexcept;
+        using LoggerResolver = MiniMapLib::Services::ILog* (*)() noexcept;
         /** Arms one callback and one active update after successful layer admission. */
         static void Arm(LoggerResolver loggerResolver) noexcept
         {
@@ -102,7 +102,7 @@ namespace MiniMap::Diagnostics
             {
                 if (auto* log = loggerResolver())
                 {
-                    Services::Logf(*log, Services::Level::Info, "MiniMap: BM124D %s %s", name, phase);
+                    MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info, "MiniMap: BM124D %s %s", name, phase);
                 }
             }
             writing_ = false;
@@ -119,9 +119,9 @@ namespace MiniMap::Diagnostics
         inline static thread_local LoggerResolver _loggerResolver = nullptr;
     };
 }
-#define BM124D_RUN(name, ...) ::MiniMap::Diagnostics::BuildingMapLoadingTrace::Run(name, [&]() { return (__VA_ARGS__); })
-#define BM124D_MARK(name) ::MiniMap::Diagnostics::BuildingMapLoadingTrace::Mark(name)
-#define BM124D_SECTION(x, y, ...) ::MiniMap::Diagnostics::BuildingMapLoadingTrace::Section(x, y, [&]() { __VA_ARGS__; })
+#define BM124D_RUN(name, ...) ::MiniMapLib::Diagnostics::BuildingMapLoadingTrace::Run(name, [&]() { return (__VA_ARGS__); })
+#define BM124D_MARK(name) ::MiniMapLib::Diagnostics::BuildingMapLoadingTrace::Mark(name)
+#define BM124D_SECTION(x, y, ...) ::MiniMapLib::Diagnostics::BuildingMapLoadingTrace::Section(x, y, [&]() { __VA_ARGS__; })
 #else
 #define BM124D_RUN(name, ...) (__VA_ARGS__)
 #define BM124D_MARK(name) ((void)0)

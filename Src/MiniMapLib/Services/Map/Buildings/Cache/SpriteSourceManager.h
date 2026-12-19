@@ -20,12 +20,12 @@
 #include <MiniMapLib/Services/Textures.h>
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	class SpriteDiskCache;
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Aggregates source admission, atlas publication and retirement work for periodic diagnostics. */
-	using SpriteAtlasDiagnosticsSnapshot = ::Services::Map::Buildings::BuildingSpriteAtlasDiagnosticsSnapshot;
+	using SpriteAtlasDiagnosticsSnapshot = ::MiniMapLib::Services::Map::Buildings::BuildingSpriteAtlasDiagnosticsSnapshot;
 	#endif
 	/** Owns immutable CPU payloads, persistent atlas storage, published sprite metadata, its GPU texture and the solid white batch texture.
 	 * All calls are serialized on the designated game thread. Shared results remain valid
@@ -103,7 +103,7 @@ namespace Services::Map::Buildings::Cache
 		 * @param buildingsCacheDirectory Absolute directory used for compatible sprite files.
 		 * @param textures Backend used for game-thread atlas submission and explicit release.
 		 */
-		explicit SpriteSourceManager(std::filesystem::path buildingsCacheDirectory, MiniMap::Services::ITextureBackend* textures, bool (*atlasExportEnabled)());
+		explicit SpriteSourceManager(std::filesystem::path buildingsCacheDirectory, MiniMapLib::Services::ITextureBackend* textures, bool (*atlasExportEnabled)());
 		/** Releases CPU owners without issuing backend operations. */
 		~SpriteSourceManager();
 		/** Prevents copies from duplicating resident payload ownership. */
@@ -122,17 +122,17 @@ namespace Services::Map::Buildings::Cache
 		SpriteResult GetSprite(const OwnedSpriteKey& key);
 
 		/** Packs pending CPU sources, ensures the solid white texture, and publishes due atlas batches. */
-		MiniMap::Services::UploadState FlushAtlasToGPU();
+		MiniMapLib::Services::UploadState FlushAtlasToGPU();
 		/** Retires atlas and solid white textures after their presentation snapshot leases expire. */
-		MiniMap::Services::ReleaseState ReleaseAtlasTexture();
+		MiniMapLib::Services::ReleaseState ReleaseAtlasTexture();
 		/** Returns the published atlas texture identity without transferring ownership. */
-		MiniMap::Services::Texture PublishedTexture() const noexcept;
+		MiniMapLib::Services::Texture PublishedTexture() const noexcept;
 		/** Returns dimensions and metadata from the currently published GPU atlas. */
 		bool TryGetPublishedSprite(const OwnedSpriteKey& key, AtlasSpriteEntry& output) const noexcept;
 		/** Returns the published texture dimensions, or empty before the first upload. */
-		MiniMap::Services::TextureSize PublishedAtlasSize() const noexcept;
+		MiniMapLib::Services::TextureSize PublishedAtlasSize() const noexcept;
 		/** Returns the service-owned opaque white texel texture used by batched solid drawing. */
-		MiniMap::Services::Texture SolidWhiteTexture() const noexcept;
+		MiniMapLib::Services::Texture SolidWhiteTexture() const noexcept;
 		/** Returns a lease that keeps the white texture valid for immutable render snapshots. */
 		std::shared_ptr<const void> SolidWhiteTextureLease() const noexcept;
 		/** Returns the identity of the currently published texture and drawable sprite registry. */
@@ -198,30 +198,30 @@ namespace Services::Map::Buildings::Cache
 		/** Removes a key from the pending batch when a retained allocation becomes reusable. */
 		void RemovePendingKey(const std::string& key) noexcept;
 		/** Submits candidate pixels and adopts their registry only after receipt validation. */
-		MiniMap::Services::UploadState UploadAtlasCandidate(
+		MiniMapLib::Services::UploadState UploadAtlasCandidate(
 			std::unordered_map<std::string, AtlasSpriteEntry>&& candidateEntries);
 		/** Uploads one shared opaque white texel on the established game-thread flush path. */
-		MiniMap::Services::UploadState EnsureSolidWhiteTexture();
+		MiniMapLib::Services::UploadState EnsureSolidWhiteTexture();
 		/** Uploads persistent atlas pixels and records the backend-call duration in Debug. */
-		MiniMap::Services::UploadState UploadAtlasPixels(
-			MiniMap::Services::TextureSize size,
-			MiniMap::Services::OwnedTexture& candidate);
+		MiniMapLib::Services::UploadState UploadAtlasPixels(
+			MiniMapLib::Services::TextureSize size,
+			MiniMapLib::Services::OwnedTexture& candidate);
 		/** Validates a whole-atlas upload receipt against its requested dimensions. */
 		bool IsValidAtlasUpload(
-			MiniMap::Services::UploadState upload,
-			const MiniMap::Services::OwnedTexture& candidate,
-			MiniMap::Services::TextureSize expectedSize) const noexcept;
+			MiniMapLib::Services::UploadState upload,
+			const MiniMapLib::Services::OwnedTexture& candidate,
+			MiniMapLib::Services::TextureSize expectedSize) const noexcept;
 		/** Preserves existing ownership rules after a failed or invalid atlas upload. */
-		MiniMap::Services::UploadState HandleFailedAtlasUpload(
-			MiniMap::Services::UploadState upload,
-			MiniMap::Services::OwnedTexture& candidate);
+		MiniMapLib::Services::UploadState HandleFailedAtlasUpload(
+			MiniMapLib::Services::UploadState upload,
+			MiniMapLib::Services::OwnedTexture& candidate);
 #if defined(_DEBUG)
 		/** Numbers and exports the just-committed CPU pixels in Debug. */
 		void RecordPublishedAtlasDiagnostics();
 #endif
 		/** Moves an old texture owner into retirement tied to its immutable snapshot lease. */
 		void RetireTexture(
-			MiniMap::Services::OwnedTexture& texture,
+			MiniMapLib::Services::OwnedTexture& texture,
 			std::weak_ptr<const void> lease);
 		/** Resolves the resident-first path before entering disk retrieval. */
 		SpriteResult GetSpriteCore(const OwnedSpriteKey& key);
@@ -237,7 +237,7 @@ namespace Services::Map::Buildings::Cache
 #endif
 
 		std::unique_ptr<SpriteDiskCache> spriteDiskCache_;
-		MiniMap::Services::ITextureBackend* textures_ = nullptr;
+		MiniMapLib::Services::ITextureBackend* textures_ = nullptr;
 		bool (*atlasExportEnabled_)() = nullptr;
 		std::unordered_map<std::string, std::shared_ptr<const ProcessedSpritePayload>> payloadsByKey_;
 		std::unordered_map<std::string, AtlasSpriteEntry> atlasEntriesByKey_;
@@ -255,19 +255,19 @@ namespace Services::Map::Buildings::Cache
 		};
 		std::vector<FreeRectangle> freeRectangles_;
 		std::vector<std::uint8_t> atlasPixels_;
-		MiniMap::Services::OwnedTexture publishedTexture_;
+		MiniMapLib::Services::OwnedTexture publishedTexture_;
 		std::shared_ptr<const void> publishedTextureLease_;
-		MiniMap::Services::OwnedTexture solidWhiteTexture_;
+		MiniMapLib::Services::OwnedTexture solidWhiteTexture_;
 		std::shared_ptr<const void> solidWhiteTextureLease_;
 		struct RetiredTexture
 		{
-			MiniMap::Services::OwnedTexture Owner;
+			MiniMapLib::Services::OwnedTexture Owner;
 			std::weak_ptr<const void> Lease;
 			bool OwnershipUncertain = false;
 		};
 		std::list<RetiredTexture> retiredTextures_;
-		MiniMap::Services::OwnedTexture unresolvedTexture_;
-		MiniMap::Services::TextureSize publishedSize_{512, 512};
+		MiniMapLib::Services::OwnedTexture unresolvedTexture_;
+		MiniMapLib::Services::TextureSize publishedSize_{512, 512};
 		std::uint64_t publishedDrawingRevision_ = 0;
 		std::uint32_t atlasWidth_ = 512;
 		std::uint32_t atlasHeight_ = 512;

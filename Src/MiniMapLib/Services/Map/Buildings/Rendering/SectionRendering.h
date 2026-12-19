@@ -10,14 +10,14 @@
 #include "../IImageDestination.h"
 #include "../Visuals/BuildingVisualsResult.h"
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	struct BuildingRenderSceneInput;
 	class BuildingVisualsContext;
 	class PreparedBuildingGeometry;
 }
 
-namespace Services::Map::Buildings::Rendering
+namespace MiniMapLib::Services::Map::Buildings::Rendering
 {
 	/** Reports cursor-resumable Section-image construction from prepared geometry. */
 	class SectionRendering final

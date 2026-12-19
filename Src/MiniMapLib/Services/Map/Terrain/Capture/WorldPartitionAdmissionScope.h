@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Adds temporary retention during controlled native initialization only.
      * The future session owner must already retain the world/package and outlive this scope,

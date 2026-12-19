@@ -1,4 +1,4 @@
-﻿// Owns Building Map acquisition and advances resumable rendering state held by each Section.
+// Owns Building Map acquisition and advances resumable rendering state held by each Section.
 #pragma once
 
 #include <MiniMapLib/DiagnosticExports.h>
@@ -28,34 +28,34 @@
 #include <utility>
 #include <vector>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapSection;
 }
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	class SpriteSourceManager;
 	class ProcessedSpritePayload;
 }
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class PreparedBuildingGeometry;
 }
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	class BuildingScheduler;
 	class SectionSchedulingCoordinator;
 }
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	class ICaptureExecutor;
 }
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Coordinates service-owned sprite acquisition and executes rendering state held by service-owned Sections.
 	 * The coordinator supplies Sections directly; unfinished jobs are not indexed or owned here.
@@ -238,7 +238,7 @@ namespace Services::Map::Buildings::Scheduling
 			 * @return True when a complete neutral input was composed and its owned arrays are available.
 			 */
 			bool BorrowRenderInput(
-				const ::Services::Map::Buildings::BuildingMapSection& section,
+				const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 				const BuildingCandidatePublication& publication,
 				Visuals::BuildingSplineRenderInput& output) const noexcept;
 		};
@@ -282,7 +282,7 @@ namespace Services::Map::Buildings::Scheduling
 			 * @return True when this publication's prepared scene is CompleteSceneInputs.
 			 */
 			bool BorrowRenderSceneInput(
-				const ::Services::Map::Buildings::BuildingMapSection& section,
+				const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 				const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
 				std::span<const SplineRenderInputPreparationResult> splinePreparations,
 				std::vector<Visuals::BuildingSplineRenderInput>& scratch,
@@ -355,7 +355,7 @@ namespace Services::Map::Buildings::Scheduling
 		friend class SectionSchedulingCoordinator;
 		/** Releases numerical image state in the supplied Section without resetting geometry or sources. */
 		void ReleaseSectionImageContinuation(
-			::Services::Map::Buildings::BuildingMapSection& section) noexcept;
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section) noexcept;
 		struct SectionJob;
 		struct RetainedSectionScene;
 		/** Carries the coordinator's current allowance and initial-sprite stopping boundary. */
@@ -367,7 +367,7 @@ namespace Services::Map::Buildings::Scheduling
 		};
 		/** Reports whether this publication still needs initialization or initial sprite visits. */
 		static bool NeedsInitialSpriteVisit(
-			const ::Services::Map::Buildings::BuildingMapSection* section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection* section,
 			const BuildingCandidatePublication& publication) noexcept;
 		/** Describes one bounded advancement without conflating waits with render failures. */
 		struct SectionJobAdvanceResult
@@ -472,21 +472,21 @@ namespace Services::Map::Buildings::Scheduling
 			std::filesystem::path buildingsCacheDirectory,
 			Cache::SpriteSourceManager* spriteSourceManager,
 			Capture::ICaptureExecutor* captureExecutor,
-			MiniMap::Services::ILog* log);
+			MiniMapLib::Services::ILog* log);
 		/** Retains the exact existing owner for equal content and replaces it for changed content.
 		 * Equal ContentHash retains the Section's existing prepared occurrence storage.
 		 * @param section Service-owned Section whose unfinished state is accessed directly.
 		 * @param publicationOwner Non-null shared owner of the selected immutable publication.
 		 */
 		std::shared_ptr<const BuildingCandidatePublication> EnsureSectionJob(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner);
 		/** Checks that an unfinished publication job is safe to retain while its Section is parked.
 		 * @param section Section whose opaque scheduler state is inspected.
 		 * @return True only for a valid, nonterminal job that owns resumable work.
 		 */
 		bool CanRetainIncompleteJobOnDemandWithdrawal(
-			const ::Services::Map::Buildings::BuildingMapSection* section) const noexcept;
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection* section) const noexcept;
 		/** Advances the supplied Section's retained publication job using authoritative job and Section state.
 		 * @param section Exact Section whose stable numerical context is borrowed for this call.
 		 * @param splinePolicies Existing immutable spline policy table.
@@ -494,19 +494,19 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return Pending, waiting, restart-required, or a fully populated terminal attempt result.
 		 */
 		SectionJobAdvanceResult AdvanceSectionJob(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit,
 			bool renderSectionImages);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Emits one scalar summary when this Section publication crosses a diagnostic milestone. */
 		void ReportSplineProgressDiagnostics(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			SectionJobAdvanceResult::State state);
 		/** Captures existing scalar scheduler, scene, cursor and GPU publication state without scans. */
 		SplineDiagnosticReportSnapshot CaptureSplineDiagnosticReportSnapshot(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			const SectionJob& job,
 			SectionJobAdvanceResult::State state) const noexcept;
 		/** Selects only wait changes and coarse scene, numerical, and publication milestones. */
@@ -518,7 +518,7 @@ namespace Services::Map::Buildings::Scheduling
 			SectionJobAdvanceResult::State state) noexcept;
 		/** Formats and emits one bounded scalar snapshot using existing diagnostic logging. */
 		void LogSplineDiagnosticSnapshot(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			const SectionJob& job,
 			const SplineDiagnosticReportSnapshot& snapshot,
 			SectionJobAdvanceResult::State state) const;
@@ -571,7 +571,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return Existing scene readiness; only CompleteSceneInputs installs retained state.
 		 */
 		SectionScenePreparationResult::Readiness PrepareRetainedSectionScene(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit,
@@ -582,7 +582,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when direct reuse is ready; false when source resources still need preparation.
 		 */
 		bool TryReuseCompletedSceneWithoutResources(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job) const;
 		/** Initializes exact-publication occurrence state once and prepares only untouched ordinals.
 		 * @param job Section-owned generation state retaining source facts and completed actions.
@@ -590,12 +590,12 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when all ordinal/source correspondence is valid for this generation.
 		 */
 		bool InitializeSectionPreparationProgress(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner);
 		/** Builds exact ordinal outcomes and a stable initial traversal for the selected publication. */
 		bool InitializeSectionOccurrenceOrder(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const BuildingCandidatePublication& publication);
 		/** Sorts the sprite prefix by valid source placement and leaves unresolved ordinals in source order.
@@ -615,19 +615,19 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when the visit yields at the sprite boundary or deadline.
 		 */
 		bool AdvanceSectionOccurrencePreparation(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit);
 		/** Retains an initial terminal source or capture omission in Section state. */
 		void RetainTerminalSpriteOmission(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::size_t ordinal);
 		/** Retries eligible FIFO entries until the deadline or the first entry queued this tick. */
 		void AdvanceSectionSpriteRetries(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const BuildingCandidateSourceData& sourceData,
 			std::chrono::steady_clock::time_point deadline);
@@ -640,7 +640,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param splinePolicies Immutable service-owned policy table.
 		 */
 		void PrepareSectionOccurrence(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const BuildingCandidatePublication& publication,
 			const BuildingCandidateOccurrence& candidate,
@@ -655,7 +655,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param sourcePreparationBlocked Whether source facts prevent geometry retention.
 		 */
 		void PrepareSectionSpriteOccurrence(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const BuildingCandidatePublication& publication,
 			const BuildingCandidateSourceRecord& source,
@@ -667,7 +667,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param ordinal Exact publication-local sprite occurrence.
 		 */
 		void RetrySectionSpriteResource(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const BuildingCandidateSourceRecord& source,
 			std::size_t ordinal);
@@ -677,7 +677,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True only when all prepared values assemble into a complete scene.
 		 */
 		bool FinalizeRetainedSectionScene(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner);
 		/** Advances past resolved ordinals after the selected outcome changes.
@@ -722,7 +722,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when numerical continuation may proceed.
 		 */
 		bool PrepareSectionJobAttempt(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit,
@@ -730,14 +730,14 @@ namespace Services::Map::Buildings::Scheduling
 			SectionJobAdvanceResult& result);
 		/** Advances numerical geometry directly into the Section's PreparingScene. */
 		bool AdvanceSectionJobGeometry(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::chrono::steady_clock::time_point deadline,
 			SectionJobAdvanceResult& result);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Reports one terminal Section attempt's accumulated BVH experiment measurements. */
 		void ReportBvhExperimentDiagnostics(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::uint64_t publicationHash,
 			Visuals::BuildingGeometryPreparation::Status status,
 			const Visuals::BuildingGeometryPreparation::PreparationCursor& cursor);
@@ -751,14 +751,14 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when a valid retained scene is available for this advancement.
 		 */
 		bool PrepareSectionJobSceneForAttempt(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit,
 			SectionJobAdvanceResult& result);
 		/** Runs one source-composition attempt and records its readiness and Debug duration. */
 		bool PrepareRetainedSceneForAttempt(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit,
@@ -771,43 +771,43 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when numerical work completed or remains ready for commitment.
 		 */
 		bool AdvanceSectionJobNumerical(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::chrono::steady_clock::time_point deadline,
 			SectionJobAdvanceResult& result);
 		/** Runs one numerical slice and translates its terminal status into the existing commit result. */
 		bool RunSectionNumericalSlice(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const Visuals::BuildingRenderSceneInput& sceneInput,
 			std::chrono::steady_clock::time_point deadline,
 			SectionJobAdvanceResult& result);
 		/** Transfers finalized bytes and resumes transparency/adoption commitment before the deadline. */
 		void CommitSectionJobImage(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::chrono::steady_clock::time_point deadline,
 			SectionJobAdvanceResult& result);
 		/** Takes finalized output once and routes exact finalized transparency to empty commitment. */
 		bool ClassifyCompletedSectionImage(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			SectionJobAdvanceResult& result);
 		/** Finishes one attempt and releases numerical progress before its retained scene. */
 		void FinishSectionJobAttempt(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			SectionJobAdvanceResult& result);
 		/** Destroys all attempt state while preserving the selected publication owner. */
 		static void ResetSectionJobProgress(
 			SectionJob& job,
-			::Services::Map::Buildings::BuildingMapSection& section) noexcept;
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section) noexcept;
 		/** Rejects retained spline values that contain unsupported borrowed texture inputs.
 		 * @param preparation Existing owned spline preparation to inspect.
 		 * @return True only for the current solid-color policy with no borrowed texture pixels.
 		 */
 		static bool HasOnlyRetainableSplineAppearances(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::uint64_t sourceContentHash,
 			const SectionScenePreparationResult& preparation) noexcept;
 		/** Builds the stable sorted spline array after sprite ownership has settled in the Section.
@@ -816,7 +816,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when the retained scene inputs are internally complete and stable.
 		 */
 		static bool InitializeRetainedSceneInputs(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionScenePreparationResult& preparation,
 			RetainedSectionScene& retained,
 			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner);
@@ -829,7 +829,7 @@ namespace Services::Map::Buildings::Scheduling
 
 		/** Exports one adopted completed image under a content-identified diagnostic name. */
 		void ExportCompletedSectionImage(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::uint64_t sourceContentHash,
 			std::span<const std::uint8_t> rgba8Bytes) const noexcept;
 
@@ -839,7 +839,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param output Receives CommittedEmpty and whether image storage changed.
 		 */
 		void CommitEmptySection(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionImageCommitResult& output) const;
 
 		/** Classifies renderer-finalized RGBA8 output as transparent using alpha bytes only.
@@ -854,7 +854,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True for the same square cell under the service's map-unit scale.
 		 */
 		bool IsPublicationForSection(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			const BuildingCandidatePublication& publication) const;
 		/** Compares coordinates within floating-point rounding tolerance, capped below cell separation.
 		 * @param actual Publication rectangle coordinate.
@@ -870,7 +870,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return Grid configuration with complementary world-units-per-pixel scale.
 		 */
 		static ImageGrid CreateSectionRenderingGrid(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			double sectionSizeMapUnits,
 			std::uint32_t sectionResolutionPixels);
 		/** Preserves per-occurrence acquisition evidence before resource or numerical preparation.
@@ -1025,7 +1025,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param output Receives source-ordered per-occurrence evidence.
 		 */
 		static bool InitializeKnownSpriteOccurrences(
-			const ::Services::Map::Buildings::BuildingMapSection& section,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::uint64_t sourceContentHash,
 			const BuildingCandidateData& candidateData,
 			const BuildingCandidateSourceData& sourceData,
@@ -1038,7 +1038,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param updatePreparationCounts Whether to maintain synchronous aggregate counters.
 		 */
 		void PrepareSpriteRequirement(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			const BuildingCandidateSourceRecord& requirement,
 			std::size_t ordinal,
@@ -1055,7 +1055,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param updatePreparationCounts Whether to maintain aggregate counters.
 		 */
 		void AppendReadySpriteInput(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::size_t ordinal,
 			const BuildingCandidateSourceRecord& requirement,
@@ -1131,7 +1131,7 @@ namespace Services::Map::Buildings::Scheduling
 		const double sectionSizeMapUnits_;
 		const std::uint32_t sectionResolutionPixels_;
 		const std::filesystem::path diagnosticsDirectory_;
-		MiniMap::Services::ILog* _log = nullptr;
+		MiniMapLib::Services::ILog* _log = nullptr;
 		Cache::SpriteSourceManager* spriteSourceManager_ = nullptr;
 		std::unique_ptr<BuildingScheduler> buildingScheduler_;
 	};

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Initializes one candidate pass and classifies all resident components before advancing them. */
     void PrivateWorldNiagara::Begin(std::vector<PrivateWorldNative::NiagaraComponentCandidate> candidates)

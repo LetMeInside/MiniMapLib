@@ -8,7 +8,7 @@
 
 #include <memory>
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Owns terminal capture identity and optional immutable CPU pixels without native resources.
 	 * The value transfers exclusively through the feedback FIFO; no capture, render-target,

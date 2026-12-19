@@ -10,7 +10,7 @@
 #include <optional>
 #include <vector>
 
-namespace Services::Map::Buildings::Rendering
+namespace MiniMapLib::Services::Map::Buildings::Rendering
 {
 	/** Implements neutral submissions with one tightly packed RGBA8 destination buffer. */
 	class Rgba8ImageDestination final : public IImageDestination

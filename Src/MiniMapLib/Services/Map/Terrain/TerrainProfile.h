@@ -17,7 +17,7 @@
 #include <string_view>
 #include <utility>
 
-namespace MiniMapTerrainProfile
+namespace MiniMapLib::TerrainProfile
 {
     using std::size_t;
     using std::uint64_t;

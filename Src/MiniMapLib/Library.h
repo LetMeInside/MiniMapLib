@@ -4,18 +4,23 @@
 #include <memory>
 #include <filesystem>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeHandles.h>
+#include <MiniMapLib/MiniMapLibExport.h>
 
-namespace Services::Map::Buildings
+#define MINIMAPLIB_VERSION "0.1.0"
+
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapService;
 }
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
 	class TerrainService;
 }
 
-namespace Services::CacheRoot
+
+
+namespace MiniMapLib::Services::CacheRoot
 {
 	class CacheRoot;
 }
@@ -27,7 +32,7 @@ namespace MiniMapLib
 	 * The host supplies game-specific values and native integration; Library owns
 	 * service installation, progression, retirement and shared cache coordination.
 	 */
-	class Library final
+	class MINIMAPLIBRUNTIME_API Library final
 	{
 	public:
 		/** Creates an inert owner with stable Terrain and CacheRoot storage. */
@@ -49,20 +54,20 @@ namespace MiniMapLib
 		Library& operator=(Library&&) = delete;
 
 		/** Returns the installed Building service; throws if host initialization has not installed it. */
-		Services::Map::Buildings::BuildingMapService& Buildings();
+		MiniMapLib::Services::Map::Buildings::BuildingMapService& Buildings();
 
 		/** Returns the always-present inert or configured Terrain service. */
-		Services::Map::Terrain::TerrainService& Terrain() noexcept;
+		MiniMapLib::Services::Map::Terrain::TerrainService& Terrain() noexcept;
 
 		/** Transfers the single constructed Building service into stable Library ownership. */
-		Services::Map::Buildings::BuildingMapService& InstallBuildingService(
-			std::unique_ptr<Services::Map::Buildings::BuildingMapService> service);
+		MiniMapLib::Services::Map::Buildings::BuildingMapService& InstallBuildingService(
+			std::unique_ptr<MiniMapLib::Services::Map::Buildings::BuildingMapService> service);
 
 		/** Releases the named Building service only if initialization was rejected or exit is acknowledged. */
-		bool RemoveBuildingService(Services::Map::Buildings::BuildingMapService* expected) noexcept;
+		bool RemoveBuildingService(MiniMapLib::Services::Map::Buildings::BuildingMapService* expected) noexcept;
 
 		/** Returns the Library-owned shared cache identity and admission coordinator. */
-		Services::CacheRoot::CacheRoot& CacheRootService() noexcept;
+		MiniMapLib::Services::CacheRoot::CacheRoot& CacheRootService() noexcept;
 
 		/** Validates the shared root, clears service-owned subtrees when required, then opens Terrain IO.
 		 * @param applicationRoot Host-selected shared cache root.
@@ -119,11 +124,11 @@ namespace MiniMapLib
 		OwnedCacheClearResult ClearOwnedCaches();
 
 		/** Retires only the Terrain session matching this borrowed outgoing native world handle. */
-		bool RetireTerrainWorld(Services::Map::Terrain::Native::WorldHandle world);
+		bool RetireTerrainWorld(MiniMapLib::Services::Map::Terrain::Native::WorldHandle world);
 
 		/** Requests one nonblocking initialization-failure exit and releases only after acknowledgment. */
 		bool RetireBuildingAfterInitializationFailure(
-			Services::Map::Buildings::BuildingMapService* expected);
+			MiniMapLib::Services::Map::Buildings::BuildingMapService* expected);
 
 	private:
 		/** Permanently retires the Building renderer after host consumers have closed. */
@@ -142,3 +147,36 @@ namespace MiniMapLib
 		std::unique_ptr<State> _state;
 	};
 }
+
+#include <MiniMapLib/Services/CacheRoot/CacheRoot.h>
+#include <MiniMapLib/Services/Log.h>
+#include <MiniMapLib/Services/ServiceTypes.h>
+#include <MiniMapLib/Services/Textures.h>
+#include <MiniMapLib/Services/Viewport.h>
+#include <MiniMapLib/Utilities/Image/PngCodec.h>
+#include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
+#include <MiniMapLib/Services/Map/Terrain/ITerrainSourceRetrieval.h>
+#include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainCacheTypes.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainCellImageProvider.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainImage.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainImageDelivery.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainPageIdentity.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainService.h>
+#include <MiniMapLib/Services/Map/Terrain/TerrainViewport.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingCandidateData.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingCandidatePublication.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapService.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapViewport.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapGpuViewport.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapRegion.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapPerformanceDiagnostics.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSectionImageView.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapNativeIntegration.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSourceGeometry.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingSpriteReadbackIntegration.h>
+#include <MiniMapLib/Services/Map/Buildings/IBuildingCollector.h>
+#include <MiniMapLib/Services/Map/Buildings/SplinePolicy.h>
+#include <MiniMapLib/Services/Map/Buildings/SplineProfile.h>

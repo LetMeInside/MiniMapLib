@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Owns the canonical Blueprint sprite key and correlation for one capture request.
 	 * It may be retained by the internal renderer after acceptance; it contains no borrowed

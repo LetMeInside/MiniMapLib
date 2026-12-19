@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Stores one canonical world-space surface vertex and its longitudinal/lateral UV pair. */
 	struct SplineSurfaceVertex

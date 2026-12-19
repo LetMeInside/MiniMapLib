@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Owns acquisition resources and advances sprite-first Section geometry and optional image work.
 #include "SectionScheduler.h"
@@ -33,7 +33,7 @@
 #define REPORT_SECTION_FAILURE(...) ((void)0)
 #endif
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	using Performance = BuildingMapPerformanceDiagnostics;
@@ -79,7 +79,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Builds borrowed ordered spline inputs after direct Section sprite ownership has settled. */
 	bool SectionScheduler::SectionScenePreparationResult::BorrowRenderSceneInput(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
 		std::span<const SplineRenderInputPreparationResult> splinePreparations,
 		std::vector<Visuals::BuildingSplineRenderInput>& scratch,
@@ -182,7 +182,7 @@ namespace Services::Map::Buildings::Scheduling
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Exports one adopted image once for its Section and source-content identity. */
 	void SectionScheduler::ExportCompletedSectionImage(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		std::uint64_t sourceContentHash,
 		std::span<const std::uint8_t> rgba8Bytes) const noexcept
 	{
@@ -222,11 +222,11 @@ namespace Services::Map::Buildings::Scheduling
 		}
 		catch (const std::exception& exception)
 		{
-			if (MiniMap::Services::ILog* log = _log)
+			if (MiniMapLib::Services::ILog* log = _log)
 			{
-				MiniMap::Services::Logf(
+				MiniMapLib::Services::Logf(
 					*log,
-					MiniMap::Services::Level::Error,
+					MiniMapLib::Services::Level::Error,
 					"MiniMap: Section PNG export failed for (%lld, %lld): %s",
 					static_cast<long long>(gridX),
 					static_cast<long long>(gridY),
@@ -235,11 +235,11 @@ namespace Services::Map::Buildings::Scheduling
 		}
 		catch (...)
 		{
-			if (MiniMap::Services::ILog* log = _log)
+			if (MiniMapLib::Services::ILog* log = _log)
 			{
-				MiniMap::Services::Logf(
+				MiniMapLib::Services::Logf(
 					*log,
-					MiniMap::Services::Level::Error,
+					MiniMapLib::Services::Level::Error,
 					"MiniMap: Section PNG export failed for (%lld, %lld): unknown exception",
 					static_cast<long long>(gridX),
 					static_cast<long long>(gridY));
@@ -251,7 +251,7 @@ namespace Services::Map::Buildings::Scheduling
 	/** Retains one complete source-composed scene and builds stable render spans after ownership settles. */
 	SectionScheduler::SectionScenePreparationResult::Readiness
 		SectionScheduler::PrepareRetainedSectionScene(
-			::Services::Map::Buildings::BuildingMapSection& section,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionJob& job,
 			std::span<const SplinePolicy> splinePolicies,
 			const SectionPreparationVisit& visit,
@@ -324,7 +324,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Reuses a hash-matched completed scene when raster drawing needs no borrowed resources. */
 	bool SectionScheduler::TryReuseCompletedSceneWithoutResources(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job) const
 	{
 		if (!section.HasCompletedSceneForContentHash(job.publicationOwner->ContentHash()) ||
@@ -343,7 +343,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Initializes per-ordinal evidence once for the exact selected publication owner. */
 	bool SectionScheduler::InitializeSectionPreparationProgress(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner)
 	{
@@ -382,7 +382,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Validates aligned outcomes and builds the single stable sprite-first traversal index. */
 	bool SectionScheduler::InitializeSectionOccurrenceOrder(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const BuildingCandidatePublication& publication)
 	{
@@ -554,7 +554,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Advances untouched ordinals once and visits only sprite resources still unavailable. */
 	bool SectionScheduler::AdvanceSectionOccurrencePreparation(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
 		std::span<const SplinePolicy> splinePolicies,
@@ -595,7 +595,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Marks an initial terminal source or capture outcome on its Section occurrence. */
 	void SectionScheduler::RetainTerminalSpriteOmission(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::size_t ordinal)
 	{
@@ -614,7 +614,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Leaves new and requeued resources behind the current tick's retry boundary. */
 	void SectionScheduler::AdvanceSectionSpriteRetries(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const BuildingCandidateSourceData& sourceData,
 		std::chrono::steady_clock::time_point deadline)
@@ -638,7 +638,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Classifies and prepares one occurrence without revisiting its completed actions. */
 	void SectionScheduler::PrepareSectionOccurrence(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const BuildingCandidatePublication& publication,
 		const BuildingCandidateOccurrence& candidate,
@@ -700,7 +700,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Validates one canonical key once and retains it only for this occurrence's generation. */
 	void SectionScheduler::PrepareSectionSpriteOccurrence(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const BuildingCandidatePublication& publication,
 		const BuildingCandidateSourceRecord& source,
@@ -774,7 +774,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Retries only the validated resource lookup for one queued sprite occurrence. */
 	void SectionScheduler::RetrySectionSpriteResource(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const BuildingCandidateSourceRecord& source,
 		std::size_t ordinal)
@@ -909,7 +909,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Retains completed spline inputs; sprite geometry and payloads already belong to the Section. */
 	bool SectionScheduler::FinalizeRetainedSectionScene(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner)
 	{
@@ -963,7 +963,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Retains stable spline descriptors for numerical Section rendering. */
 	bool SectionScheduler::InitializeRetainedSceneInputs(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionScenePreparationResult& preparation,
 		RetainedSectionScene& retained,
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner)
@@ -983,7 +983,7 @@ namespace Services::Map::Buildings::Scheduling
 	}
 	/** Restricts retained spline appearances to current owned solid values and empty texture views. */
 	bool SectionScheduler::HasOnlyRetainableSplineAppearances(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		std::uint64_t sourceContentHash,
 		const SectionScenePreparationResult& preparation) noexcept
 	{
@@ -1023,7 +1023,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Completes an empty Section without adopting pixel bytes. */
 	void SectionScheduler::CommitEmptySection(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionImageCommitResult& output) const
 	{
 		const bool completedImageRemoved = section.HasCompletedImage();
@@ -1055,7 +1055,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Matches one publication rectangle to the supplied Section's grid coordinate. */
 	bool SectionScheduler::IsPublicationForSection(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const BuildingCandidatePublication& publication) const
 	{
 		const double expectedX = static_cast<double>(section.GetGridX()) * sectionSizeMapUnits_;
@@ -1096,7 +1096,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Creates the existing zero-origin global grid for one Section destination. */
 	ImageGrid SectionScheduler::CreateSectionRenderingGrid(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		double sectionSizeMapUnits,
 		std::uint32_t sectionResolutionPixels)
 	{
@@ -1113,7 +1113,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Creates temporary render spans only when this result owns complete compatible values. */
 	bool SectionScheduler::SplineRenderInputPreparationResult::BorrowRenderInput(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const BuildingCandidatePublication& publication,
 		Visuals::BuildingSplineRenderInput& output) const noexcept
 	{
@@ -1170,7 +1170,7 @@ namespace Services::Map::Buildings::Scheduling
 		std::filesystem::path buildingsCacheDirectory,
 		Cache::SpriteSourceManager* spriteSourceManager,
 		Capture::ICaptureExecutor* captureExecutor,
-		MiniMap::Services::ILog* log)
+		MiniMapLib::Services::ILog* log)
 		: sectionSizeMapUnits_(sectionSizeMapUnits)
 		, sectionResolutionPixels_(sectionResolutionPixels)
 		, diagnosticsDirectory_(buildingsCacheDirectory / "Diagnostics")
@@ -1187,7 +1187,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Keeps the existing owner for equivalent Section content and resets genuine changes. */
 	std::shared_ptr<const BuildingCandidatePublication> SectionScheduler::EnsureSectionJob(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner)
 	{
 		if (publicationOwner == nullptr)
@@ -1221,7 +1221,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Keeps only valid unfinished progress; failed or empty job shells are retired. */
 	bool SectionScheduler::CanRetainIncompleteJobOnDemandWithdrawal(
-		const ::Services::Map::Buildings::BuildingMapSection* section) const noexcept
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection* section) const noexcept
 	{
 		if (section == nullptr || !section->renderingState_)
 		{
@@ -1236,7 +1236,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Checks sprite eligibility in constant time without replacing the selected generation. */
 	bool SectionScheduler::NeedsInitialSpriteVisit(
-		const ::Services::Map::Buildings::BuildingMapSection* section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection* section,
 		const BuildingCandidatePublication& publication) noexcept
 	{
 		if (section == nullptr || !section->renderingState_)
@@ -1255,7 +1255,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Destroys image-only continuation allocations and evidence while preserving geometry progress. */
 	void SectionScheduler::ReleaseSectionImageContinuation(
-		::Services::Map::Buildings::BuildingMapSection& section) noexcept
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section) noexcept
 	{
 		if (section.renderingState_ == nullptr)
 		{
@@ -1273,7 +1273,7 @@ namespace Services::Map::Buildings::Scheduling
 	/** Releases operation state before the prepared scene while retaining its publication owner. */
 	void SectionScheduler::ResetSectionJobProgress(
 		SectionJob& job,
-		::Services::Map::Buildings::BuildingMapSection& section) noexcept
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section) noexcept
 	{
 		section.DiscardPreparingScene();
 		job.NumericalOperation.reset();
@@ -1296,7 +1296,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Transfers one finished attempt to the caller and clears its retained progress. */
 	void SectionScheduler::FinishSectionJobAttempt(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		SectionJobAdvanceResult& result)
 	{
@@ -1315,7 +1315,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Advances available geometry before optional image work, independent of image demand. */
 	bool SectionScheduler::PrepareSectionJobAttempt(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::span<const SplinePolicy> splinePolicies,
 		const SectionPreparationVisit& visit,
@@ -1363,17 +1363,17 @@ namespace Services::Map::Buildings::Scheduling
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Reports one terminal Section attempt without retaining or allocating diagnostic history. */
 	void SectionScheduler::ReportBvhExperimentDiagnostics(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		std::uint64_t publicationHash,
 		Visuals::BuildingGeometryPreparation::Status status,
 		const Visuals::BuildingGeometryPreparation::PreparationCursor& cursor)
 	{
 		const auto& diagnostics = cursor.BvhDiagnostics();
-		if (MiniMap::Services::ILog* log = _log)
+		if (MiniMapLib::Services::ILog* log = _log)
 		{
-			MiniMap::Services::Logf(
+			MiniMapLib::Services::Logf(
 				*log,
-				MiniMap::Services::Level::Info,
+				MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMap bvh_experiment grid=(%lld,%lld) publicationHash=0x%016llx "
 				"status=%u occluders=%llu leafCapacity=%llu indexAttempted=%u fullIndexMs=%.3f "
 				"bvhMs=%.3f cumulativeClipSurfaceMs=%.3f cellQueries=%llu nodesVisited=%llu "
@@ -1393,7 +1393,7 @@ namespace Services::Map::Buildings::Scheduling
 #endif
 	/** Advances the Section-owned geometry cursor and atomically promotes only a complete replacement. */
 	bool SectionScheduler::AdvanceSectionJobGeometry(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::chrono::steady_clock::time_point deadline,
 		SectionJobAdvanceResult& result)
@@ -1532,7 +1532,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Resumes Section-owned occurrence preparation or accepts an already complete retained scene. */
 	bool SectionScheduler::PrepareSectionJobSceneForAttempt(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::span<const SplinePolicy> splinePolicies,
 		const SectionPreparationVisit& visit,
@@ -1569,7 +1569,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Runs one source-composition attempt and records its readiness and Debug duration. */
 	bool SectionScheduler::PrepareRetainedSceneForAttempt(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::span<const SplinePolicy> splinePolicies,
 		const SectionPreparationVisit& visit,
@@ -1620,7 +1620,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Advances the persistent operation with its Section-owned scene spans when required. */
 	bool SectionScheduler::AdvanceSectionJobNumerical(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::chrono::steady_clock::time_point deadline,
 		SectionJobAdvanceResult& result)
@@ -1656,7 +1656,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Runs one numerical call and translates its terminal status without repeating prior work. */
 	bool SectionScheduler::RunSectionNumericalSlice(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const Visuals::BuildingRenderSceneInput& sceneInput,
 		std::chrono::steady_clock::time_point deadline,
@@ -1709,7 +1709,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Routes finalized transparency or adopts complete image bytes before the deadline. */
 	void SectionScheduler::CommitSectionJobImage(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::chrono::steady_clock::time_point deadline,
 		SectionJobAdvanceResult& result)
@@ -1755,7 +1755,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Takes finalized output once and commits an exact-clear image as empty. */
 	bool SectionScheduler::ClassifyCompletedSectionImage(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		SectionJobAdvanceResult& result)
 	{
@@ -1791,7 +1791,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Advances the Section's already-ensured job until the shared deadline. */
 	SectionScheduler::SectionJobAdvanceResult SectionScheduler::AdvanceSectionJob(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		std::span<const SplinePolicy> splinePolicies,
 		const SectionPreparationVisit& visit,
 		bool renderSectionImages)
@@ -1925,7 +1925,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Captures existing scalar scheduler, scene, cursor and GPU publication state without scans. */
 	SectionScheduler::SplineDiagnosticReportSnapshot SectionScheduler::CaptureSplineDiagnosticReportSnapshot(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const SectionJob& job,
 		SectionJobAdvanceResult::State state) const noexcept
 	{
@@ -2017,7 +2017,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Formats and emits one bounded scalar snapshot using existing diagnostic logging. */
 	void SectionScheduler::LogSplineDiagnosticSnapshot(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const SectionJob& job,
 		const SplineDiagnosticReportSnapshot& snapshot,
 		SectionJobAdvanceResult::State state) const
@@ -2033,13 +2033,13 @@ namespace Services::Map::Buildings::Scheduling
 			state == SectionJobAdvanceResult::State::TerminalFailure ? "terminal_failure" :
 			state == SectionJobAdvanceResult::State::RestartRequired ? "restart_required" :
 			state == SectionJobAdvanceResult::State::AttemptFinished ? "attempt_finished" : "pending";
-		MiniMap::Services::ILog* log = _log;
+		MiniMapLib::Services::ILog* log = _log;
 		if (log == nullptr)
 		{
 			return;
 		}
 		const auto& numerical = snapshot.Numerical;
-		MiniMap::Services::Logf(*log, MiniMap::Services::Level::Info,
+		MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMapSplineTrace event=%s state=%s grid=(%lld,%lld) sourceHash=0x%016llx "
 			"source={occurrences:%llu splines:%llu visitedSplines:%llu allVisited:%u} "
 			"composition={attempts:%llu composed:%llu unavailable:%llu pending:%llu rejected:%llu surfaces:%llu last:%s/%s} "
@@ -2072,7 +2072,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Emits one scalar summary when this Section publication crosses a diagnostic milestone. */
 	void SectionScheduler::ReportSplineProgressDiagnostics(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		SectionJobAdvanceResult::State state)
 	{
@@ -2140,7 +2140,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Copies aligned candidate/source facts and allocates empty sparse-sprite indices per ordinal. */
 	bool SectionScheduler::InitializeKnownSpriteOccurrences(
-		const ::Services::Map::Buildings::BuildingMapSection& section,
+		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		std::uint64_t sourceContentHash,
 		const BuildingCandidateData& candidateData,
 		const BuildingCandidateSourceData& sourceData,
@@ -2645,7 +2645,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Preserves acquisition outcomes and prepares one sprite from the readiness payload. */
 	void SectionScheduler::PrepareSpriteRequirement(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		const BuildingCandidateSourceRecord& requirement,
 		std::size_t ordinal,
@@ -2736,7 +2736,7 @@ namespace Services::Map::Buildings::Scheduling
 
 	/** Projects and clips one ready sprite directly into its authoritative Section occurrence. */
 	void SectionScheduler::AppendReadySpriteInput(
-		::Services::Map::Buildings::BuildingMapSection& section,
+		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionJob& job,
 		std::size_t ordinal,
 		const BuildingCandidateSourceRecord& requirement,
@@ -2795,7 +2795,7 @@ namespace Services::Map::Buildings::Scheduling
 			occurrence.SectionLocalOrdinal = ordinal;
 			occurrence.SourceWorldQuad = worldQuad;
 			occurrence.Payload = std::move(payloadOwner);
-			std::array<::Services::Map::Buildings::TexturedTriangle, 6> clippedTriangles{};
+			std::array<::MiniMapLib::Services::Map::Buildings::TexturedTriangle, 6> clippedTriangles{};
 			std::size_t clippedTriangleCount = 0;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			++Performance::Game().ClipAttempts;

@@ -5,7 +5,7 @@
 #include "../TerrainImage.h"
 #include <array>
 
-namespace Services::Map::Terrain::Processing
+namespace MiniMapLib::Services::Map::Terrain::Processing
 {
     /** Stateless packed BC1 operations; borrowed input is consumed synchronously, never retained. */
     class TerrainBc1Codec final

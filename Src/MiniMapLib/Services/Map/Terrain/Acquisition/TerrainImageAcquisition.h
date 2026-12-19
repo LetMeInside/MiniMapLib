@@ -4,7 +4,7 @@
 #include "../TerrainService.h"
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainCacheIdentity.h>
 
-namespace Services::Map::Terrain::Acquisition
+namespace MiniMapLib::Services::Map::Terrain::Acquisition
 {
     /** Stable service-owned request slot. Synchronous external calls retain local strong capabilities
      * so reentrant withdrawal cannot destroy an in-flight operation. Application serializes mutation.
@@ -27,7 +27,7 @@ namespace Services::Map::Terrain::Acquisition
         void Fail(std::string error);
 
     private:
-        friend class Services::Map::Terrain::TerrainService;
+        friend class MiniMapLib::Services::Map::Terrain::TerrainService;
         /** Private sequencing only; these phases do not add public availability or native-job states. */
         enum class Phase { Describe, Inspect, AssociateCache, WaitForCaptureBatch, ReadCache, Retrieve, Store, Admit, ValidateDelivery, Done };
         /** Synchronous ingestion sink that admits exactly one validated owned BC1 image. */

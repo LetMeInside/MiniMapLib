@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "ServiceTypes.h"
 #include <atomic>
 #include <memory>
@@ -8,7 +8,7 @@
 
 
 
-namespace MiniMap::Services
+namespace MiniMapLib::Services
 {
     struct Texture { std::uint64_t id = 0; }; // Copyable, non-owning draw identity.
     struct TextureSize { std::uint32_t width, height; };

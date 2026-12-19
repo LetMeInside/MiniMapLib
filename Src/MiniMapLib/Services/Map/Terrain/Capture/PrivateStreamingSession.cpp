@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
 
     /** Keeps construction inert, including hook and render-fence state. */
@@ -732,9 +732,9 @@ namespace Services::Map::Terrain::Capture
     bool PrivateStreamingSession::InitializeWorld()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope initializationTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::WorldInitialization);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope initializationTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::WorldInitialization);
 #endif
         auto* nativeContext = _bindings.PrivateWorld.GetNativeContext(
             _bindings.PrivateWorld.Context);
@@ -754,9 +754,9 @@ namespace Services::Map::Terrain::Capture
             initialized_ = true;
             unregistered_ = false;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope nativeInitializationTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::NativeWorldInit);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope nativeInitializationTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::NativeWorldInit);
 #endif
             _bindings.PrivateWorld.InitializeWorld(nativeContext, world_, 1u | (1u << 10));
         }
@@ -770,9 +770,9 @@ namespace Services::Map::Terrain::Capture
             return false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope componentUpdateTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::WorldComponentUpdate);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope componentUpdateTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::WorldComponentUpdate);
 #endif
             _bindings.PrivateWorld.UpdateWorldComponents(nativeContext, world_, false, false, nullptr);
         }
@@ -1105,9 +1105,9 @@ namespace Services::Map::Terrain::Capture
     void PrivateStreamingSession::AdvanceRoot()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope rootTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope rootTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest);
 #endif
         if (!rootLoad_->PollNativeRetirement())
             return;
@@ -1153,9 +1153,9 @@ namespace Services::Map::Terrain::Capture
         bool sourceCreated = false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope sourceTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::SourceSetup);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope sourceTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SourceSetup);
 #endif
             sourceCreated = CreateSource();
         }
@@ -1466,9 +1466,9 @@ namespace Services::Map::Terrain::Capture
     bool PrivateStreamingSession::HasRequiredCellResidency()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope residencyTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::ResidencyCheck);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope residencyTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ResidencyCheck);
 #endif
         ResidencyDiagnostics diagnostics;
         bool requiredCellResidencyReady = false;
@@ -1622,9 +1622,9 @@ namespace Services::Map::Terrain::Capture
         bool complete = false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope actorRoutingTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::ActorRouting);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope actorRoutingTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ActorRouting);
 #endif
             complete = native_.RouteActorInitialization(level);
         }
@@ -1882,9 +1882,9 @@ namespace Services::Map::Terrain::Capture
         }
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope partitionTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::PartitionUpdate);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope partitionTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::PartitionUpdate);
 #endif
             native_.AdvancePartition(
                 subsystem_);
@@ -1898,9 +1898,9 @@ namespace Services::Map::Terrain::Capture
             return;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope levelTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::LevelUpdate);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope levelTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::LevelUpdate);
 #endif
             native_.AdvanceLevels(
                 world_);
@@ -2115,9 +2115,9 @@ namespace Services::Map::Terrain::Capture
     void PrivateStreamingSession::Advance()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::SessionAdvance,
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SessionAdvance,
             capture_ ? std::string_view(capture_->definition_.Page.CollectionKey) : std::string_view{},
             GetDiagnosticPhaseName(), "");
 #endif
@@ -2171,9 +2171,9 @@ namespace Services::Map::Terrain::Capture
         bool fenceReady = false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
 #endif
             fenceReady = native_.PollFence();
         }
@@ -2351,9 +2351,9 @@ namespace Services::Map::Terrain::Capture
     void PrivateStreamingSession::AdvanceRetirement()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
 #endif
         if (capture_)
         {

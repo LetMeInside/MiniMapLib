@@ -1,4 +1,4 @@
-﻿// Implements independent RGBA8 image, solid-triangle, and textured-triangle rasterization for the Building Map library.
+// Implements independent RGBA8 image, solid-triangle, and textured-triangle rasterization for the Building Map library.
 #include "Rgba8ImageDestination.h"
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <limits>
 #include <new>
 
-namespace Services::Map::Buildings::Rendering
+namespace MiniMapLib::Services::Map::Buildings::Rendering
 {
 	/** Creates one validated global grid and allocates its zero-initialized RGBA8 buffer. */
 	Rgba8ImageDestination::Rgba8ImageDestination(ImageGrid grid, bool initializeImmediately) noexcept
@@ -1563,7 +1563,7 @@ namespace Services::Map::Buildings::Rendering
 
 }
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Constructs the selected RGBA8 numerical implementation behind the neutral interface. */
 	std::unique_ptr<IImageDestination> IImageDestination::Create(

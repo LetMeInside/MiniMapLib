@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace Services::Map::Terrain::Native
+namespace MiniMapLib::Services::Map::Terrain::Native
 {
     /** Identifies an opaque host-owned native object without owning or validating it. */
     template <typename Tag>

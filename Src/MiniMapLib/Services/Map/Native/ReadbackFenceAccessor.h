@@ -3,7 +3,7 @@
 
 #include <Generated/Unreal/RHIGPUReadbackCompat.h>
 
-namespace Services::Map::Native
+namespace MiniMapLib::Services::Map::Native
 {
     /** Reads the genuine base readback fence without adding fields or constructing an object. */
     class ReadbackFenceAccessor final : public FRHIGPUMemoryReadback

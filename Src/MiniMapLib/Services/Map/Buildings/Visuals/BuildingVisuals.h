@@ -11,7 +11,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class BuildingGeometryPreparation;
 

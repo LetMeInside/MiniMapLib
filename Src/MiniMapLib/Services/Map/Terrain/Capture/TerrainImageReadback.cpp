@@ -43,7 +43,7 @@
 #include <utility>
 #include <Math/Float16.h>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Callback-owned RHI references and raw HDR rows; completion never releases ownership early. */
     struct TerrainImageReadback::State final
@@ -215,7 +215,7 @@ namespace Services::Map::Terrain::Capture
             else
             {
                 auto& memory = static_cast<FRHIGPUMemoryReadback&>(*state->Readback);
-                const auto& fence = Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memory);
+                const auto& fence = MiniMapLib::Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memory);
                 if (!fence)
                     state->Current.store(Status::Failed, std::memory_order_release);
                 else if (state->Readback->IsReady())
@@ -262,7 +262,7 @@ namespace Services::Map::Terrain::Capture
         if (!state->Readback)
             return false;
         auto& memory = static_cast<FRHIGPUMemoryReadback&>(*state->Readback);
-        const auto& fence = Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memory);
+        const auto& fence = MiniMapLib::Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memory);
         if (!fence)
             return false;
         if (!state->Access.FlushImmediate ||
@@ -278,7 +278,7 @@ namespace Services::Map::Terrain::Capture
     /** Validates the requested native pixel format before allocating GPU staging storage. */
     void TerrainImageReadback::SubmitCopy(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList)
     {
-        if (!Services::Map::Native::RHITextureAcquisition::Acquire(state->TargetResource, state->Texture))
+        if (!MiniMapLib::Services::Map::Native::RHITextureAcquisition::Acquire(state->TargetResource, state->Texture))
         {
             Finish(state, Status::Failed);
             return;

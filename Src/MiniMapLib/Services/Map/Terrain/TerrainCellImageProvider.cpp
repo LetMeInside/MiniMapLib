@@ -3,7 +3,7 @@
 #include "TerrainCellImageProvider.h"
 #include <stdexcept>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Retains private immutable copies; construction has no external side effects. */
     TerrainCellImageProvider::TerrainCellImageProvider(

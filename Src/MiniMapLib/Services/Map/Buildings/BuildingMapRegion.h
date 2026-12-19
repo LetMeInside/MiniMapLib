@@ -1,7 +1,7 @@
 // Defines the shared neutral rectangle used by acquisition requests and adapted source views.
 #pragma once
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Describes a half-open rectangle with upper-left origin and downward-positive Y. */
 	struct BuildingCollectionRegion

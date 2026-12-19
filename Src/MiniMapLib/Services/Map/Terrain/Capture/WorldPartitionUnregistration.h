@@ -4,7 +4,7 @@
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 #include <vector>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Performs only early unregistration on the game thread outside native streaming/loading callbacks.
      * The caller exclusively owns the private world and keeps nativeOwners, world/subsystem/source,

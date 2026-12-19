@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	/** Exclusively owns processed RGBA8 pixels and preserves their original capture mapping.
 	 * Construction adopts a pixel vector without copying it. Consumers receive const pixel

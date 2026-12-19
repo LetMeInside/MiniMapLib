@@ -3,7 +3,7 @@
 
 #include <RHIResources.h>
 
-namespace Services::Map::Native
+namespace MiniMapLib::Services::Map::Native
 {
     /** Converts a borrowed render-target resource into an independently owned RHI reference. */
     class RHITextureAcquisition final

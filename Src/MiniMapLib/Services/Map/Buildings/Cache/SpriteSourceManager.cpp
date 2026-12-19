@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements cache-aware sprite ownership, deterministic incremental atlas packing,
 // and service-owned GPU texture publication and retirement.
@@ -19,7 +19,7 @@
 
 #include "SpriteDiskCache.h"
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Records one scalar duration without allocating or retaining an operation record. */
@@ -75,7 +75,7 @@ namespace Services::Map::Buildings::Cache
 	/** Retains borrowed cache and texture services and initializes one persistent transparent atlas. */
 	SpriteSourceManager::SpriteSourceManager(
 		std::filesystem::path buildingsCacheDirectory,
-		MiniMap::Services::ITextureBackend* textures,
+		MiniMapLib::Services::ITextureBackend* textures,
 		bool (*atlasExportEnabled)())
 		: spriteDiskCache_(new SpriteDiskCache(std::move(buildingsCacheDirectory)))
 		, textures_(textures)
@@ -338,7 +338,7 @@ namespace Services::Map::Buildings::Cache
 	}
 
 	/** Creates or reuses the shared opaque texture used by batched solid spline triangles. */
-	MiniMap::Services::UploadState SpriteSourceManager::EnsureSolidWhiteTexture()
+	MiniMapLib::Services::UploadState SpriteSourceManager::EnsureSolidWhiteTexture()
 	{
 		if (solidWhiteTexture_.IsValidated())
 		{
@@ -347,45 +347,45 @@ namespace Services::Map::Buildings::Cache
 				solidWhiteTextureLease_ = std::make_shared<const std::uint8_t>(0);
 				publishedDrawingChanged_ = true;
 			}
-			return MiniMap::Services::UploadState::Complete;
+			return MiniMapLib::Services::UploadState::Complete;
 		}
 		if (textures_ == nullptr || !textures_->Available())
 		{
-			return MiniMap::Services::UploadState::Unavailable;
+			return MiniMapLib::Services::UploadState::Unavailable;
 		}
 		constexpr std::array<std::uint8_t, 4> whitePixel{255, 255, 255, 255};
-		const MiniMap::Services::TextureSize size{1, 1};
-		MiniMap::Services::OwnedTexture candidate;
+		const MiniMapLib::Services::TextureSize size{1, 1};
+		MiniMapLib::Services::OwnedTexture candidate;
 		const auto upload = textures_->UploadRGBA(
-			whitePixel, size, MiniMap::Services::TextureRequest{"", size}, candidate);
+			whitePixel, size, MiniMapLib::Services::TextureRequest{"", size}, candidate);
 		const auto uploadedSize = candidate.Size();
-		if (upload != MiniMap::Services::UploadState::Complete || !candidate.IsValidated() ||
+		if (upload != MiniMapLib::Services::UploadState::Complete || !candidate.IsValidated() ||
 			!uploadedSize || uploadedSize->width != size.width || uploadedSize->height != size.height)
 		{
 			bool releaseUncertain = false;
-			if (candidate.HasRecord() && upload != MiniMap::Services::UploadState::OwnershipUncertain)
+			if (candidate.HasRecord() && upload != MiniMapLib::Services::UploadState::OwnershipUncertain)
 			{
 				const auto release = textures_->Release(candidate);
-				releaseUncertain = release != MiniMap::Services::ReleaseState::Empty &&
-					release != MiniMap::Services::ReleaseState::Returned;
+				releaseUncertain = release != MiniMapLib::Services::ReleaseState::Empty &&
+					release != MiniMapLib::Services::ReleaseState::Returned;
 			}
-			if (upload == MiniMap::Services::UploadState::OwnershipUncertain || releaseUncertain)
+			if (upload == MiniMapLib::Services::UploadState::OwnershipUncertain || releaseUncertain)
 			{
 				unresolvedTexture_.Swap(candidate);
 				ownershipUncertain_ = true;
 			}
-			return upload == MiniMap::Services::UploadState::Complete
-				? MiniMap::Services::UploadState::Rejected
+			return upload == MiniMapLib::Services::UploadState::Complete
+				? MiniMapLib::Services::UploadState::Rejected
 				: upload;
 		}
 		solidWhiteTexture_.Swap(candidate);
 		solidWhiteTextureLease_ = std::make_shared<const std::uint8_t>(0);
 		publishedDrawingChanged_ = true;
-		return MiniMap::Services::UploadState::Complete;
+		return MiniMapLib::Services::UploadState::Complete;
 	}
 
 	/** Packs a whole pending batch, uploads one complete image and atomically publishes its registry. */
-	MiniMap::Services::UploadState SpriteSourceManager::FlushAtlasToGPU()
+	MiniMapLib::Services::UploadState SpriteSourceManager::FlushAtlasToGPU()
 	{
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		std::optional<std::chrono::steady_clock::time_point> packingStarted;
@@ -405,34 +405,34 @@ namespace Services::Map::Buildings::Cache
 	#endif
 		if (!packed)
 		{
-			return MiniMap::Services::UploadState::Unavailable;
+			return MiniMapLib::Services::UploadState::Unavailable;
 		}
 		if (ownershipUncertain_)
 		{
-			return MiniMap::Services::UploadState::Unavailable;
+			return MiniMapLib::Services::UploadState::Unavailable;
 		}
 		EnsureSolidWhiteTexture();
 		if (ownershipUncertain_)
 		{
-			return MiniMap::Services::UploadState::Unavailable;
+			return MiniMapLib::Services::UploadState::Unavailable;
 		}
 		if (!atlasDirty_)
 		{
-			return MiniMap::Services::UploadState::Complete;
+			return MiniMapLib::Services::UploadState::Complete;
 		}
 		const bool batchThresholdReached = admittedSourcesSincePublication_ >= PublicationBatchSourceThreshold;
 		const bool latencyExpired = std::chrono::steady_clock::now() - firstUnpublishedChange_ >=
 			PublicationMaximumLatency;
 		if (!batchThresholdReached && !latencyExpired)
 		{
-			return MiniMap::Services::UploadState::Complete;
+			return MiniMapLib::Services::UploadState::Complete;
 		}
 		if (textures_ == nullptr || !textures_->Available())
 		{
 		#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			++diagnostics_.UnavailableUploads;
 		#endif
-			return MiniMap::Services::UploadState::Unavailable;
+			return MiniMapLib::Services::UploadState::Unavailable;
 		}
 		std::unordered_map<std::string, AtlasSpriteEntry> candidateEntries;
 		for (const auto& entry : atlasEntriesByKey_)
@@ -446,12 +446,12 @@ namespace Services::Map::Buildings::Cache
 	}
 
 	/** Submits one complete atlas and preserves the old published texture on any upload failure. */
-	MiniMap::Services::UploadState SpriteSourceManager::UploadAtlasCandidate(
+	MiniMapLib::Services::UploadState SpriteSourceManager::UploadAtlasCandidate(
 		std::unordered_map<std::string, AtlasSpriteEntry>&& candidateEntries)
 	{
-		MiniMap::Services::OwnedTexture candidate;
-		const MiniMap::Services::TextureSize size{atlasWidth_, atlasHeight_};
-		const MiniMap::Services::UploadState upload = UploadAtlasPixels(size, candidate);
+		MiniMapLib::Services::OwnedTexture candidate;
+		const MiniMapLib::Services::TextureSize size{atlasWidth_, atlasHeight_};
+		const MiniMapLib::Services::UploadState upload = UploadAtlasPixels(size, candidate);
 		if (!IsValidAtlasUpload(upload, candidate, size))
 		{
 			return HandleFailedAtlasUpload(upload, candidate);
@@ -471,20 +471,20 @@ namespace Services::Map::Buildings::Cache
 	#if defined(_DEBUG)
 		RecordPublishedAtlasDiagnostics();
 	#endif
-		return MiniMap::Services::UploadState::Complete;
+		return MiniMapLib::Services::UploadState::Complete;
 	}
 
 	/** Uploads the whole current CPU atlas and measures only the backend call in Debug. */
-	MiniMap::Services::UploadState SpriteSourceManager::UploadAtlasPixels(
-		MiniMap::Services::TextureSize size,
-		MiniMap::Services::OwnedTexture& candidate)
+	MiniMapLib::Services::UploadState SpriteSourceManager::UploadAtlasPixels(
+		MiniMapLib::Services::TextureSize size,
+		MiniMapLib::Services::OwnedTexture& candidate)
 	{
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		++diagnostics_.UploadAttempts;
 		const auto uploadStarted = std::chrono::steady_clock::now();
 	#endif
-		const MiniMap::Services::UploadState upload = textures_->UploadRGBA(
-			atlasPixels_, size, MiniMap::Services::TextureRequest{"", size}, candidate);
+		const MiniMapLib::Services::UploadState upload = textures_->UploadRGBA(
+			atlasPixels_, size, MiniMapLib::Services::TextureRequest{"", size}, candidate);
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		const double elapsed = BuildingMapPerformanceDiagnostics::Milliseconds(
 			std::chrono::steady_clock::now() - uploadStarted);
@@ -496,26 +496,26 @@ namespace Services::Map::Buildings::Cache
 
 	/** Requires a complete, validated receipt with the exact submitted atlas dimensions. */
 	bool SpriteSourceManager::IsValidAtlasUpload(
-		MiniMap::Services::UploadState upload,
-		const MiniMap::Services::OwnedTexture& candidate,
-		MiniMap::Services::TextureSize expectedSize) const noexcept
+		MiniMapLib::Services::UploadState upload,
+		const MiniMapLib::Services::OwnedTexture& candidate,
+		MiniMapLib::Services::TextureSize expectedSize) const noexcept
 	{
 		const auto uploadedSize = candidate.Size();
-		return upload == MiniMap::Services::UploadState::Complete && candidate.IsValidated() &&
+		return upload == MiniMapLib::Services::UploadState::Complete && candidate.IsValidated() &&
 			uploadedSize && uploadedSize->width == expectedSize.width && uploadedSize->height == expectedSize.height;
 	}
 
 	/** Accounts for one failed receipt while preserving established uncertain-ownership handling. */
-	MiniMap::Services::UploadState SpriteSourceManager::HandleFailedAtlasUpload(
-		MiniMap::Services::UploadState upload,
-		MiniMap::Services::OwnedTexture& candidate)
+	MiniMapLib::Services::UploadState SpriteSourceManager::HandleFailedAtlasUpload(
+		MiniMapLib::Services::UploadState upload,
+		MiniMapLib::Services::OwnedTexture& candidate)
 	{
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		if (upload == MiniMap::Services::UploadState::OwnershipUncertain)
+		if (upload == MiniMapLib::Services::UploadState::OwnershipUncertain)
 		{
 			++diagnostics_.OwnershipUncertainUploads;
 		}
-		else if (upload == MiniMap::Services::UploadState::Unavailable)
+		else if (upload == MiniMapLib::Services::UploadState::Unavailable)
 		{
 			++diagnostics_.UnavailableUploads;
 		}
@@ -525,19 +525,19 @@ namespace Services::Map::Buildings::Cache
 		}
 	#endif
 		bool releaseUncertain = false;
-		if (candidate.HasRecord() && upload != MiniMap::Services::UploadState::OwnershipUncertain)
+		if (candidate.HasRecord() && upload != MiniMapLib::Services::UploadState::OwnershipUncertain)
 		{
-			const MiniMap::Services::ReleaseState release = textures_->Release(candidate);
-			releaseUncertain = release != MiniMap::Services::ReleaseState::Empty &&
-				release != MiniMap::Services::ReleaseState::Returned;
+			const MiniMapLib::Services::ReleaseState release = textures_->Release(candidate);
+			releaseUncertain = release != MiniMapLib::Services::ReleaseState::Empty &&
+				release != MiniMapLib::Services::ReleaseState::Returned;
 		}
-		if (upload == MiniMap::Services::UploadState::OwnershipUncertain || releaseUncertain)
+		if (upload == MiniMapLib::Services::UploadState::OwnershipUncertain || releaseUncertain)
 		{
 			unresolvedTexture_.Swap(candidate);
 			ownershipUncertain_ = true;
 		}
-		return upload == MiniMap::Services::UploadState::Complete
-			? MiniMap::Services::UploadState::Rejected
+		return upload == MiniMapLib::Services::UploadState::Complete
+			? MiniMapLib::Services::UploadState::Rejected
 			: upload;
 	}
 
@@ -586,9 +586,9 @@ namespace Services::Map::Buildings::Cache
 #endif
 
 	/** Retires the published atlas without invalidating snapshots that still borrow it. */
-	MiniMap::Services::ReleaseState SpriteSourceManager::ReleaseAtlasTexture()
+	MiniMapLib::Services::ReleaseState SpriteSourceManager::ReleaseAtlasTexture()
 	{
-		if (textures_ == nullptr) return MiniMap::Services::ReleaseState::Empty;
+		if (textures_ == nullptr) return MiniMapLib::Services::ReleaseState::Empty;
 		const bool hadTexture = publishedTexture_.HasRecord();
 		const bool hadWhiteTexture = solidWhiteTexture_.HasRecord();
 		const bool hadPublishedDrawing = hadTexture || !publishedEntriesByKey_.empty() ||
@@ -610,18 +610,18 @@ namespace Services::Map::Buildings::Cache
 		}
 		DrainRetiredTextures();
 		return (hadTexture || hadWhiteTexture) && !retiredTextures_.empty()
-			? MiniMap::Services::ReleaseState::UnavailableRetained
-			: MiniMap::Services::ReleaseState::Returned;
+			? MiniMapLib::Services::ReleaseState::UnavailableRetained
+			: MiniMapLib::Services::ReleaseState::Returned;
 	}
 
 	/** Returns the draw identity of the matching published atlas. */
-	MiniMap::Services::Texture SpriteSourceManager::PublishedTexture() const noexcept
+	MiniMapLib::Services::Texture SpriteSourceManager::PublishedTexture() const noexcept
 	{
 		return publishedTexture_.View();
 	}
 
 	/** Returns the opaque texture identity used by solid-triangle batches. */
-	MiniMap::Services::Texture SpriteSourceManager::SolidWhiteTexture() const noexcept
+	MiniMapLib::Services::Texture SpriteSourceManager::SolidWhiteTexture() const noexcept
 	{
 		return solidWhiteTexture_.View();
 	}
@@ -645,7 +645,7 @@ namespace Services::Map::Buildings::Cache
 	}
 
 	/** Returns the dimensions associated with the currently published texture. */
-	MiniMap::Services::TextureSize SpriteSourceManager::PublishedAtlasSize() const noexcept
+	MiniMapLib::Services::TextureSize SpriteSourceManager::PublishedAtlasSize() const noexcept
 	{
 		return publishedSize_;
 	}
@@ -684,14 +684,14 @@ namespace Services::Map::Buildings::Cache
 			++diagnostics_.RetirementReleaseAttempts;
 			const auto releaseStarted = std::chrono::steady_clock::now();
 #endif
-			const MiniMap::Services::ReleaseState result = textures_ != nullptr
+			const MiniMapLib::Services::ReleaseState result = textures_ != nullptr
 				? textures_->Release(retired->Owner)
-				: MiniMap::Services::ReleaseState::UnavailableRetained;
+				: MiniMapLib::Services::ReleaseState::UnavailableRetained;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			AddDiagnosticDuration(diagnostics_.RetirementRelease,
 				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - releaseStarted).count());
 #endif
-			if (result == MiniMap::Services::ReleaseState::Empty || result == MiniMap::Services::ReleaseState::Returned)
+			if (result == MiniMapLib::Services::ReleaseState::Empty || result == MiniMapLib::Services::ReleaseState::Returned)
 			{
 			#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 				++diagnostics_.RetirementReleaseSuccesses;
@@ -703,7 +703,7 @@ namespace Services::Map::Buildings::Cache
 			#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 				++diagnostics_.RetirementReleaseFailures;
 			#endif
-				if (result == MiniMap::Services::ReleaseState::OwnershipUncertain)
+				if (result == MiniMapLib::Services::ReleaseState::OwnershipUncertain)
 				{
 				#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 					++diagnostics_.RetirementOwnershipUncertain;
@@ -725,7 +725,7 @@ namespace Services::Map::Buildings::Cache
 
 	/** Retains a texture owner until its last published presentation snapshot is gone. */
 	void SpriteSourceManager::RetireTexture(
-		MiniMap::Services::OwnedTexture& texture,
+		MiniMapLib::Services::OwnedTexture& texture,
 		std::weak_ptr<const void> lease)
 	{
 		if (!texture.HasRecord())

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class BuildingVisualsResult;
 

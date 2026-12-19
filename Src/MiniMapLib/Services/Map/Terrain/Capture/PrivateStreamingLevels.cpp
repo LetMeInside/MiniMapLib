@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <exception>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Adds one balanced native reference without duplicating session ownership. */
     void PrivateStreamingLevels::Retain(const Native::ObjectOwnershipAccess& ownership,

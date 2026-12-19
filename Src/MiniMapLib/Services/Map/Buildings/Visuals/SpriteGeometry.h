@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <MiniMapLib/Services/Map/Buildings/BuildingSourceGeometry.h>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Calculates world-space corners for a projected sprite image. */
 	class SpriteGeometry final

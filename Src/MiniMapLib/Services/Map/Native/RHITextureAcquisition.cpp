@@ -5,7 +5,7 @@
 #include <MiniMapLib/Services/Map/Native/RHITextureAcquisition.h>
 #include <RenderResource.h>
 
-namespace Services::Map::Native
+namespace MiniMapLib::Services::Map::Native
 {
     /** Copies the resource's retained texture reference from render-thread execution. */
     bool RHITextureAcquisition::Acquire(void* renderTargetResource, FTextureRHIRef& ownedTexture)

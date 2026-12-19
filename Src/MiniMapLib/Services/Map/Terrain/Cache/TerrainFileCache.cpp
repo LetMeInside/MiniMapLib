@@ -5,7 +5,7 @@
 #include <chrono>
 #include <fstream>
 
-namespace Services::Map::Terrain::Cache
+namespace MiniMapLib::Services::Map::Terrain::Cache
 {
     /** Copies the existing Terrain root; construction performs no file IO. */
     TerrainFileCache::TerrainFileCache(const TerrainCacheConfiguration& configuration)

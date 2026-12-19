@@ -1,10 +1,10 @@
-﻿// Implements game-independent steady-clock tick estimation and bounded Debug reporting data.
+// Implements game-independent steady-clock tick estimation and bounded Debug reporting data.
 #include "FrameBudgetController.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Services::Map::Buildings::Coordination
+namespace MiniMapLib::Services::Map::Buildings::Coordination
 {
 	/** Reads raw and corrected monotonic intervals, then updates the adaptive allowance.
 	 * @param engineDeltaSeconds Engine delta retained for Debug diagnostics only.

@@ -152,7 +152,7 @@ private:
     std::string _callbackTrace;
     std::string _lastFailure;
     std::vector<std::string> _transcript;
-    Services::CacheRoot::CacheRoot _cacheRoot;
+    MiniMapLib::Services::CacheRoot::CacheRoot _cacheRoot;
     int _passed = 0;
     int _failed = 0;
     int _skipped = 0;

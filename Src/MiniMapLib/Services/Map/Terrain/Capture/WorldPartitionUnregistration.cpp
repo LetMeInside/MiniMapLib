@@ -4,7 +4,7 @@
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionEnumeration.h>
 #include <algorithm>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     thread_local bool WorldPartitionUnregistration::_active = false;
 

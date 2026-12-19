@@ -1,13 +1,14 @@
-// Implements demand-driven BC1 source inspection, private page cache coordination and immutable delivery.
+    // Implements demand-driven terrain source inspection, private page cache coordination and immutable delivery.
 // Each advancement completes available work for one request; native/provider calls remain synchronous and application-admitted.
 #include "TerrainImageAcquisition.h"
 #include <MiniMapLib/Services/Map/Terrain/Processing/TerrainBc1Codec.h>
 #include <algorithm>
+#include <limits>
 #include <utility>
 
-namespace Services::Map::Terrain::Acquisition
+namespace MiniMapLib::Services::Map::Terrain::Acquisition
 {
-    /** Call-local sink. Owns canonical BC1 before returning to the provider; never retains borrowed spans. */
+    /** Call-local sink. Owns canonical terrain before returning to the provider; never retains borrowed spans. */
     class TerrainImageAcquisition::SourceIngestion final : public ITerrainSourceRetrieval::Ingestion
     {
     public:
@@ -33,11 +34,38 @@ namespace Services::Map::Terrain::Acquisition
             image_ = std::make_shared<const TerrainImage>(*image);
             return true;
         }
-        /** Rejects raw source variants; this milestone admits already-compressed BC1 only. */
-        bool AcceptRgb(const ITerrainSourceRetrieval::Inspection&, std::span<const std::uint8_t>) override
+        /** Converts borrowed RGB source rows into canonical BC1 before returning to the provider. */
+        bool AcceptRgb(const ITerrainSourceRetrieval::Inspection& source,
+            std::span<const std::uint8_t> pixels) override
         {
-            invalid_ = true;
-            return false;
+            const auto rowBytes = static_cast<std::size_t>(source.WidthPixels) * 3u;
+            const auto rowCount = source.HeightPixels == 0 ? 0u :
+                static_cast<std::size_t>(source.HeightPixels - 1u);
+            if (submitted_ || !SameInspection(source, expected_) ||
+                source.Encoding != ITerrainSourceRetrieval::SourceEncoding::Rgb ||
+                source.RowStrideBytes < rowBytes ||
+                (rowCount > 0 && source.RowStrideBytes >
+                    (std::numeric_limits<std::size_t>::max() - rowBytes) / rowCount))
+            {
+                invalid_ = true;
+                return false;
+            }
+            const auto requiredBytes = rowCount * source.RowStrideBytes + rowBytes;
+            if (pixels.size() < requiredBytes)
+            {
+                invalid_ = true;
+                return false;
+            }
+            submitted_ = true;
+            auto image = TerrainService::IngestRgb(source.Source, source.WidthPixels, source.HeightPixels,
+                registration_, source.SRgb, pixels, source.RowStrideBytes);
+            if (!image)
+            {
+                invalid_ = true;
+                return false;
+            }
+            image_ = std::make_shared<const TerrainImage>(*image);
+            return true;
         }
         /** Returns the sole immutable submission only if the complete sink interaction was valid. */
         std::shared_ptr<const TerrainImage> GetImage() const noexcept
@@ -201,7 +229,7 @@ namespace Services::Map::Terrain::Acquisition
         if (!description.Source.IsValid() || !retrieval || !retrieval->Capability ||
             retrieval->Locator.Value.empty() || !retrieval->ImageRegistration.IsValid())
         {
-            Fail("A valid BC1 retrieval source is required.");
+            Fail("A valid terrain retrieval source is required.");
             return;
         }
         delivery_.Source = description.Source;
@@ -238,7 +266,7 @@ namespace Services::Map::Terrain::Acquisition
         inspection_ = std::move(inspection);
         if (!IsValidInspection())
         {
-            Fail("Terrain inspection does not match the source or packed BC1 rectangle.");
+            Fail("Terrain inspection does not match the source or its pixel layout.");
             return;
         }
         delivery_.Error.clear();
@@ -250,11 +278,16 @@ namespace Services::Map::Terrain::Acquisition
     {
         const auto& retrieval = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition);
         const auto size = TerrainImage::CalculateByteCount(inspection_.WidthPixels, inspection_.HeightPixels);
+        const auto minimumRgbStride = static_cast<std::size_t>(inspection_.WidthPixels) * 3u;
+        const bool validStride = inspection_.Encoding == ITerrainSourceRetrieval::SourceEncoding::Bc1
+            ? inspection_.RowStrideBytes ==
+                ((static_cast<std::size_t>(inspection_.WidthPixels) + 3u) / 4u) * 8u
+            : inspection_.Encoding == ITerrainSourceRetrieval::SourceEncoding::Rgb &&
+                inspection_.RowStrideBytes >= minimumRgbStride;
         return size && TerrainImage::IsValidSourceDimensions(inspection_.WidthPixels, inspection_.HeightPixels) &&
             inspection_.Source == description_.Source && inspection_.Page == description_.Page &&
             inspection_.Locator.Value == retrieval.Locator.Value &&
-            inspection_.Encoding == ITerrainSourceRetrieval::SourceEncoding::Bc1 &&
-            inspection_.RowStrideBytes == ((static_cast<std::size_t>(inspection_.WidthPixels) + 3u) / 4u) * 8u &&
+            validStride &&
             parameters_.PixelX < inspection_.WidthPixels && parameters_.PixelY < inspection_.HeightPixels &&
             parameters_.WidthPixels <= inspection_.WidthPixels - parameters_.PixelX &&
             parameters_.HeightPixels <= inspection_.HeightPixels - parameters_.PixelY &&
@@ -442,7 +475,7 @@ namespace Services::Map::Terrain::Acquisition
         sourceImage_ = ingestion.GetImage();
         if (!sourceImage_)
         {
-            Fail("Successful terrain retrieval did not supply exactly one valid BC1 image.");
+            Fail("Successful terrain retrieval did not supply exactly one valid terrain image.");
             return;
         }
         service.SetRetainedSource(parameters_.Provider, sourceImage_, inspection_);

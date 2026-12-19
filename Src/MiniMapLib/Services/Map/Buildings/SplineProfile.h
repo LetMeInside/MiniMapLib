@@ -7,7 +7,7 @@
 
 #include "SourceContentPrecision.h"
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Describes whether authored profile facts were acquired, remain retryable, or need no profile. */
 	enum class SplineProfileAcquisitionStatus : std::uint8_t

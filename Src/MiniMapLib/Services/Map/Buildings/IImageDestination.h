@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Reports the outcome of one synchronous destination submission. */
 	enum class ImageSubmission : std::uint8_t

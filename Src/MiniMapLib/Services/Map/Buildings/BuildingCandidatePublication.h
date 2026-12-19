@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Owns the immutable candidate/source pairs selected for one exact Section.
 	 * All vectors are owned by this publication. Borrowed spans and source pointers remain valid

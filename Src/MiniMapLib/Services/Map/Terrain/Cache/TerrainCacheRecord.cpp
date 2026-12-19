@@ -8,7 +8,7 @@
 #include <limits>
 #include <ostream>
 
-namespace Services::Map::Terrain::Cache
+namespace MiniMapLib::Services::Map::Terrain::Cache
 {
     /** Checks addition before evaluating it. */
     bool TerrainCacheRecord::Add(std::uint64_t left, std::uint64_t right, std::uint64_t& result) noexcept

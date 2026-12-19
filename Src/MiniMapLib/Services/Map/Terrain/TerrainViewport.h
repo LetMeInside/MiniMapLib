@@ -1,12 +1,13 @@
-﻿// Presents immutable BC1 or RGBA8 deliveries through the existing texture ledger and canvas.
+// Presents immutable BC1 or RGBA8 deliveries through the existing texture ledger and canvas.
 // Owns independent image slots, upload receipts and shared viewport geometry; never acquires sources or caches.
 #pragma once
 
 #include "TerrainImageDelivery.h"
+#include <MiniMapLib/MiniMapLibExport.h>
 #include <MiniMapLib/Services/Viewport.h>
 #include <memory>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Independent presentation owner. Caller serializes all methods and keeps the
      * supplied texture service alive until all receipts are returned. CompleteRenderFrame alone may
@@ -17,7 +18,7 @@ namespace Services::Map::Terrain
      * Before destruction: Withdraw, stop/detach drawing, then DrainRetirements until true.
      * Unresolved ownership requires retaining this object; destruction with receipt debt terminates.
      */
-    class TerrainViewport final
+    class MINIMAPLIBRUNTIME_API TerrainViewport final
     {
     public:
         /** Defines visible world coverage independently of player/provider selection. The affine basis
@@ -45,7 +46,7 @@ namespace Services::Map::Terrain
         };
 
         /** Borrows an application-owned generic texture capability; performs no native work. */
-        explicit TerrainViewport(MiniMap::Services::ITextureBackend& textures);
+        explicit TerrainViewport(MiniMapLib::Services::ITextureBackend& textures);
         /** Prevents copying authoritative receipt ownership or viewport demand. */
         TerrainViewport(const TerrainViewport&) = delete;
         /** Prevents overwriting receipt debt through assignment. */
@@ -84,7 +85,7 @@ namespace Services::Map::Terrain
          * under the viewport clip.
          * Does no decoding, upload, widget mutation or native resource acquisition. Returns whether drawn.
          */
-        bool Draw(MiniMap::Services::ICanvas& canvas) const;
+        bool Draw(MiniMapLib::Services::ICanvas& canvas) const;
         /** Advances the existing three-completed-render-callback grace period, including empty callbacks.
          * Caller invokes exactly once after each serialized terrain render callback, never as a GPU fence.
          * May run during an excluded upload/drain; it never traverses presentation or receipt state.
@@ -111,7 +112,7 @@ namespace Services::Map::Terrain
             enum class Activity { Decode, Upload, Release };
             void* Context = nullptr;
             void (*Notify)(void*, Activity, bool entering) noexcept = nullptr;
-            void (*Released)(void*, MiniMap::Services::ReleaseState, bool returned) noexcept = nullptr;
+            void (*Released)(void*, MiniMapLib::Services::ReleaseState, bool returned) noexcept = nullptr;
             /** Balances one synchronous notification across early returns and exceptions. */
             class Scope final
             {
@@ -171,7 +172,7 @@ namespace Services::Map::Terrain
         /** Compares content, dimensions, registration, color interpretation and logical occupancy without copying pixels. */
         static bool SameImage(const TerrainImage& left, const TerrainImage& right) noexcept;
         /** Publishes only if the same slot instance, demand and image survive native entry. */
-        UploadResult FinishUpload(Presentation& candidate, MiniMap::Services::UploadState result,
+        UploadResult FinishUpload(Presentation& candidate, MiniMapLib::Services::UploadState result,
             const std::shared_ptr<ImageSlot>& slot, const TerrainImageDelivery::Stamp& context,
             const std::string& regionId) noexcept;
         /** Removes the group's draw identities and schedules its receipts for explicit retirement. */
@@ -181,7 +182,7 @@ namespace Services::Map::Terrain
         /** Decodes or borrows one occupied tile and acquires its receipt on the existing texture path. */
         UploadResult UploadChunk(const std::shared_ptr<ImageSlot>& slot, std::size_t chunkIndex);
         /** Projects this image's logical corners through the shared viewport, rejecting overflow. */
-        bool BuildQuad(const Presentation& presentation, MiniMap::Services::Quad& positions) const noexcept;
+        bool BuildQuad(const Presentation& presentation, MiniMapLib::Services::Quad& positions) const noexcept;
 
         /** Owns private receipt and slot storage for this persistent viewport instance. */
         struct State;

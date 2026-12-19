@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <exception>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     std::atomic<void*> WorldPartitionAdmissionHook::_original = nullptr;
     Native::SubsystemAdmissionOriginal WorldPartitionAdmissionHook::_invokeOriginal = nullptr;
@@ -181,7 +181,7 @@ namespace Services::Map::Terrain::Capture
     }
 }
 
-namespace Services::Map::Terrain::Native
+namespace MiniMapLib::Services::Map::Terrain::Native
 {
     bool TerrainAdmissionDispatcher::Dispatch(ObjectHandleBase subsystemDefault, ObjectHandleBase outer)
     {

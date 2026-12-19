@@ -1,4 +1,4 @@
-﻿// Runs the existing terrain pixel conversion, encoding, cache persistence and optional export off the game thread.
+// Runs the existing terrain pixel conversion, encoding, cache persistence and optional export off the game thread.
 #include "TerrainImageProcessing.h"
 #include <MiniMapLib/Services/Map/Terrain/Processing/TerrainBc1Codec.h>
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainFileCache.h>
@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Services::Map::Terrain::Processing
+namespace MiniMapLib::Services::Map::Terrain::Processing
 {
     /** Joins only at owner teardown; ordinary result polling is nonblocking. */
     TerrainImageProcessing::~TerrainImageProcessing()

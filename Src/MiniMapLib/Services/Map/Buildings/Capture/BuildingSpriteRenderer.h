@@ -34,13 +34,13 @@ class UObject;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 class UWorld;
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	class SpriteFeedbackQueue;
 	class SpriteRequestQueue;
 }
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Owns one plugin-lifetime private world and shared lighting rig plus one active capture request.
 	 * Queue-driven advancement admits one moved request and reports terminal feedback through

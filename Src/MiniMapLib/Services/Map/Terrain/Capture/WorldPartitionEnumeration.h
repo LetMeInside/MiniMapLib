@@ -3,7 +3,7 @@
 #pragma once
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Constructs the genuine engine function reference in a UE-only implementation TU.
      * The visitor executes synchronously; neither it nor context is retained by this boundary.

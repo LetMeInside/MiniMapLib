@@ -14,7 +14,7 @@
 
 #pragma comment(lib, "bcrypt.lib")
 
-namespace Services::CacheRoot
+namespace MiniMapLib::Services::CacheRoot
 {
     namespace
     {

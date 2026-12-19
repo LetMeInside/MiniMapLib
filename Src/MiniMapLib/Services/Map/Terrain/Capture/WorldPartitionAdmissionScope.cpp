@@ -3,7 +3,7 @@
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionScope.h>
 #include <exception>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     thread_local WorldPartitionAdmissionScope* WorldPartitionAdmissionScope::_current = nullptr;
 

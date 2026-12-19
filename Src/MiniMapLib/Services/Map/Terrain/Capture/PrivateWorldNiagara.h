@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Owns borrowed Niagara candidates and plans bounded native CPU/GPU simulation progress. */
     class PrivateWorldNiagara final

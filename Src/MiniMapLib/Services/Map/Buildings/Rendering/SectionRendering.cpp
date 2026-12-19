@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements synchronous and cursor-resumable numerical Section-image construction.
 #include "SectionRendering.h"
@@ -24,7 +24,7 @@
 #define RECORD_IMAGE_FAILURE(...) ((void)0)
 #endif
 
-namespace Services::Map::Buildings::Rendering
+namespace MiniMapLib::Services::Map::Buildings::Rendering
 {
 	/** Owns all stable numerical resources and progress for one resumable Section render. */
 	struct SectionRendering::IncrementalOperation::State

@@ -17,7 +17,7 @@ class USceneCaptureComponent2D;
 class USceneComponent;
 class UTextureRenderTarget2D;
 class UWorld;
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Resolved native field offsets and packed-bit masks required by Building capture. */
 	struct CaptureFieldOffsets
@@ -158,7 +158,7 @@ namespace Services::Map::Buildings::Capture
 		using WaitRenderFenceCallback = void (*)(void* context, void* storage, bool processGameThreadTasks);
 		using DestroyRenderFenceCallback = void (*)(void* context, void* storage);
 
-		using LoggerQuery = MiniMap::Services::ILog* (*)(void* context);
+		using LoggerQuery = MiniMapLib::Services::ILog* (*)(void* context);
 
 		void* Context = nullptr;
 		AvailabilityQuery IsAvailable = nullptr;

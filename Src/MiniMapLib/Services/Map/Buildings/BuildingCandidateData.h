@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Describes one potential contributor occurrence without collapsing repeated content.
 	 * Its ordinal is local to one Section publication and is not a persistent ID.

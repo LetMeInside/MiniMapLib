@@ -7,7 +7,7 @@
 #include <mutex>
 #include <utility>
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Owns queued request values and synchronizes only operations on this request FIFO. */
 	class SpriteRequestQueue final

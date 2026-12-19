@@ -18,7 +18,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class BuildingGeometryPreparation;
 	#if defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS

@@ -1,4 +1,4 @@
-﻿// Submits Section-owned prepared Building Map geometry to an image destination.
+// Submits Section-owned prepared Building Map geometry to an image destination.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 
 #include "BuildingVisuals.h"
@@ -16,7 +16,7 @@
 #define RECORD_RASTER_FAILURE(...) ((void)0)
 #endif
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Resets a fresh or terminal cursor without treating reset as active-work cancellation. */
 	void BuildingVisuals::SceneCursor::Reset() noexcept

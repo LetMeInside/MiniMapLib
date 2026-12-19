@@ -15,9 +15,9 @@ namespace MiniMapLib
 	{
 	public:
 		// Reverse member destruction releases Building, then Terrain, then shared cache identity.
-		Services::CacheRoot::CacheRoot _cacheRoot;
-		Services::Map::Terrain::TerrainService _terrain;
-		std::unique_ptr<Services::Map::Buildings::BuildingMapService> _buildings;
+		MiniMapLib::Services::CacheRoot::CacheRoot _cacheRoot;
+		MiniMapLib::Services::Map::Terrain::TerrainService _terrain;
+		std::unique_ptr<MiniMapLib::Services::Map::Buildings::BuildingMapService> _buildings;
 		bool _buildingInitializationAccepted = false;
 		bool _engineShutdownRequested = false;
 	};
@@ -32,7 +32,7 @@ namespace MiniMapLib
 	Library::~Library() = default;
 
 	/** Returns the installed Building service or reports its not-yet-installed state. */
-	Services::Map::Buildings::BuildingMapService& Library::Buildings()
+	MiniMapLib::Services::Map::Buildings::BuildingMapService& Library::Buildings()
 	{
 		if (!_state->_buildings)
 		{
@@ -43,14 +43,14 @@ namespace MiniMapLib
 	}
 
 	/** Returns the stable Terrain service object. */
-	Services::Map::Terrain::TerrainService& Library::Terrain() noexcept
+	MiniMapLib::Services::Map::Terrain::TerrainService& Library::Terrain() noexcept
 	{
 		return _state->_terrain;
 	}
 
 	/** Transfers the single Building owner into Library and returns its stable service address. */
-	Services::Map::Buildings::BuildingMapService& Library::InstallBuildingService(
-		std::unique_ptr<Services::Map::Buildings::BuildingMapService> service)
+	MiniMapLib::Services::Map::Buildings::BuildingMapService& Library::InstallBuildingService(
+		std::unique_ptr<MiniMapLib::Services::Map::Buildings::BuildingMapService> service)
 	{
 		if (!service || _state->_buildings)
 		{
@@ -63,7 +63,7 @@ namespace MiniMapLib
 	}
 
 	/** Releases the named service when it is uninitialized or permanent renderer exit is acknowledged. */
-	bool Library::RemoveBuildingService(Services::Map::Buildings::BuildingMapService* expected) noexcept
+	bool Library::RemoveBuildingService(MiniMapLib::Services::Map::Buildings::BuildingMapService* expected) noexcept
 	{
 		if (_state->_buildings.get() != expected)
 		{
@@ -80,7 +80,7 @@ namespace MiniMapLib
 	}
 
 	/** Returns the Library-owned shared cache coordinator. */
-	Services::CacheRoot::CacheRoot& Library::CacheRootService() noexcept
+	MiniMapLib::Services::CacheRoot::CacheRoot& Library::CacheRootService() noexcept
 	{
 		return _state->_cacheRoot;
 	}
@@ -223,6 +223,14 @@ namespace MiniMapLib
 		{
 			// Keep an independent Terrain failure from preventing Building advancement.
 		}
+		try
+		{
+			_state->_terrain.AdvanceImageRequests();
+		}
+		catch (...)
+		{
+			// Keep image acquisition failure from preventing later Library-owned advancement.
+		}
 		if (_state->_buildings)
 		{
 			_state->_buildings->AdvanceLifecycle();
@@ -231,7 +239,7 @@ namespace MiniMapLib
 	}
 
 	/** Retires the native Terrain session matching the supplied outgoing world. */
-	bool Library::RetireTerrainWorld(Services::Map::Terrain::Native::WorldHandle world)
+	bool Library::RetireTerrainWorld(MiniMapLib::Services::Map::Terrain::Native::WorldHandle world)
 	{
 		(void)world;
 		return _state->_terrain.BeforeGameplayWorldEnd(world);
@@ -291,7 +299,7 @@ namespace MiniMapLib
 
 	/** Advances one rollback slice and retains the service owner when exit remains incomplete. */
 	bool Library::RetireBuildingAfterInitializationFailure(
-		Services::Map::Buildings::BuildingMapService* expected)
+		MiniMapLib::Services::Map::Buildings::BuildingMapService* expected)
 	{
 		if (_state->_buildings.get() != expected)
 		{

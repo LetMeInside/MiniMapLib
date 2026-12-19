@@ -1,4 +1,4 @@
-﻿// Implements owned immutable Section candidate/source publications.
+// Implements owned immutable Section candidate/source publications.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 #include "BuildingCandidatePublication.h"
 
@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Takes ownership of aligned Section records and retains the supplied hash verbatim. */
 	BuildingCandidatePublication::BuildingCandidatePublication(

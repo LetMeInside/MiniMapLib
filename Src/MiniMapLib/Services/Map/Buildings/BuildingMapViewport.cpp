@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements 2D map-rectangle movement and resizing plus read-only access to
 // service-owned sparse Building Map sections.
@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Registers the viewport's initial rectangle and grid coverage. */
 	BuildingMapViewport::BuildingMapViewport(

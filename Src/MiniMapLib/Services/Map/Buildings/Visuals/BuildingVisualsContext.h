@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class BuildingGeometryPreparation;
 

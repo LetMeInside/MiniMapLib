@@ -1,7 +1,7 @@
 // Forwards a borrowed visitor through the supplied synchronous native partition capability.
 #include "WorldPartitionEnumeration.h"
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Keeps the real function reference and its callable alive until native enumeration returns. */
     void WorldPartitionEnumeration::ForEach(const Native::WorldPartitionAccess& access,

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	/** Describes CPU-readable final display color and inverse-opacity capture samples.
 	 * Both spans contain row-major RGBA16F half words for the authored 256 by 256 capture.

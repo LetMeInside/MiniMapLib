@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Defines six-decimal source equivalence without changing stored facts. */
 	class SourceContentPrecision final

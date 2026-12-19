@@ -1,4 +1,4 @@
-﻿// Owns one sparse Building Map cell's prepared numerical scenes, RGBA8 image,
+// Owns one sparse Building Map cell's prepared numerical scenes, RGBA8 image,
 // contexts and immutable Section presentation shared with render snapshots.
 #pragma once
 
@@ -19,13 +19,13 @@
 #include <span>
 #include <vector>
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	class SectionSchedulingCoordinator;
 	class SectionScheduler;
 }
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class BuildingVisualsContext;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -33,7 +33,7 @@ namespace Services::Map::Buildings::Visuals
 #endif
 }
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapGpuViewport;
 	class BuildingMapGpuViewportState;
@@ -176,7 +176,7 @@ namespace Services::Map::Buildings
 		friend class BuildingMapGpuViewportState;
 
 		/** Creates a section for the service-owned grid coordinate. */
-		BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMap::Services::ILog* log);
+		BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMapLib::Services::ILog* log);
 
 		/**
 		 * Owns one finalized row-major straight-alpha sRGB RGBA8 image for this
@@ -266,7 +266,7 @@ namespace Services::Map::Buildings
 			const char* transition = "section-reset",
 			std::optional<bool> demanded = std::nullopt) noexcept;
 
-		MiniMap::Services::ILog* _log = nullptr;
+		MiniMapLib::Services::ILog* _log = nullptr;
 		std::int64_t gridX_;
 		std::int64_t gridY_;
 		std::unique_ptr<Visuals::BuildingVisualsContext> visualsContext_;

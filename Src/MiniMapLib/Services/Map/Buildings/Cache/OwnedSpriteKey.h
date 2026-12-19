@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	/** Owns key bytes before asynchronous work can outlive a borrowed source publication.
 	 * The cache treats the bytes as opaque identity and applies generic safe absolute-path

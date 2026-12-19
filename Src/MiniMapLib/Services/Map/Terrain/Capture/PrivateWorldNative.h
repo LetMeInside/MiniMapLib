@@ -16,7 +16,7 @@ class UWorld;
 class IWorldPartitionCell;
 class UWorldPartitionRuntimeCell;
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Owns genuine UE query/traversal work and a native render fence; object handles remain borrowed. */
     class PrivateWorldNative final

@@ -13,23 +13,23 @@
 #include <optional>
 #include <vector>
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	class SectionScheduler;
 }
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapSection;
 	class BuildingMapService;
 }
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	class ProcessedSpritePayload;
 }
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	class BuildingVisuals;
 	class BuildingGeometryPreparation;
@@ -62,9 +62,9 @@ namespace Services::Map::Buildings::Visuals
 	{
 		friend class BuildingVisuals;
 		friend class BuildingGeometryPreparation;
-		friend class ::Services::Map::Buildings::Scheduling::SectionScheduler;
-		friend class ::Services::Map::Buildings::BuildingMapSection;
-		friend class ::Services::Map::Buildings::BuildingMapService;
+		friend class ::MiniMapLib::Services::Map::Buildings::Scheduling::SectionScheduler;
+		friend class ::MiniMapLib::Services::Map::Buildings::BuildingMapSection;
+		friend class ::MiniMapLib::Services::Map::Buildings::BuildingMapService;
 
 	public:
 		/** Owns one Section-clipped sprite occurrence and its original image/occlusion source quad. */

@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Advances renderer-independent geometry preparation into caller-owned Section scene storage. */
 	class BuildingGeometryPreparation final

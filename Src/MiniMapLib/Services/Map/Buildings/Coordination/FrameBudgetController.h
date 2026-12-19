@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace Services::Map::Buildings::Coordination
+namespace MiniMapLib::Services::Map::Buildings::Coordination
 {
 	/** Tracks one service instance's tick timing, corrected estimate and adaptive allowance.
 	 * The owning BuildingMapService controls its lifetime; this game-independent value has no

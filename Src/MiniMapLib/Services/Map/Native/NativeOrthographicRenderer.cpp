@@ -43,7 +43,7 @@
 #include <atomic>
 #include <utility>
 
-namespace MiniMapNative
+namespace MiniMapLib::Native
 {
     static_assert(sizeof(FScreenPassViewInfo) == 0x10);
     static_assert(sizeof(FIntPoint) == 0x8);
@@ -1085,17 +1085,17 @@ namespace MiniMapNative
 /** Supplies the engine constructor symbol through its capture-admission-validated Shipping binding. */
 FName::FName(const WIDECHAR* name, EFindName findType)
 {
-    MiniMapNative::NativeOrthographicRendererState::ConstructWideName(this, name, findType);
+    MiniMapLib::Native::NativeOrthographicRendererState::ConstructWideName(this, name, findType);
 }
 
 /** Forwards the inline FGCObject lifetime call through MiniMap's validated native method binding. */
 void FGCObject::RegisterGCObject()
 {
-    MiniMapNative::NativeOrthographicRendererState::RegisterGCObject(this);
+    MiniMapLib::Native::NativeOrthographicRendererState::RegisterGCObject(this);
 }
 
 /** Forwards the inline FGCObject lifetime call through MiniMap's validated native method binding. */
 void FGCObject::UnregisterGCObject()
 {
-    MiniMapNative::NativeOrthographicRendererState::UnregisterGCObject(this);
+    MiniMapLib::Native::NativeOrthographicRendererState::UnregisterGCObject(this);
 }

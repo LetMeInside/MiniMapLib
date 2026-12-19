@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Describes stored straight-alpha sRGB RGBA8 pixels without extending their lifetime.
 	 * The owning Section may invalidate the span when its image changes or the Section is

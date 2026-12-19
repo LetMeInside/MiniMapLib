@@ -18,7 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Owns one private residency session and at most one fresh image capture at a time.
      * All methods run on the serialized game thread; a Ready session stays resident until explicit retirement.

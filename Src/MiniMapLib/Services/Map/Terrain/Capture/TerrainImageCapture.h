@@ -12,9 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-namespace Services::Map::Terrain { class TerrainService; }
+namespace MiniMapLib::Services::Map::Terrain { class TerrainService; }
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** One explicit game-thread image operation with finite native warm-up submissions and a final capture.
      * The session owner must keep the world initialized and resident until Retired, including cancellation.
@@ -70,7 +70,7 @@ namespace Services::Map::Terrain::Capture
         }
 
     private:
-        friend class ::Services::Map::Terrain::TerrainService;
+        friend class ::MiniMapLib::Services::Map::Terrain::TerrainService;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         friend class PrivateStreamingSession;
 #endif

@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements Section identity, private completed-image storage, and
 // Section-owned rendering state and context.
@@ -14,10 +14,10 @@
 #include <memory>
 #include <utility>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Stores the fixed integer coordinate assigned by the owning service. */
-	BuildingMapSection::BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMap::Services::ILog* log)
+	BuildingMapSection::BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMapLib::Services::ILog* log)
 		: _log(log)
 		, gridX_(gridX)
 		, gridY_(gridY)
@@ -195,7 +195,7 @@ namespace Services::Map::Buildings
 	{
 		if (auto* log = _log)
 		{
-			MiniMap::Services::Logf(*log, MiniMap::Services::Level::Warn,
+			MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
 				"MiniMap: Section failure GridX=%lld GridY=%lld sourceHash=%s0x%016llx "
 				"stage=%s condition=%s status=%d statusName=%s ordinal=%lld descriptorIndex=%lld surfaceIndex=%lld "
 				"expected=%llu actual=%llu operationStatus=%d publicationCount=%lld",
@@ -223,7 +223,7 @@ namespace Services::Map::Buildings
 		}
 		if (auto* log = _log)
 		{
-			MiniMap::Services::Logf(*log, MiniMap::Services::Level::Warn,
+			MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
 				"MiniMap: BuildingMapPresentationTrace event=withdrawal grid=(%lld,%lld) "
 				"transition=%s previousHash=%s0x%016llx nextHash=%s0x%016llx "
 				"completed=%d completedHash=0x%016llx preparing=%d preparingHash=0x%016llx "

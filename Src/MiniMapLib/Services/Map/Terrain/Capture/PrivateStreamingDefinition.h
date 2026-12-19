@@ -8,7 +8,7 @@
 #include "../Native/TerrainNativeBindings.h"
 #include "../ITerrainDataProvider.h"
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Identifies an already interned name in the current native process, including its instance number. */
     struct StreamingName final

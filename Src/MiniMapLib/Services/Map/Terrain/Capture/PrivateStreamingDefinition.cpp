@@ -10,7 +10,7 @@
 #include <limits>
 #include <sstream>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Requests a host-interned identity and retains the existing non-None comparison-index rule. */
     std::optional<StreamingName> PrivateStreamingDefinition::ResolveName(const std::string& text,

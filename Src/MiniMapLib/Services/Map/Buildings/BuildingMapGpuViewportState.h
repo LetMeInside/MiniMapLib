@@ -16,7 +16,7 @@
 #include <memory>
 #include <vector>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Owns implementation-only Section assembly and atomically published draw snapshots. */
 	class BuildingMapGpuViewportState final
@@ -27,8 +27,8 @@ namespace Services::Map::Buildings
 		BuildingMapGpuViewportState(BuildingMapGpuViewport& viewport);
 		/** Draws from one retained immutable snapshot without accessing mutable service state. */
 		void Draw(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const BuildingMapGpuViewport::CanvasTransform& transform
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::RenderWork* measurements = nullptr
@@ -48,11 +48,11 @@ namespace Services::Map::Buildings
 		/** Atomically published render-thread value paired with atlas and shared-white texture leases. */
 		struct PresentationSnapshot
 		{
-			MiniMap::Services::Texture AtlasTexture{};
-			MiniMap::Services::TextureSize AtlasSize{};
+			MiniMapLib::Services::Texture AtlasTexture{};
+			MiniMapLib::Services::TextureSize AtlasSize{};
 			std::uint64_t AtlasDrawingRevision = 0;
 			std::shared_ptr<const void> AtlasLease;
-			MiniMap::Services::Texture SplineWhiteTexture{};
+			MiniMapLib::Services::Texture SplineWhiteTexture{};
 			std::shared_ptr<const void> SplineWhiteTextureLease;
 			std::vector<std::shared_ptr<const BuildingMapSectionPresentation>> Sections;
 		};
@@ -75,11 +75,11 @@ namespace Services::Map::Buildings
 			std::int64_t gridY,
 			std::size_t& sectionIndex,
 			Cache::SpriteSourceManager& atlas,
-			MiniMap::Services::Texture atlasTexture,
-			MiniMap::Services::TextureSize atlasSize,
+			MiniMapLib::Services::Texture atlasTexture,
+			MiniMapLib::Services::TextureSize atlasSize,
 			std::uint64_t atlasDrawingRevision,
 			const std::shared_ptr<const void>& atlasLease,
-			MiniMap::Services::Texture splineWhiteTexture,
+			MiniMapLib::Services::Texture splineWhiteTexture,
 			const std::shared_ptr<const void>& splineWhiteTextureLease);
 		/** Reuses the last immutable geometry and binds keys against this snapshot's atlas revision.
 		 * @param section Section whose published presentation may need atlas-only replacement.
@@ -97,11 +97,11 @@ namespace Services::Map::Buildings
 			const std::shared_ptr<const PresentationSnapshot>& previous,
 			const std::shared_ptr<const BuildingMapSectionPresentation>& section,
 			std::size_t sectionIndex,
-			MiniMap::Services::Texture atlasTexture,
-			MiniMap::Services::TextureSize atlasSize,
+			MiniMapLib::Services::Texture atlasTexture,
+			MiniMapLib::Services::TextureSize atlasSize,
 			std::uint64_t atlasDrawingRevision,
 			const std::shared_ptr<const void>& atlasLease,
-			MiniMap::Services::Texture splineWhiteTexture,
+			MiniMapLib::Services::Texture splineWhiteTexture,
 			const std::shared_ptr<const void>& splineWhiteTextureLease) const;
 		/** Rebinds retained keys and counts formerly valid bindings lost in the current revision.
 		 * @param invalidatedBindingCount Accumulates prior valid bindings that are no longer drawable.
@@ -165,16 +165,16 @@ namespace Services::Map::Buildings
 			BuildingMapSectionPresentation::SpriteBinding& binding,
 			Cache::SpriteSourceManager& atlas);
 		/** Converts one world-space point using the caller's existing map projection. */
-		static MiniMap::Services::Vec2 TransformWorldPoint(
+		static MiniMapLib::Services::Vec2 TransformWorldPoint(
 			const std::array<double, 3>& world,
 			const BuildingMapGpuViewport::CanvasTransform& transform) noexcept;
 		/** Draws one sprite category using per-occurrence atlas bindings and stable triangle ranges. */
 		void DrawSpriteCategory(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
-			MiniMap::Services::Texture texture,
-			MiniMap::Services::TextureSize atlasSize,
+			MiniMapLib::Services::Texture texture,
+			MiniMapLib::Services::TextureSize atlasSize,
 			const std::vector<std::shared_ptr<const BuildingMapSectionPresentation>>& sections,
 			bool overlayLast) const;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -182,7 +182,7 @@ namespace Services::Map::Buildings
 		static void RecordVertexBatchInsertion(
 			BuildingMapPerformanceDiagnostics::DrawPass* measurements,
 			std::size_t previousCapacity,
-			const std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices) noexcept;
+			const std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices) noexcept;
 		/** Records index vector growth and high-water marks after one existing insertion. */
 		static void RecordIndexBatchInsertion(
 			BuildingMapPerformanceDiagnostics::DrawPass* measurements,
@@ -194,7 +194,7 @@ namespace Services::Map::Buildings
 			const BuildingMapGpuViewport::CanvasTransform& transform,
 			const BuildingMapSectionPresentation::SpriteTriangle& triangle,
 			const SpriteUvOperands& uvOperands,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* sampledPass
@@ -206,10 +206,10 @@ namespace Services::Map::Buildings
 		/** Appends one projected triangle as three vertices and batch-local sequential indices. */
 		void AppendSpriteTriangle(
 			const BuildingMapGpuViewport::CanvasTransform& transform,
-			MiniMap::Services::TextureSize atlasSize,
+			MiniMapLib::Services::TextureSize atlasSize,
 			const BuildingMapSectionPresentation::SpriteBinding& binding,
 			const BuildingMapSectionPresentation::SpriteTriangle& triangle,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* sampledPass
@@ -222,23 +222,23 @@ namespace Services::Map::Buildings
 		static bool IsValidSplineClip(const BuildingMapGpuViewport::CanvasTransform& transform) noexcept;
 		/** Draws prepared spline ranges in Section and triangle order. */
 		void DrawSplineTriangles(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
-			MiniMap::Services::Texture splineWhiteTexture,
+			MiniMapLib::Services::Texture splineWhiteTexture,
 			const std::shared_ptr<const void>& splineWhiteTextureLease,
 			const std::vector<std::shared_ptr<const BuildingMapSectionPresentation>>& sections) const;
 		/** Draws one Section while sharing spline batching state with adjacent Sections. */
 		void DrawSplineSection(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
 			const BuildingMapSectionPresentation& section
-			, MiniMap::Services::Texture splineWhiteTexture,
+			, MiniMapLib::Services::Texture splineWhiteTexture,
 			const std::shared_ptr<const void>& splineWhiteTextureLease,
-			MiniMap::Services::Texture& activeTexture,
+			MiniMapLib::Services::Texture& activeTexture,
 			bool& hasActiveTexture,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass
@@ -248,7 +248,7 @@ namespace Services::Map::Buildings
 		bool TryProjectSplinePositions(
 			const BuildingMapSectionPresentation::SplineTriangle& triangle,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
-			std::array<MiniMap::Services::Vec2, 3>& positions,
+			std::array<MiniMapLib::Services::Vec2, 3>& positions,
 			bool& reverseWinding
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass
@@ -256,7 +256,7 @@ namespace Services::Map::Buildings
 			) const;
 		/** Clears and retains the existing bounded render-thread spline batch scratch. */
 		static void PrepareSplineBatchScratch(
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices);
 		/** Returns true only when the projected range or group bounds prove it misses the callback clip. */
 		static bool IsSplineBoundsOutsideClip(
@@ -264,16 +264,16 @@ namespace Services::Map::Buildings
 			const BuildingMapGpuViewport::CanvasTransform& transform) noexcept;
 		/** Traverses one binding interval while retaining the active cross-range batch. */
 		void DrawSplineBindingRange(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
 			const BuildingMapSectionPresentation::Geometry& geometry,
 			const BuildingMapSectionPresentation::SplineBindingRange& range,
-			MiniMap::Services::Texture splineWhiteTexture,
+			MiniMapLib::Services::Texture splineWhiteTexture,
 			const std::shared_ptr<const void>& splineWhiteTextureLease,
-			MiniMap::Services::Texture& activeTexture,
+			MiniMapLib::Services::Texture& activeTexture,
 			bool& hasActiveTexture,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass
@@ -281,15 +281,15 @@ namespace Services::Map::Buildings
 			) const;
 		/** Draws admitted child intervals of a validated range using the existing active batch. */
 		void DrawSplineTriangleGroups(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
 			const BuildingMapSectionPresentation::Geometry& geometry,
 			const BuildingMapSectionPresentation::SplineBindingRange& range,
-			MiniMap::Services::Texture texture,
-			MiniMap::Services::Texture& activeTexture,
+			MiniMapLib::Services::Texture texture,
+			MiniMapLib::Services::Texture& activeTexture,
 			bool& hasActiveTexture,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass
@@ -297,14 +297,14 @@ namespace Services::Map::Buildings
 			) const;
 		/** Converts one validated triangle into the active batch with paired UV permutation. */
 		bool TryAppendSplineTriangle(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
-			MiniMap::Services::Texture texture,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
+			MiniMapLib::Services::Texture texture,
 			const BuildingMapSectionPresentation::SplineTriangle& triangle,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
-			MiniMap::Services::Texture& activeTexture,
+			MiniMapLib::Services::Texture& activeTexture,
 			bool& hasActiveTexture,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass
@@ -314,22 +314,22 @@ namespace Services::Map::Buildings
 		bool TryProjectSplineTriangle(
 			const BuildingMapSectionPresentation::SplineTriangle& triangle,
 			const BuildingMapGpuViewport::CanvasTransform& transform,
-			std::array<MiniMap::Services::TexturedTriangleVertex, 3>& vertices
+			std::array<MiniMapLib::Services::TexturedTriangleVertex, 3>& vertices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass
 #endif
 			) const;
 		/** Resolves only explicitly supported immutable spline binding slots. */
-		static MiniMap::Services::Texture ResolveSplineTextureBinding(
+		static MiniMapLib::Services::Texture ResolveSplineTextureBinding(
 			Visuals::SplineTextureBindingSlot bindingSlot,
-			MiniMap::Services::Texture splineWhiteTexture,
+			MiniMapLib::Services::Texture splineWhiteTexture,
 			const std::shared_ptr<const void>& splineWhiteTextureLease) noexcept;
 		/** Submits one nonempty spline batch through the existing bulk canvas operation. */
 		void SubmitSplineTriangleBatch(
-			MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
-			MiniMap::Services::Texture texture,
-			std::vector<MiniMap::Services::TexturedTriangleVertex>& vertices,
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
+			MiniMapLib::Services::Texture texture,
+			std::vector<MiniMapLib::Services::TexturedTriangleVertex>& vertices,
 			std::vector<std::uint16_t>& indices
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::DrawPass* pass

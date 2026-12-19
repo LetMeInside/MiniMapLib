@@ -1,4 +1,4 @@
-﻿// Implements deadline-resumable, renderer-independent Building Map geometry preparation.
+// Implements deadline-resumable, renderer-independent Building Map geometry preparation.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 
 #include "BuildingGeometryPreparation.h"
@@ -22,7 +22,7 @@
 #define RECORD_GEOMETRY_FAILURE(...) ((void)0)
 #endif
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Resets only a new or terminal cursor; callers own and reset the output separately. */
 	void BuildingGeometryPreparation::PreparationCursor::Reset() noexcept

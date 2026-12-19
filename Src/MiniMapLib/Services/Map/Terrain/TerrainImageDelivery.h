@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Carries shared immutable BC1 or RGBA8 data and availability evidence, without acquiring or presenting it. */
     struct TerrainImageDelivery

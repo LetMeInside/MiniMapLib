@@ -25,7 +25,7 @@
 
 namespace MiniMapLib { class Library; }
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	namespace Capture
 	{
@@ -94,8 +94,8 @@ namespace Services::Map::Buildings
 			std::span<const SplinePolicy> splinePolicies,
 			CollectorFactory collectorFactory,
 			Capture::BuildingSpriteRendererBindings captureBindings,
-			MiniMap::Services::ITextureBackend* textures,
-			MiniMap::Services::ILog* log,
+			MiniMapLib::Services::ITextureBackend* textures,
+			MiniMapLib::Services::ILog* log,
 			bool (*atlasExportEnabled)());
 		/** Prevents copies from creating ambiguous ownership of sections and sessions. */
 		BuildingMapService(const BuildingMapService&) = delete;
@@ -517,7 +517,7 @@ namespace Services::Map::Buildings
 		std::set<std::uint64_t> sectionHashRechecksRequested_;
 		std::uint64_t nextViewportHandle_ = 1;
 		bool sectionImageResidencyReconciliationPending_ = false;
-		MiniMap::Services::ILog* _log = nullptr;
+		MiniMapLib::Services::ILog* _log = nullptr;
 		std::unique_ptr<Cache::SpriteSourceManager> spriteSourceManager_;
 		std::unique_ptr<Capture::BuildingSpriteRenderer> _captureRenderer;
 		std::unique_ptr<Scheduling::SectionSchedulingCoordinator> sectionSchedulingCoordinator_;

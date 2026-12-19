@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements independent v1 sprite validation, WIC payload decoding and atomic persistence.
 #include "SpriteDiskCache.h"
@@ -18,7 +18,7 @@
 #include <new>
 #include <system_error>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	namespace
 	{

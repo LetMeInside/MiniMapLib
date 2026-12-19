@@ -1,11 +1,11 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements read-only access to complete owned Building Map geometry.
 #include "PreparedBuildingGeometry.h"
 
 #include <limits>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Reports whether preparation completed for every required geometry input. */
 	bool PreparedBuildingGeometry::IsComplete() const noexcept

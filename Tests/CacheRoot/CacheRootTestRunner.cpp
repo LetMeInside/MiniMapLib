@@ -602,19 +602,19 @@ bool CacheRootTestRunner::TestExtendedPathHandling()
     const std::filesystem::path ordinary(L"C:\\MiniMapLib\\CacheRoot\\One\\..\\Two");
     const std::filesystem::path expected(L"\\\\?\\C:\\MiniMapLib\\CacheRoot\\Two");
     std::filesystem::path normalized;
-    const bool ordinaryWorks = Services::CacheRoot::CacheRoot::MakeExtendedPath(ordinary, normalized) &&
+    const bool ordinaryWorks = MiniMapLib::Services::CacheRoot::CacheRoot::MakeExtendedPath(ordinary, normalized) &&
         normalized == expected;
     std::filesystem::path repeated;
-    const bool extendedWorks = Services::CacheRoot::CacheRoot::MakeExtendedPath(normalized, repeated) &&
+    const bool extendedWorks = MiniMapLib::Services::CacheRoot::CacheRoot::MakeExtendedPath(normalized, repeated) &&
         repeated == expected;
     const std::filesystem::path unc(L"\\\\server\\share\\folder\\..\\cache");
     const std::filesystem::path expectedUnc(L"\\\\?\\UNC\\server\\share\\cache");
     std::filesystem::path normalizedUnc;
-    const bool uncWorks = Services::CacheRoot::CacheRoot::MakeExtendedPath(unc, normalizedUnc) &&
+    const bool uncWorks = MiniMapLib::Services::CacheRoot::CacheRoot::MakeExtendedPath(unc, normalizedUnc) &&
         normalizedUnc == expectedUnc;
     std::filesystem::path ignored;
-    const bool relativeRejected = !Services::CacheRoot::CacheRoot::MakeExtendedPath(L"relative", ignored);
-    const bool deviceRejected = !Services::CacheRoot::CacheRoot::MakeExtendedPath(
+    const bool relativeRejected = !MiniMapLib::Services::CacheRoot::CacheRoot::MakeExtendedPath(L"relative", ignored);
+    const bool deviceRejected = !MiniMapLib::Services::CacheRoot::CacheRoot::MakeExtendedPath(
         L"\\\\.\\PhysicalDrive0", ignored);
     _details = "drive=" + std::to_string(ordinaryWorks ? 1 : 0) +
         ";extended=" + std::to_string(extendedWorks ? 1 : 0) +

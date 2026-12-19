@@ -4,6 +4,7 @@
 #include <atomic>
 
 #include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
+#include <MiniMapLib/MiniMapLibExport.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainImageDelivery.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainCacheTypes.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
@@ -18,7 +19,7 @@
 #include <filesystem>
 #include <utility>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     namespace Cache { class TerrainFileCache; struct TerrainCacheIdentity; }
     namespace Acquisition { class TerrainImageAcquisition; }
@@ -29,7 +30,7 @@ namespace Services::Map::Terrain
      * External provider calls may reenter session/selection/request invalidation. Destruction requires
      * quiescent acquisition and file operations; application supplies gameplay admission before advancement.
      */
-    class TerrainService final
+    class MINIMAPLIBRUNTIME_API TerrainService final
     {
     private:
         /** Gives one registration unique ownership identity without a global registry or native pointer. */
@@ -271,7 +272,7 @@ namespace Services::Map::Terrain
          * A copied handle observes withdrawal immediately; copied delivery snapshots remain passive.
          * Consumers and the service share immutable images. Withdraw handles no longer in demand.
          */
-        class ImageRequest final
+        class MINIMAPLIBRUNTIME_API ImageRequest final
         {
         public:
             /** Creates an empty handle; observing it returns Unavailable. */

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace Services::CacheRoot
+namespace MiniMapLib::Services::CacheRoot
 {
     inline constexpr std::uint32_t GraphicsRevision = 2;
 

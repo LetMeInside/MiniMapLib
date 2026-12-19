@@ -10,7 +10,7 @@
 #include <optional>
 #include <span>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Selects one generic solid-color or textured surface appearance. */
 	enum class SplineSurfaceAppearanceMode : std::uint8_t

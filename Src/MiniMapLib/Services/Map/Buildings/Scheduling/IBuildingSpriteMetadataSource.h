@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Classifies one synchronous lookup of independent sprite-source metadata.
 	 * These outcomes describe acquisition and metadata availability only; none establishes

@@ -10,7 +10,7 @@
 #include <vector>
 #include "TerrainNativeHandles.h"
 
-namespace Services::Map::Terrain::Native
+namespace MiniMapLib::Services::Map::Terrain::Native
 {
     /** Provides the library-owned continuation entry used by a host's generated native detour adapter. */
     class TerrainAdmissionDispatcher final

@@ -9,7 +9,7 @@
 #include "../Scheduling/SpriteFeedbackQueue.h"
 #include "../Scheduling/SpriteRequestQueue.h"
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/**
 	 * Executes already-owned sprite capture requests and reports their terminal

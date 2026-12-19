@@ -12,7 +12,7 @@
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapPerformanceDiagnostics.h>
 #endif
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapGpuViewportState;
 	/** Publishes demanded Section presentation snapshots on the game thread and draws them on the render thread. */
@@ -32,14 +32,14 @@ namespace Services::Map::Buildings
 			};
 
 			std::array<double, 2> WorldOrigin{};
-			MiniMap::Services::Vec2 ScreenOrigin{};
+			MiniMapLib::Services::Vec2 ScreenOrigin{};
 			double PixelsPerWorldUnitX = 1.0;
 			double PixelsPerWorldUnitY = 1.0;
 			double Cosine = 1.0;
 			double Sine = 0.0;
 			ProjectionCoefficients Projection{};
-			MiniMap::Services::Vec2 ClipMinimum{};
-			MiniMap::Services::Vec2 ClipMaximum{};
+			MiniMapLib::Services::Vec2 ClipMinimum{};
+			MiniMapLib::Services::Vec2 ClipMaximum{};
 		};
 
 		/** Allows owned GPU viewports to be destroyed safely through their base pointer. */
@@ -52,8 +52,8 @@ namespace Services::Map::Buildings
 		 * @param layer Existing canvas layer to receive drawing commands.
 		 * @param transform Current map-to-canvas projection and viewport clip rectangle.
 		 */
-		void Draw(MiniMap::Services::ICanvas& canvas,
-			MiniMap::Services::DrawLayer layer,
+		void Draw(MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
 			const CanvasTransform& transform
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			, BuildingMapPerformanceDiagnostics::RenderWork* measurements = nullptr

@@ -132,12 +132,11 @@
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SpriteFeedbackQueue.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SpriteRequestQueue.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\Scheduling\SpriteStatus.h" />
-    <ClCompile Include="MiniMapLib\MiniMapLib.cpp" />
     <ClCompile Include="MiniMapLib\Library.cpp">
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Rendering\Rgba8ImageDestination.cpp" />
-    <ClInclude Include="MiniMapLib\MiniMapLib.h" />
     <ClInclude Include="MiniMapLib\Library.h" />
+    <ClInclude Include="MiniMapLib\MiniMapLibExport.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingSectionImageView.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapDiagnostics.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Buildings\BuildingMapNativeIntegration.h" />

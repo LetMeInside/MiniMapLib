@@ -8,7 +8,7 @@
 #include <memory>
 class FRHICommandListImmediate;
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** One private native readback, advanced on the game thread with execution on the render thread.
      * The caller retains the unchanged target and private world until GPU completion is positively

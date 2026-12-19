@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-namespace Services::Map::Terrain::Processing
+namespace MiniMapLib::Services::Map::Terrain::Processing
 {
     /** Validates size without interpreting endpoint ordering as an opacity guarantee. */
     bool TerrainBc1Codec::Validate(std::span<const std::uint8_t> blocks,

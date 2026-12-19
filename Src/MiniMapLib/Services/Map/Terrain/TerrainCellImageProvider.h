@@ -4,7 +4,7 @@
 
 #include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Externally constructed definition provider for one output, potentially selected by several regions.
      * Separate providers may name the same cooked cells while retaining distinct output identities.

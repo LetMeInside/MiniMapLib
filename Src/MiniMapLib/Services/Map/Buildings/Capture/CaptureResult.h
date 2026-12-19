@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Groups renderer queue-admission and retained terminal-state values. */
 	struct CaptureResult final

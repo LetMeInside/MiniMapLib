@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Holds source-image dimensions used to validate projected starts and map pixels to world space. */
 	struct SpriteSourceSize

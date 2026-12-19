@@ -18,9 +18,9 @@
 #include <thread>
 #include <vector>
 
-namespace Services::Map::Terrain::Cache { class TerrainFileCache; }
+namespace MiniMapLib::Services::Map::Terrain::Cache { class TerrainFileCache; }
 
-namespace Services::Map::Terrain::Processing
+namespace MiniMapLib::Services::Map::Terrain::Processing
 {
     /** Holds only CPU-owned coverage and uncompressed tiles between passes of one logical page. */
     struct TerrainCaptureComposition final

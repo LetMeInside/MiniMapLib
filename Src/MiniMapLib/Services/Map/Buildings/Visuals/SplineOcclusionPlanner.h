@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Supplies caller-owned evidence for global context compatibility and exact per-cell numerical equivalence.
 	 * SourceContextToken identifies one compatible source owner and lifetime/world epoch; it must remain stable

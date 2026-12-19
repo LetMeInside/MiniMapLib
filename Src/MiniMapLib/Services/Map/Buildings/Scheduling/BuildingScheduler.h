@@ -19,16 +19,16 @@
 #include <string>
 #include <unordered_map>
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	class SpriteDiskCache;
 }
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	class ICaptureExecutor;
 }
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Owns session status and request queues plus the host-supplied capture executor and existing request/feedback queues.
 	 * It borrows the CPU source manager and disk cache, which must outlive this scheduler.
@@ -48,7 +48,7 @@ namespace Services::Map::Buildings::Scheduling
 		};
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Fixed-size numeric observations for one ten-second acquisition interval. */
-		using DiagnosticsSnapshot = ::Services::Map::Buildings::BuildingSpriteAcquisitionDiagnosticsSnapshot;
+		using DiagnosticsSnapshot = ::MiniMapLib::Services::Map::Buildings::BuildingSpriteAcquisitionDiagnosticsSnapshot;
 	#endif
 
 		/** Borrows the host capture executor and sibling cache/source manager.

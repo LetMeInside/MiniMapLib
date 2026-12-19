@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <system_error>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Supplies an absolute Terrain subtree whose naming and deletion remain owned by its service. */
     struct TerrainCacheConfiguration final

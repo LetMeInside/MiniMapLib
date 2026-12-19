@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Holds a copy-safe, game-independent solid appearance for a spline surface.
 	 * Optional texture appearance remains a future extension after its CPU source and ownership are established.

@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <mutex>
 
-namespace Services::Map::Terrain::Cache
+namespace MiniMapLib::Services::Map::Terrain::Cache
 {
     /** Service-owned immutable configuration and per-instance IO exclusion, independent of root-cache management.
      * One mutex serializes complete reads, writes, clears and admission changes. Destruction requires caller quiescence.

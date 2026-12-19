@@ -3,7 +3,7 @@
 
 #include "../Capture/CaptureRequest.h"
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Stores one key's acquisition state and pending correlation, never image or capture resources.
 	 * Absence from BuildingScheduler's current-session map represents an unknown requirement.

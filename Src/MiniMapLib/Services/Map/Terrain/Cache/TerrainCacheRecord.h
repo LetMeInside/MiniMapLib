@@ -4,7 +4,7 @@
 #include "../TerrainCacheTypes.h"
 #include <iosfwd>
 
-namespace Services::Map::Terrain::Cache
+namespace MiniMapLib::Services::Map::Terrain::Cache
 {
     /** Stateless little-endian record codec; callers own file admission, locking and safe replacement. */
     class TerrainCacheRecord final

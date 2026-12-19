@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Leaves all native work deferred until explicit submission. */
     TerrainImageCapture::TerrainImageCapture(Native::TerrainBindings bindings)
@@ -108,7 +108,7 @@ namespace Services::Map::Terrain::Capture
         if (!_bindings.PrivateWorld.CaptureBindingsAvailable ||
             !_bindings.PrivateWorld.CaptureBindingsAvailable(_bindings.PrivateWorld.Context))
             return "capture-native-bindings-incomplete";
-        if (!MiniMapNative::NativeOrthographicRenderer::IsInitialized())
+        if (!MiniMapLib::Native::NativeOrthographicRenderer::IsInitialized())
             return "capture-native-bindings-incomplete";
         return nullptr;
     }
@@ -254,9 +254,9 @@ namespace Services::Map::Terrain::Capture
             bool resourcesPrepared = false;
             {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope preparationTiming(
-                    MiniMapTerrainProfile::CaptureAdvancement,
-                    MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::CapturePreparation);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope preparationTiming(
+                    MiniMapLib::TerrainProfile::CaptureAdvancement,
+                    MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CapturePreparation);
 #endif
                 resourcesPrepared = PrepareCaptureResources();
             }
@@ -377,7 +377,7 @@ namespace Services::Map::Terrain::Capture
             _bindings.Worlds.GetComponentOwner(_bindings.Worlds.Context, component_) != actor_ ||
             _bindings.Worlds.GetOuter(_bindings.Worlds.Context, actor_) != persistentLevel)
             return false;
-        viewState_ = MiniMapNative::NativeOrthographicRenderer::AllocateViewState(component_.GetOpaque());
+        viewState_ = MiniMapLib::Native::NativeOrthographicRenderer::AllocateViewState(component_.GetOpaque());
         return viewState_ != nullptr;
     }
 
@@ -422,9 +422,9 @@ namespace Services::Map::Terrain::Capture
     void TerrainImageCapture::Advance()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::CaptureAdvance,
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CaptureAdvance,
             definition_.Page.CollectionKey, "", StatusName(status_));
 #endif
         if (advancing_ || !CanAdvance())
@@ -461,9 +461,9 @@ namespace Services::Map::Terrain::Capture
     bool TerrainImageCapture::PollFenceWithTiming()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto start = std::chrono::steady_clock::now();
@@ -482,9 +482,9 @@ namespace Services::Map::Terrain::Capture
     void TerrainImageCapture::AdvanceRetirementWithTiming()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto start = std::chrono::steady_clock::now();
@@ -554,9 +554,9 @@ namespace Services::Map::Terrain::Capture
     void TerrainImageCapture::SubmitRendererView()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope submissionTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::SceneSubmit);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope submissionTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SceneSubmit);
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto submitStart = std::chrono::steady_clock::now();
@@ -587,7 +587,7 @@ namespace Services::Map::Terrain::Capture
         void* renderTargetResource = _readbackAccess.GetTargetResource(_readbackAccess.Context, target_);
         if (!renderTargetResource)
             return false;
-        MiniMapNative::NativeOrthographicRenderRequest request{};
+        MiniMapLib::Native::NativeOrthographicRenderRequest request{};
         request.Width = definition_.CaptureWidthPixels;
         request.Height = definition_.CaptureHeightPixels;
         request.ViewOrigin[0] = definition_.CaptureBounds.Minimum.X +
@@ -627,7 +627,7 @@ namespace Services::Map::Terrain::Capture
                 return false;
             depthConversionReceipt_.store(0, std::memory_order_release);
         }
-        return MiniMapNative::NativeOrthographicRenderer::Submit(world_.GetOpaque(),
+        return MiniMapLib::Native::NativeOrthographicRenderer::Submit(world_.GetOpaque(),
             component_.GetOpaque(), renderTargetResource, request);
     }
 
@@ -635,9 +635,9 @@ namespace Services::Map::Terrain::Capture
     void TerrainImageCapture::AdvanceReadback()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope readbackTiming(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::ReadbackAdvance);
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope readbackTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ReadbackAdvance);
 #endif
         const auto result = readback_.Advance();
         if (result == TerrainImageReadback::Status::Failed)
@@ -963,7 +963,7 @@ namespace Services::Map::Terrain::Capture
     void TerrainImageCapture::ReleaseResources()
     {
         if (viewState_)
-            MiniMapNative::NativeOrthographicRenderer::DestroyViewState(std::exchange(viewState_, nullptr));
+            MiniMapLib::Native::NativeOrthographicRenderer::DestroyViewState(std::exchange(viewState_, nullptr));
         if (depthTarget_)
             _bindings.Objects.Release(_bindings.Objects.Context, depthTarget_);
         depthTarget_ = {};

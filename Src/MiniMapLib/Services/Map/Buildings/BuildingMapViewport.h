@@ -11,7 +11,7 @@
 #include <functional>
 #include <memory>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapSection;
 	class BuildingMapService;

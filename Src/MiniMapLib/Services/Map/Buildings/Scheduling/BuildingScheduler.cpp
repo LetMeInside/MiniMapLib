@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements status-aware resident/cache retrieval, FIFO capture and terminal payload publication.
 #include "BuildingScheduler.h"
@@ -14,7 +14,7 @@
 #include "../Cache/SpriteDiskCache.h"
 
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Retains references to the CPU source manager and configured disk cache. */
 	BuildingScheduler::BuildingScheduler(

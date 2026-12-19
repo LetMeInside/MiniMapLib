@@ -4,7 +4,7 @@
 #include <optional>
 #include <string>
 
-namespace MiniMap::Services
+namespace MiniMapLib::Services
 {
     enum class Error
     {

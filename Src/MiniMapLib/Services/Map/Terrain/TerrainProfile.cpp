@@ -3,7 +3,7 @@
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-namespace MiniMapTerrainProfile
+namespace MiniMapLib::TerrainProfile
 {
     State StateData{};
     thread_local Record* Current = nullptr;

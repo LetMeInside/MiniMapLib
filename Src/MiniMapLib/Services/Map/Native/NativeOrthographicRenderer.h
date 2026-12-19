@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstddef>
 
-namespace MiniMapNative
+namespace MiniMapLib::Native
 {
     /** Describes one native member required by the orthographic renderer contract. */
     struct RendererMemberLayout

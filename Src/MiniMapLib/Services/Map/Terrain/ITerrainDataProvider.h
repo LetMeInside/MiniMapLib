@@ -13,7 +13,7 @@
 #include <variant>
 #include <vector>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     /** Describes terrain sources without owning service acquisition, cache, conversion or presentation. */
     class ITerrainDataProvider

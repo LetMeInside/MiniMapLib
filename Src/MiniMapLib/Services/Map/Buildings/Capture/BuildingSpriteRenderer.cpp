@@ -24,7 +24,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	static CaptureFieldOffsets g_captureFieldOffsets{};
 
@@ -192,9 +192,9 @@ namespace Services::Map::Buildings::Capture
 		{
 			return;
 		}
-		MiniMap::Services::Logf(
+		MiniMapLib::Services::Logf(
 			*logger,
-			MiniMap::Services::Level::Info,
+			MiniMapLib::Services::Level::Info,
 			"MiniMap: capture_lifecycle event=%s state=%u substate=%u activeRequest=%u phase=%u readbackStarted=%u readbackRetired={hdr:%u final:%u} sceneSubmitted=%u fence=%u world=%u",
 			event,
 			static_cast<unsigned int>(capturerState_.load()),
@@ -958,12 +958,12 @@ namespace Services::Map::Buildings::Capture
 			}
 			if (!includePath)
 			{
-				MiniMap::Services::Logf(*logger, MiniMap::Services::Level::Warn,
+				MiniMapLib::Services::Logf(*logger, MiniMapLib::Services::Level::Warn,
 					"MiniMap: capture subject unavailable reason=%s", reason);
 				return;
 			}
 			const std::size_t pathLength = (std::min)(objectPath.size(), std::size_t(240));
-			MiniMap::Services::Logf(*logger, MiniMap::Services::Level::Warn,
+			MiniMapLib::Services::Logf(*logger, MiniMapLib::Services::Level::Warn,
 				"MiniMap: capture subject unavailable reason=%s classPath='%.*s'%s",
 				reason, static_cast<int>(pathLength), objectPath.data(),
 				objectPath.size() > pathLength ? "..." : "");
@@ -1090,7 +1090,7 @@ namespace Services::Map::Buildings::Capture
 			const std::string_view objectPath = activeRequest_.SpriteRequirement.Bytes();
 			const std::size_t pathLength = (std::min)(objectPath.size(), std::size_t(240));
 			const char* pathText = objectPath.empty() ? "" : objectPath.data();
-			MiniMap::Services::Logf(*logger, MiniMap::Services::Level::Warn,
+			MiniMapLib::Services::Logf(*logger, MiniMapLib::Services::Level::Warn,
 				"MiniMap: capture subject unavailable reason=%s classPath='%.*s'%s",
 				reason, static_cast<int>(pathLength), pathText,
 				objectPath.size() > pathLength ? "..." : "");

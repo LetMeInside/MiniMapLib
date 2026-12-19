@@ -24,7 +24,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     struct TerrainService::RetainedSource
     {
@@ -439,9 +439,9 @@ namespace Services::Map::Terrain
         Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings)
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::BatchRequest,
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchRequest,
             definitions.empty() ? std::string_view{} : definitions.front().Page.CollectionKey,
             "batch_admission", "");
         const auto admissionStart = std::chrono::steady_clock::now();
@@ -451,9 +451,9 @@ namespace Services::Map::Terrain
         bool validBatch = false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope validationTiming(
-                MiniMapTerrainProfile::CaptureAdvancement,
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::BatchValidation);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope validationTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchValidation);
 #endif
             validBatch = ValidatePrivateCaptureBatch(definitions, validationError);
         }
@@ -489,9 +489,9 @@ namespace Services::Map::Terrain
             bool cacheAccepted = false;
             {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-                MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope cacheTiming(
-                    MiniMapTerrainProfile::CaptureAdvancement,
-                    MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::CacheAdmission);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope cacheTiming(
+                    MiniMapLib::TerrainProfile::CaptureAdvancement,
+                    MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CacheAdmission);
 #endif
                 cacheAccepted = CheckPrivateCaptureBatchCache();
             }
@@ -825,9 +825,9 @@ namespace Services::Map::Terrain
         const auto submittedDefinition = state_->privateCaptureBatch_.Definitions[
             state_->privateCaptureBatch_.MissingDefinitionIndices.front()];
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest,
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest,
             submittedDefinition.Page.CollectionKey, "batch_admission", "");
 #endif
         const auto batchContext = state_->privateCaptureBatch_.Context;
@@ -1206,10 +1206,10 @@ namespace Services::Map::Terrain
     void TerrainService::AdvancePrivateStreaming()
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        MiniMapTerrainProfile::CaptureAdvancement.ObserveServiceCallback();
-        MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
-            MiniMapTerrainProfile::CaptureAdvancement,
-            MiniMapTerrainProfile::CaptureAdvancementDiagnostics::Node::ServiceAdvance,
+        MiniMapLib::TerrainProfile::CaptureAdvancement.ObserveServiceCallback();
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ServiceAdvance,
             state_->privateStreaming_ && !state_->privateStreaming_->GetDiagnosticCaptureLevel().empty()
                 ? state_->privateStreaming_->GetDiagnosticCaptureLevel()
                 : GetCurrentCaptureDiagnosticLevel(),

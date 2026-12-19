@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <bit>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     bool TerrainImage::ExtractBc1Region(std::span<const std::uint8_t> source,
         std::uint32_t sourceWidth, std::uint32_t sourceHeight, std::uint32_t x, std::uint32_t y,

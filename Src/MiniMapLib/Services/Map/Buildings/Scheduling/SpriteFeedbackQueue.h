@@ -7,7 +7,7 @@
 #include <mutex>
 #include <utility>
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	/** Owns queued terminal feedback values and synchronizes only this feedback FIFO. */
 	class SpriteFeedbackQueue final

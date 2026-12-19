@@ -1,4 +1,4 @@
-﻿// Implements generic multi-image BC1/RGBA8 presentation using existing texture receipts and canvas contracts.
+// Implements generic multi-image BC1/RGBA8 presentation using existing texture receipts and canvas contracts.
 // BC1 decoding is temporary; backend resource retirement remains entirely with the supplied ledger.
 #include "TerrainViewport.h"
 #include <MiniMapLib/Services/Textures.h>
@@ -12,14 +12,14 @@
 #include <memory>
 #include <utility>
 
-namespace Services::Map::Terrain
+namespace MiniMapLib::Services::Map::Terrain
 {
     struct TerrainViewport::Presentation
     {
         std::shared_ptr<const TerrainImage> Image;
         std::size_t ChunkIndex = 0;
         Presentation* Next = nullptr;
-        MiniMap::Services::OwnedTexture Owner;
+        MiniMapLib::Services::OwnedTexture Owner;
         bool Retired = false;
         bool Uncertain = false;
         std::uint64_t RetireAfterRenderFrame = 0;
@@ -48,8 +48,8 @@ namespace Services::Map::Terrain
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const PresentationTrace* presentationTrace_ = nullptr;
 #endif
-        explicit State(MiniMap::Services::ITextureBackend& textures) noexcept : textures_(textures) {}
-        MiniMap::Services::ITextureBackend& textures_;
+        explicit State(MiniMapLib::Services::ITextureBackend& textures) noexcept : textures_(textures) {}
+        MiniMapLib::Services::ITextureBackend& textures_;
         std::optional<TerrainImageDelivery::Stamp> demand_;
         View view_;
         bool nativeOperationInProgress_ = false;
@@ -71,7 +71,7 @@ namespace Services::Map::Terrain
     }
 
     /** Retains only the generic application capability; construction is inert. */
-    TerrainViewport::TerrainViewport(MiniMap::Services::ITextureBackend& textures)
+    TerrainViewport::TerrainViewport(MiniMapLib::Services::ITextureBackend& textures)
         : state_(std::make_unique<State>(textures)) {}
 
     /** Fails explicitly on a violated lifetime precondition rather than discarding unresolved debt. */
@@ -250,7 +250,7 @@ namespace Services::Map::Terrain
         candidate.Image = image;
         candidate.ChunkIndex = chunkIndex;
         slot->UploadAttempted = true;
-        const MiniMap::Services::TextureSize size{dimension, dimension};
+        const MiniMapLib::Services::TextureSize size{dimension, dimension};
         state_->nativeOperationInProgress_ = true;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         PresentationTrace::Scope uploading(state_->presentationTrace_, PresentationTrace::Activity::Upload);
@@ -265,12 +265,12 @@ namespace Services::Map::Terrain
 
     /** Native completion alone does not authorize publication after a reentrant withdrawal/replacement. */
     TerrainViewport::UploadResult TerrainViewport::FinishUpload(Presentation& candidate,
-        MiniMap::Services::UploadState result, const std::shared_ptr<ImageSlot>& slot,
+        MiniMapLib::Services::UploadState result, const std::shared_ptr<ImageSlot>& slot,
         const TerrainImageDelivery::Stamp& context,
         const std::string& regionId) noexcept
     {
         const auto actualSize = candidate.Owner.Size();
-        const bool validated = result == MiniMap::Services::UploadState::Complete &&
+        const bool validated = result == MiniMapLib::Services::UploadState::Complete &&
             candidate.Owner.IsValidated() && actualSize &&
             actualSize->width == TerrainImage::ChunkDimension &&
             actualSize->height == TerrainImage::ChunkDimension;
@@ -294,7 +294,7 @@ namespace Services::Map::Terrain
             return UploadResult::Published;
         }
         // Retry only when the backend reports unavailability with no ownership obligation.
-        if (result == MiniMap::Services::UploadState::Unavailable && !candidate.Owner.HasRecord())
+        if (result == MiniMapLib::Services::UploadState::Unavailable && !candidate.Owner.HasRecord())
         {
             state_->presentations_.pop_back();
             if (!current) return UploadResult::Superseded;
@@ -325,7 +325,7 @@ namespace Services::Map::Terrain
 
     /** Projects the occupied tile's original image-edge coordinates through viewport registration. */
     bool TerrainViewport::BuildQuad(const Presentation& presentation,
-        MiniMap::Services::Quad& positions) const noexcept
+        MiniMapLib::Services::Quad& positions) const noexcept
     {
         if (!state_->view_.IsValid()) return false;
         const auto& image = *presentation.Image;
@@ -352,12 +352,12 @@ namespace Services::Map::Terrain
     }
 
     /** Draws each independently registered image under one shared, exception-balanced canvas clip. */
-    bool TerrainViewport::Draw(MiniMap::Services::ICanvas& canvas) const
+    bool TerrainViewport::Draw(MiniMapLib::Services::ICanvas& canvas) const
     {
         if (state_->nativeOperationInProgress_ || !state_->demand_ || state_->slots_.empty()) return false;
         bool drawn = false;
-        const auto layer = MiniMap::Services::DrawLayer::Window;
-        const MiniMap::Services::Quad uv{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+        const auto layer = MiniMapLib::Services::DrawLayer::Window;
+        const MiniMapLib::Services::Quad uv{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
         canvas.PushClip(layer, {state_->view_.X, state_->view_.Y}, {state_->view_.X + state_->view_.Width, state_->view_.Y + state_->view_.Height}, true);
         try
         {
@@ -367,7 +367,7 @@ namespace Services::Map::Terrain
                     presentation = presentation->Next)
                 {
                     if (!presentation->Owner.IsValidated()) continue;
-                    MiniMap::Services::Quad positions{};
+                    MiniMapLib::Services::Quad positions{};
                     if (!BuildQuad(*presentation, positions)) continue;
                     canvas.ImageQuad(layer, presentation->Owner.View(), positions, uv, 0xFFFFFFFFu);
                     drawn = true;
@@ -435,15 +435,15 @@ namespace Services::Map::Terrain
             releasing.End();
             if (state_->presentationTrace_ && state_->presentationTrace_->Released)
                 state_->presentationTrace_->Released(state_->presentationTrace_->Context, result,
-                    (result == MiniMap::Services::ReleaseState::Returned ||
-                        result == MiniMap::Services::ReleaseState::Empty) && !entry->Owner.HasRecord());
+                    (result == MiniMapLib::Services::ReleaseState::Returned ||
+                        result == MiniMapLib::Services::ReleaseState::Empty) && !entry->Owner.HasRecord());
 #endif
-            if ((result == MiniMap::Services::ReleaseState::Returned ||
-                result == MiniMap::Services::ReleaseState::Empty) && !entry->Owner.HasRecord())
+            if ((result == MiniMapLib::Services::ReleaseState::Returned ||
+                result == MiniMapLib::Services::ReleaseState::Empty) && !entry->Owner.HasRecord())
                 entry = state_->presentations_.erase(entry);
             else
             {
-                entry->Uncertain = result == MiniMap::Services::ReleaseState::OwnershipUncertain;
+                entry->Uncertain = result == MiniMapLib::Services::ReleaseState::OwnershipUncertain;
                 ++entry;
             }
         }

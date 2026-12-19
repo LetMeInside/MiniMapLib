@@ -19,7 +19,7 @@
 #include <cstring>
 #include <memory>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Aggregates game-thread work and hands sampled presentation timestamps to draw owners. */
 	class BuildingMapPerformanceDiagnostics final
@@ -597,11 +597,11 @@ namespace Services::Map::Buildings
 
 		/** Reports and clears game-thread aggregates and reports changed bounded histories. */
 		static void ReportGame(double interval, Count dirtyWaiting, bool miniMapVisible,
-            MiniMap::Services::ILog* log) noexcept;
+            MiniMapLib::Services::ILog* log) noexcept;
 
 		/** Reports a completed layer interval using its render-thread aggregates. */
 		static void ReportDraw(double interval, const RenderWork& work,
-            MiniMap::Services::ILog* log) noexcept;
+            MiniMapLib::Services::ILog* log) noexcept;
 
 		static inline thread_local RenderWork* ActiveRender = nullptr;
 
@@ -697,19 +697,19 @@ namespace Services::Map::Buildings
 		}
 
 		/** Logs only changed milestones since the previous interval. */
-		static void ReportHistories(MiniMap::Services::ILog& log) noexcept;
+		static void ReportHistories(MiniMapLib::Services::ILog& log) noexcept;
 
 		/** Logs a changed presentation stage using times relative to publication selection. */
-		static void ReportPresentation(MiniMap::Services::ILog& log, SectionHistory& history,
+		static void ReportPresentation(MiniMapLib::Services::ILog& log, SectionHistory& history,
 			std::size_t index) noexcept;
 
 		/** Logs one draw pass with exact counts and inclusive elapsed wall time. */
-		static void ReportDrawPass(MiniMap::Services::ILog& log, const char* name, const DrawPass& pass) noexcept;
+		static void ReportDrawPass(MiniMapLib::Services::ILog& log, const char* name, const DrawPass& pass) noexcept;
 	};
 
 	inline void BuildingMapPerformanceDiagnostics::ReportGame(
 		double interval, Count dirtyWaiting, bool miniMapVisible,
-        MiniMap::Services::ILog* log) noexcept
+        MiniMapLib::Services::ILog* log) noexcept
 	{
 		const auto work = Game();
 		Game() = {};
@@ -717,8 +717,8 @@ namespace Services::Map::Buildings
 		{
 			return;
 		}
-		using MiniMap::Services::Level;
-		using MiniMap::Services::Logf;
+		using MiniMapLib::Services::Level;
+		using MiniMapLib::Services::Logf;
 		Logf(*log, Level::Info, "MiniMap: BuildingMap perf_activity intervalMs=%.1f minimapVisibleAtReport=%u "
 			"visibilityTickSamples={visible:%llu hidden:%llu} "
 			"wallMs collectorUpdateInclusive=%s collectorScanNested=%s selection=%s "
@@ -769,7 +769,7 @@ namespace Services::Map::Buildings
 		ReportHistories(*log);
 	}
 
-	inline void BuildingMapPerformanceDiagnostics::ReportHistories(MiniMap::Services::ILog& log) noexcept
+	inline void BuildingMapPerformanceDiagnostics::ReportHistories(MiniMapLib::Services::ILog& log) noexcept
 	{
 		for (auto& history : Histories())
 		{
@@ -781,7 +781,7 @@ namespace Services::Map::Buildings
 			if (stage != history.ReportedPreparation)
 			{
 				history.ReportedPreparation = stage;
-				MiniMap::Services::Logf(log, MiniMap::Services::Level::Info,
+				MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 					"MiniMap: BuildingMap perf_section grid=(%lld,%lld) hash=0x%016llx generation=%llu "
 					"occurrences=%llu selectedClockMs=%.3f selectedToDrawableMs=%.3f pending=-1",
 					static_cast<long long>(history.X), static_cast<long long>(history.Y),
@@ -797,7 +797,7 @@ namespace Services::Map::Buildings
 	}
 
 	inline void BuildingMapPerformanceDiagnostics::ReportPresentation(
-		MiniMap::Services::ILog& log, SectionHistory& history, std::size_t index) noexcept
+		MiniMapLib::Services::ILog& log, SectionHistory& history, std::size_t index) noexcept
 	{
 		const auto& update = *history.Updates[index];
 		const auto drawTicks = update.FirstSubmissionTicks.load(std::memory_order_relaxed);
@@ -809,7 +809,7 @@ namespace Services::Map::Buildings
 		}
 		history.ReportedStages[index] = stage;
 		const Clock::time_point draw{Clock::duration{drawTicks}};
-		MiniMap::Services::Logf(log, MiniMap::Services::Level::Info,
+		MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMap perf_presentation grid=(%lld,%lld) hash=0x%016llx generation=%llu "
 			"update=%llu stage=%u selectedToAdmissionMs=%.3f firstIncludedSpriteToAdmissionMs=%.3f "
 			"admissionToSealMs=%.3f assemblyActiveWallMs=%.3f sealToAdoptMs=%.3f adoptToSubmitMs=%.3f "
@@ -825,7 +825,7 @@ namespace Services::Map::Buildings
 	}
 
 	inline void BuildingMapPerformanceDiagnostics::ReportDraw(double interval, const RenderWork& work,
-        MiniMap::Services::ILog* log) noexcept
+        MiniMapLib::Services::ILog* log) noexcept
 	{
 		if (log == nullptr)
 		{
@@ -835,7 +835,7 @@ namespace Services::Map::Buildings
 		const auto& admission = texture.AdmissionSample;
 		const double admissionEstimate = admission.Samples == 0 ? (texture.Calls == 0 ? 0.0 : -1.0) :
 			admission.TotalMs * static_cast<double>(texture.Calls) / static_cast<double>(admission.Samples);
-		MiniMap::Services::Logf(*log, MiniMap::Services::Level::Info,
+		MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMap perf_draw intervalMs=%.1f inclusiveWallMs=%s missingSnapshot=%llu "
 			"textureDrawCalls=%llu admitted=%llu gateAcquires=%llu drawLedgerAcquires=%llu "
 			"sample1in256WallMs admission=%s ledgerWait=%s ledgerHoldThroughBackend=%s backendNested=%s "
@@ -845,7 +845,7 @@ namespace Services::Map::Buildings
 			texture.LedgerWaitSample.Describe().data(), texture.LedgerHoldSample.Describe().data(),
 			texture.BackendSample.Describe().data(), admissionEstimate);
 		ReportDrawPass(*log, "ordinary", work.Ordinary);
-		MiniMap::Services::Logf(*log, MiniMap::Services::Level::Info,
+		MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMap perf_draw_ordinary allBulkCanvasSubmissionsWallMs=%s",
 			work.Ordinary.OrdinaryCanvasSubmission.Describe().data());
 		ReportDrawPass(*log, "spline", work.Spline);
@@ -853,12 +853,12 @@ namespace Services::Map::Buildings
 	}
 
 	inline void BuildingMapPerformanceDiagnostics::ReportDrawPass(
-		MiniMap::Services::ILog& log, const char* name, const DrawPass& pass) noexcept
+		MiniMapLib::Services::ILog& log, const char* name, const DrawPass& pass) noexcept
 	{
 	#if !MINIMAP_ORDINARY_RANGE_SAMPLING_DIAGNOSTICS
 		if (std::strcmp(name, "ordinary") == 0)
 		{
-			MiniMap::Services::Logf(log, MiniMap::Services::Level::Info,
+			MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMap perf_draw_pass pass=%s inclusiveWallMs=%s sectionsVisited=%llu "
 				"trianglesVisited=%llu trianglesSubmitted=%llu rejected={nonfiniteXY:%llu nonfiniteArea:%llu "
 				"zeroArea:%llu outsideClip:%llu nonfiniteUv:%llu} accepted=%llu "
@@ -870,7 +870,7 @@ namespace Services::Map::Buildings
 			return;
 		}
 	#endif
-		MiniMap::Services::Logf(log, MiniMap::Services::Level::Info,
+		MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMap perf_draw_pass pass=%s inclusiveWallMs=%s sectionsVisited=%llu "
 			"trianglesVisited=%llu trianglesSubmitted=%llu rejected={nonfiniteXY:%llu nonfiniteArea:%llu "
 			"zeroArea:%llu outsideClip:%llu nonfiniteUv:%llu} accepted=%llu "
@@ -885,7 +885,7 @@ namespace Services::Map::Buildings
 			pass.CanvasSample.Describe().data());
 		if (name[0] == 's')
 		{
-			MiniMap::Services::Logf(log, MiniMap::Services::Level::Info,
+			MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMap perf_draw_spline timingWallMs traversal=%s canvasSubmission=%s "
 				"rangesVisited=%llu rangesCulled=%llu trianglesInCulledRanges=%llu "
 				"groupsVisited=%llu groupsCulled=%llu trianglesInCulledGroups=%llu",
@@ -896,7 +896,7 @@ namespace Services::Map::Buildings
 #if MINIMAP_ORDINARY_BATCH_CAPACITY_DIAGNOSTICS
 		if (name[0] == 'o')
 		{
-			MiniMap::Services::Logf(log, MiniMap::Services::Level::Info,
+			MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMap perf_draw_batch_capacity vertexIncreases=%llu indexIncreases=%llu "
 				"vertexGrowthElements=%llu indexGrowthElements=%llu maxVertices=%llu maxIndices=%llu "
 				"maxVertexCapacity=%llu maxIndexCapacity=%llu",

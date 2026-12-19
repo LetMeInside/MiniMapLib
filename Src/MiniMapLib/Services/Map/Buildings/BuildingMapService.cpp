@@ -1,4 +1,4 @@
-﻿#if defined(MINIMAP_BUILDING_PIPELINE)
+#if defined(MINIMAP_BUILDING_PIPELINE)
 
 // Implements service-owned Sections and image residency, viewport source selection, image-change routing, and scheduler lifecycle delegation.
 #include "BuildingMapService.h"
@@ -20,7 +20,7 @@
 #include "Coordination/FrameBudgetController.h"
 #include <MiniMapLib/Services/Map/Buildings/Visuals/PreparedBuildingGeometry.h>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Publishes the validated process-wide metadata through the private renderer owner. */
 	bool BuildingMapService::PublishCaptureMetadata(const Capture::CaptureFieldOffsets& metadata) noexcept
@@ -43,8 +43,8 @@ namespace Services::Map::Buildings
 		std::span<const SplinePolicy> splinePolicies,
 		CollectorFactory collectorFactory,
 		Capture::BuildingSpriteRendererBindings captureBindings,
-		MiniMap::Services::ITextureBackend* textures,
-		MiniMap::Services::ILog* log,
+		MiniMapLib::Services::ITextureBackend* textures,
+		MiniMapLib::Services::ILog* log,
 		bool (*atlasExportEnabled)())
 		: sectionSizeMapUnits_(sectionSizeMapUnits)
 		, sectionResolutionPixels_(sectionResolutionPixels)
@@ -69,9 +69,9 @@ namespace Services::Map::Buildings
 		{
 			if (_log != nullptr)
 			{
-				MiniMap::Services::Logf(
+				MiniMapLib::Services::Logf(
 					*_log,
-					MiniMap::Services::Level::Error,
+					MiniMapLib::Services::Level::Error,
 					"MiniMap: Building capture bindings are incomplete");
 			}
 			throw std::invalid_argument("Building Map native capture bindings are incomplete.");
@@ -207,11 +207,11 @@ namespace Services::Map::Buildings
 		Coordination::FrameBudgetController::DiagnosticsSnapshot diagnostics;
 		if (_frameBudgetController->TakeDiagnosticsSnapshot(diagnostics))
 		{
-			if (MiniMap::Services::ILog* log = _log)
+			if (MiniMapLib::Services::ILog* log = _log)
 			{
-				MiniMap::Services::Logf(
+				MiniMapLib::Services::Logf(
 					*log,
-					MiniMap::Services::Level::Info,
+					MiniMapLib::Services::Level::Info,
 					"MiniMap: BuildingMap tick_budget intervalMs=%.1f ticks=%llu intervals={valid:%llu rejected:%llu meanMs:%.3f maxMs:%.3f} engineDeltaMeanSec=%.6f smoothedTickMs=%.3f observedTPS=%.2f tickCorrectionMs={raw:%.3f corrected:%.3f schedulingRemoved:%.3f correctedSmoothed:%.3f} ordinaryNominalBudgetMs={mean:%.3f max:%.3f latest:%.3f} schedulingAdvancements={maxPerTick:%llu multipleTicks:%llu}",
 					diagnostics.IntervalDurationMs,
 					static_cast<unsigned long long>(diagnostics.ProcessingTickCount),
@@ -769,7 +769,7 @@ namespace Services::Map::Buildings
 		const char* event = presentationExcluded ? "snapshot-exclusion" : "source-selection";
 		if (auto* log = _log)
 		{
-			MiniMap::Services::Logf(*log, MiniMap::Services::Level::Info,
+			MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMapPresentationTrace event=%s grid=(%lld,%lld) previousHash=%s0x%016llx "
 				"nextHash=%s0x%016llx previousAbsent=%d nextAbsent=%d preparing=%d completed=%d "
 				"gpuPresentation=%d triangles={ordinary:%llu spline:%llu overlay:%llu} "

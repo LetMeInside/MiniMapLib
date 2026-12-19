@@ -22,35 +22,35 @@
 #include <MiniMapLib/Services/Map/Buildings/Rendering/SectionRendering.h>
 #endif
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	class BuildingMapService;
 	class BuildingMapSection;
 	class BuildingCandidatePublication;
 }
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	class ICaptureExecutor;
 }
 
-namespace Services::Map::Buildings::Cache
+namespace MiniMapLib::Services::Map::Buildings::Cache
 {
 	class SpriteSourceManager;
 }
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	struct BuildingVisualsTerminalOmissionSummary;
 }
 
-namespace Services::Map::Buildings::Scheduling
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
 {
 	class SectionScheduler;
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Numeric interval report for coordinator-owned V2 Section scheduling work. */
-	using SectionSchedulingDiagnosticsSnapshot = ::Services::Map::Buildings::BuildingSectionSchedulingDiagnosticsSnapshot;
+	using SectionSchedulingDiagnosticsSnapshot = ::MiniMapLib::Services::Map::Buildings::BuildingSectionSchedulingDiagnosticsSnapshot;
 #endif
 
 	/** Tracks deduplicated Section work required by active viewports.
@@ -78,7 +78,7 @@ namespace Services::Map::Buildings::Scheduling
 		/** Service-owned pending publications keyed by their exact grid cell. */
 		using SectionPublicationBatch = std::map<
 			std::pair<std::int64_t, std::int64_t>,
-			std::shared_ptr<const ::Services::Map::Buildings::BuildingCandidatePublication>>;
+			std::shared_ptr<const ::MiniMapLib::Services::Map::Buildings::BuildingCandidatePublication>>;
 
 		/** Creates the owned SectionScheduler from service-validated immutable map settings.
 		 * @param sectionSizeMapUnits Width and height of each square Section in map units.
@@ -91,7 +91,7 @@ namespace Services::Map::Buildings::Scheduling
 			std::filesystem::path buildingsCacheDirectory,
 			Cache::SpriteSourceManager* spriteSourceManager,
 			Capture::ICaptureExecutor* captureExecutor,
-			MiniMap::Services::ILog* log);
+			MiniMapLib::Services::ILog* log);
 		SectionSchedulingCoordinator(const SectionSchedulingCoordinator&) = delete;
 		SectionSchedulingCoordinator& operator=(const SectionSchedulingCoordinator&) = delete;
 		SectionSchedulingCoordinator(SectionSchedulingCoordinator&&) = delete;
@@ -126,7 +126,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return True when both ranges are valid nonempty half-open rectangles.
 		 */
 		bool ChangeViewportDemand(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			std::int64_t previousFirstGridX,
 			std::int64_t previousFirstGridY,
 			std::int64_t previousEndGridX,
@@ -148,7 +148,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param currentEndGridY Exclusive Y of the current viewport range.
 		 */
 		void UpdateViewportSchedulingPriority(
-			const ::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			std::int64_t firstGridX,
 			std::int64_t firstGridY,
 			std::int64_t endGridX,
@@ -166,7 +166,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param endGridY Exclusive end signed grid row.
 		 */
 		void WithdrawViewportDemand(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			std::int64_t firstGridX,
 			std::int64_t firstGridY,
 			std::int64_t endGridX,
@@ -175,7 +175,7 @@ namespace Services::Map::Buildings::Scheduling
 		/** Clears demand and unfinished state from existing service-owned Sections.
 		 * @param buildingMapService Service whose Sections own the state being released.
 		 */
-		void ClearViewportDemand(::Services::Map::Buildings::BuildingMapService& buildingMapService) noexcept;
+		void ClearViewportDemand(::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService) noexcept;
 
 		/** Requeues demanded work after a Section dependency changes.
 		 * @param coordinate Signed service-grid coordinate requiring regeneration.
@@ -190,7 +190,7 @@ namespace Services::Map::Buildings::Scheduling
 		/** Clears existing Section render state before stopping acquisition resources.
 		 * @param buildingMapService Service whose Sections own unfinished rendering state.
 		 */
-		void StopCaptureGameWorldSession(::Services::Map::Buildings::BuildingMapService& buildingMapService);
+		void StopCaptureGameWorldSession(::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService);
 		/** Returns the capturer target used by the plugin's direct engine callback. */
 
 		/** Delegates explicit building-cache clearing to the owned SectionScheduler.
@@ -209,7 +209,7 @@ namespace Services::Map::Buildings::Scheduling
 #endif
 
 	private:
-		friend class ::Services::Map::Buildings::BuildingMapService;
+		friend class ::MiniMapLib::Services::Map::Buildings::BuildingMapService;
 		/** Reports one Section-job state and diagnostic work counts for that advancement. */
 		struct IncrementalSectionAdvanceResult
 		{
@@ -258,12 +258,12 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param interactiveScheduling Temporarily selects the larger deadline from the same tick anchor.
 		 */
 		void AdvanceWaitingSections(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionPublicationBatch& publications,
 			bool interactiveScheduling);
 		/** Starts a fresh allowance only when the service-owned tick identity advances. */
 		void InitializeTickBudget(
-			const ::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			std::chrono::steady_clock::time_point allowanceStarted);
 		/** Selects one nominal deadline from the retained first-advancement tick anchor. */
 		void ApplyTickSchedulingPreference(bool interactiveScheduling) noexcept;
@@ -318,9 +318,9 @@ namespace Services::Map::Buildings::Scheduling
 
 		/** Updates a demanded coordinate at the selected-publication boundary. Null parks it until reselection. */
 		void RecordSelectedPublication(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate,
-			const ::Services::Map::Buildings::BuildingCandidatePublication* publication,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingCandidatePublication* publication,
 			bool selectionChanged);
 		/** Inserts or rekeys the coordinate's one waiting entry, reusing its node where possible. */
 		void SetWaitingSection(const SectionCoordinate& coordinate, WaitingKind kind, std::uint64_t eligibleTick = 0);
@@ -332,7 +332,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param endGridY Exclusive end Section row.
 		 */
 		void RefreshSchedulingPriorities(
-			const ::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			const ::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			std::int64_t firstGridX,
 			std::int64_t firstGridY,
 			std::int64_t endGridX,
@@ -345,11 +345,11 @@ namespace Services::Map::Buildings::Scheduling
 		WaitingSections::const_iterator SelectNextWaitingSection();
 		/** Advances runnable entries using the existing shared deadline and Section-owned jobs. */
 		void AdvanceWaitingSectionSlices(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionPublicationBatch& publications);
 		/** Advances one waiting entry against its selected publication and updates its scheduling state. */
 		void AdvanceOneWaitingSection(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const WaitingSection& waiting,
 			const SectionPublicationBatch& publications);
 		/** Rotates, defers, parks or removes a visited entry according to the retained job's result. */
@@ -391,9 +391,9 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return Actual job state and diagnostic work counts.
 		 */
 		IncrementalSectionAdvanceResult AdvanceSelectedSectionJob(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate,
-			std::shared_ptr<const ::Services::Map::Buildings::BuildingCandidatePublication> publicationOwner,
+			std::shared_ptr<const ::MiniMapLib::Services::Map::Buildings::BuildingCandidatePublication> publicationOwner,
 			bool initialSpritesOnly);
 		/** Advances the job already ensured for this Section and applies its terminal events.
 		 * @param buildingMapService Service providing the immutable spline policies.
@@ -404,16 +404,16 @@ namespace Services::Map::Buildings::Scheduling
 		 * @return The actual incremental state and work count reported by SectionScheduler.
 		 */
 		IncrementalSectionAdvanceResult AdvanceRetainedSectionJob(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate,
-			const std::shared_ptr<const ::Services::Map::Buildings::BuildingCandidatePublication>& publicationOwner,
-			::Services::Map::Buildings::BuildingMapSection& section,
+			const std::shared_ptr<const ::MiniMapLib::Services::Map::Buildings::BuildingCandidatePublication>& publicationOwner,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			bool initialSpritesOnly,
 			bool renderSectionImages);
 		/** Transfers a Section-local drawable change into the service's targeted refresh queue. */
 		void PublishGpuPresentationChange(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
-			::Services::Map::Buildings::BuildingMapSection& section);
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section);
 		/** Applies existing service, waiting and viewport events for one terminal commit result.
 		 * @param buildingMapService Service owning the selected publication and viewport notifications.
 		 * @param coordinate Coordinate of the terminal Section attempt.
@@ -422,15 +422,15 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param completedImageRemoved Whether a confirmed-empty commit removed a prior image.
 		 */
 		void HandleSectionCommitResult(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate,
-			const std::shared_ptr<const ::Services::Map::Buildings::BuildingCandidatePublication>& publicationOwner,
+			const std::shared_ptr<const ::MiniMapLib::Services::Map::Buildings::BuildingCandidatePublication>& publicationOwner,
 			SectionCommitOutcome outcome,
 			bool completedImageRemoved);
 		/** Logs one bounded warning when terminal spline omissions are first promoted for a Section. */
 		void ReportTerminalSplineOmissions(
 			const SectionCoordinate& coordinate,
-			const ::Services::Map::Buildings::Visuals::BuildingVisualsTerminalOmissionSummary& omissions) const noexcept;
+			const ::MiniMapLib::Services::Map::Buildings::Visuals::BuildingVisualsTerminalOmissionSummary& omissions) const noexcept;
 
 		/** Tests whether one signed coordinate belongs to a half-open rectangular range.
 		 * @param firstGridX Inclusive first grid column.
@@ -464,7 +464,7 @@ namespace Services::Map::Buildings::Scheduling
 
 		/** Removes each coordinate in a half-open range from aggregate viewport demand. */
 		void RemoveDemandRange(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			std::int64_t firstGridX,
 			std::int64_t firstGridY,
 			std::int64_t endGridX,
@@ -476,7 +476,7 @@ namespace Services::Map::Buildings::Scheduling
 
 		/** Removes one viewport reference and cancels work after the final demand leaves. */
 		void RemoveDemandCoordinate(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate,
 			bool renderSectionImages);
 		/** Resets one existing Section's unfinished state without inserting a sparse Section.
@@ -484,7 +484,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param coordinate Coordinate whose state is being cancelled.
 		 */
 		void CancelSectionJob(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate) noexcept;
 
 		/** Reports whether any active viewport currently requires this coordinate. */
@@ -493,7 +493,7 @@ namespace Services::Map::Buildings::Scheduling
 		bool HasImageDemand(const SectionCoordinate& coordinate) const noexcept;
 		/** Releases only image continuation allocations in an existing Section; preserves geometry work. */
 		void ReleaseSectionImageContinuation(
-			::Services::Map::Buildings::BuildingMapSection& section) noexcept;
+			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section) noexcept;
 
 		/** Removes completed waiting work and its Section-owned state after a successful commit.
 		 * Aggregate demand remains intact.
@@ -501,7 +501,7 @@ namespace Services::Map::Buildings::Scheduling
 		 * @param coordinate Signed service-grid coordinate whose image was committed.
 		 */
 		void RecordSectionCompleted(
-			::Services::Map::Buildings::BuildingMapService& buildingMapService,
+			::MiniMapLib::Services::Map::Buildings::BuildingMapService& buildingMapService,
 			const SectionCoordinate& coordinate);
 		/** Resets interval counters without changing demand, waiting work, or scheduler state. */
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -535,7 +535,7 @@ namespace Services::Map::Buildings::Scheduling
 		std::optional<std::chrono::steady_clock::time_point> lastGpuGeometryPublicationOpportunity_;
 		double consumedSchedulingMs_ = 0.0;
 		bool budgetTickAvailable_ = false;
-		MiniMap::Services::ILog* _log = nullptr;
+		MiniMapLib::Services::ILog* _log = nullptr;
 		std::unique_ptr<SectionScheduler> sectionScheduler_;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		SectionSchedulingDiagnosticsSnapshot diagnostics_{};

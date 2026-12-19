@@ -4,7 +4,7 @@
 #include <vector>
 #include <cstdint>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Borrows levels retained in the session inventory; removed levels remain observable.
      * The session must Observe before/after native progression and immediately before partition unregistration.

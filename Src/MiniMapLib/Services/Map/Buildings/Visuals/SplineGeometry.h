@@ -12,7 +12,7 @@
 #include <vector>
 #include <MiniMapLib/Services/Map/Buildings/BuildingSourceGeometry.h>
 
-namespace Services::Map::Buildings::Visuals
+namespace MiniMapLib::Services::Map::Buildings::Visuals
 {
 	/** Identifies the interpolation behavior required by numerical curve evaluation. */
 	enum class SplineInterpolation : std::uint8_t

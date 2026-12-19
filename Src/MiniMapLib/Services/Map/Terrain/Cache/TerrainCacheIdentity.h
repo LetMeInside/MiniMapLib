@@ -3,7 +3,7 @@
 #include "../TerrainImage.h"
 #include "../TerrainPageIdentity.h"
 
-namespace Services::Map::Terrain::Cache
+namespace MiniMapLib::Services::Map::Terrain::Cache
 {
     /** Value-only page identity; contains no provider capability, native pointer or request lifetime. */
     struct TerrainCacheIdentity final

@@ -44,7 +44,7 @@
 
 #include <atomic>
 
-namespace Services::Map::Buildings::Capture
+namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Owns callback readback state while borrowing the target resource until RHI acquisition.
 	 * The renderer keeps the target rooted and unreinitialized through callback retirement.
@@ -251,7 +251,7 @@ namespace Services::Map::Buildings::Capture
 		const std::shared_ptr<State>& state,
 		FRHICommandListImmediate& commandList)
 	{
-		if (!Services::Map::Native::RHITextureAcquisition::Acquire(
+		if (!MiniMapLib::Services::Map::Native::RHITextureAcquisition::Acquire(
 			state->RenderTargetResource, state->Texture))
 		{
 			state->RenderTargetResource = nullptr;
@@ -331,7 +331,7 @@ namespace Services::Map::Buildings::Capture
 			return nullptr;
 		}
 		FRHIGPUMemoryReadback& memoryReadback = *readback;
-		return Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memoryReadback).GetReference();
+		return MiniMapLib::Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memoryReadback).GetReference();
 	}
 
 	/** Requires an existing native fence, then delegates pending-write and poll checks to UE IsReady(). */

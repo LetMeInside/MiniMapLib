@@ -5,7 +5,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Owns at most one admission detour at a time and preserves its broker continuation.
      * Install and Stop run on the game thread outside subsystem initialization/detour execution.

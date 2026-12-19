@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Services::Map::Buildings
+namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Reports that a collector lacks a successful committed acquisition for a Section request. */
 	class SectionPublicationUnavailable final : public std::runtime_error

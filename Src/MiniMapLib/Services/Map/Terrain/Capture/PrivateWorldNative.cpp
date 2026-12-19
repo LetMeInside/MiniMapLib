@@ -31,7 +31,7 @@
 #include <cmath>
 #include <limits>
 
-namespace Services::Map::Terrain::Capture
+namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Uses actual constructor/destructor bindings on storage for the genuine FRenderCommandFence type. */
     struct PrivateWorldNative::State final
