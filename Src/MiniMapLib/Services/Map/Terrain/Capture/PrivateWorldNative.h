@@ -15,7 +15,6 @@ class ULevelStreaming;
 class UWorld;
 class IWorldPartitionCell;
 class UWorldPartitionRuntimeCell;
-
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Owns genuine UE query/traversal work and a native render fence; object handles remain borrowed. */

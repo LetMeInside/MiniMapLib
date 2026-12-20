@@ -1,23 +1,41 @@
 // Acquires the independently owned RHI reference from a borrowed Unreal render-target resource.
-#include <MiniMapLib/Services/Map/Native/ReadbackUEConfiguration.h>
-#define WITH_MGPU 1
-#define WITH_RHI_BREADCRUMBS 0
 #include <MiniMapLib/Services/Map/Native/RHITextureAcquisition.h>
-#include <RenderResource.h>
 
 namespace MiniMapLib::Services::Map::Native
 {
-    /** Copies the resource's retained texture reference from render-thread execution. */
-    bool RHITextureAcquisition::Acquire(void* renderTargetResource, FTextureRHIRef& ownedTexture)
+    /** Delegates native ownership creation to the selected host on the caller's render thread. */
+    bool RHITextureAcquisition::Acquire(void* renderTargetResource,
+        const NativeTextureAccess& access, NativeTextureReference& reference) noexcept
     {
-        if (!renderTargetResource)
+        if (reference.Owner || reference.Texture || !renderTargetResource || !access.IsComplete())
             return false;
-        // The established render-target resource to FTexture base chain is a zero-offset conversion.
-        auto* texture = reinterpret_cast<FTexture*>(renderTargetResource);
-        const FTextureRHIRef& borrowedTexture = texture->GetTextureRHI();
-        if (!borrowedTexture)
+
+        if (!access.Acquire(access.Context, renderTargetResource, reference) ||
+            !reference.Owner || !reference.Texture)
+        {
+            if (reference.Owner)
+                Release(access, reference);
+            else
+            {
+                reference.Texture = nullptr;
+            }
             return false;
-        ownedTexture = borrowedTexture;
-        return ownedTexture.GetReference() != nullptr;
+        }
+
+        return true;
+    }
+
+    /** Returns the native smart reference through its creating host after all GPU use has retired. */
+    void RHITextureAcquisition::Release(const NativeTextureAccess& access,
+        NativeTextureReference& reference) noexcept
+    {
+        if (!access.Release)
+            return;
+
+        if (reference.Owner)
+            access.Release(access.Context, reference);
+
+        reference.Owner = nullptr;
+        reference.Texture = nullptr;
     }
 }

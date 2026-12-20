@@ -1,5 +1,5 @@
-// Implements pitch-aware RGBA16F GPU acquisition with the existing native Building Map RHI primitives.
-// Cancellation drains genuine GPU/callback work; no RHI submission fence substitutes for GPU completion.
+// Orchestrates pitch-aware Terrain GPU readback through opaque consumer bindings.
+// Cancellation drains genuine GPU/callback work; GPU completion remains the retirement boundary.
 #include <Windows.h>
 #include <strsafe.h>
 #undef Yield
@@ -12,18 +12,15 @@
 #include "TerrainImageReadback.h"
 #include <MiniMapLib/Services/Map/Terrain/TerrainImage.h>
 #include <MiniMapLib/Services/Map/Native/RHITextureAcquisition.h>
-#include <MiniMapLib/Services/Map/Native/ReadbackFenceAccessor.h>
-#include <RHITransition.h>
 #include <atomic>
 #include <cstring>
 #include <exception>
 #include <limits>
 #include <utility>
-#include <Math/Float16.h>
 
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
-    /** Callback-owned RHI references and raw HDR rows; completion never releases ownership early. */
+    /** Callback-owned opaque RHI references and raw HDR rows; completion never releases ownership early. */
     struct TerrainImageReadback::State final
     {
         std::atomic<Status> Current{Status::Pending};
@@ -35,8 +32,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         std::atomic<bool> GpuCompletionAcknowledged{false};
         Native::TerrainReadbackAccess Access{};
         void* TargetResource = nullptr;
-        FTextureRHIRef Texture;
-        FRHIGPUTextureReadback* Readback = nullptr;
+        MiniMapLib::Services::Map::Native::NativeTextureReference Texture;
+        void* Readback = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         std::chrono::steady_clock::time_point ObservedGpuCompletion;
         double ReadbackLockMs = 0.0;
@@ -61,17 +58,11 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             std::terminate();
     }
 
-    /** Matches Building Map's immutable GPU-count initialization used by inline RHI fence operations. */
+    /** Initializes native GPU readback support through the consumer-owned Unreal adapter. */
     bool TerrainImageReadback::InitializeNativeCapture(const Native::TerrainReadbackAccess& access)
     {
-        if (!access.GetExplicitGpuCount)
-            return false;
-        const auto count = access.GetExplicitGpuCount(access.Context);
-        if (count == 0 || count > 8)
-            return false;
-        if (GNumExplicitGPUsForRendering == 0)
-            GNumExplicitGPUsForRendering = count;
-        return GNumExplicitGPUsForRendering == count;
+        return access.GpuReadback.IsComplete() &&
+            access.GpuReadback.InitializeNativeCapture(access.GpuReadback.Context);
     }
 
     /** Requires all allocation/copy/map/retirement operations before admitting asynchronous work. */
@@ -149,7 +140,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         try
         {
-            state_->Access.SubmitRenderCommand(state_->Access.Context, L"TerrainImageReadback",
+            state_->Access.GpuReadback.SubmitRenderCommand(state_->Access.GpuReadback.Context, L"TerrainImageReadback",
                 state_->CommandSpec, std::static_pointer_cast<void>(state_), &ExecuteSubmittedCommand);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             submissionCallMs_ += std::chrono::duration<double, std::milli>(
@@ -172,11 +163,11 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void TerrainImageReadback::ExecuteSubmittedCommand(const std::shared_ptr<void>& owner, void* commandList)
     {
         const auto state = std::static_pointer_cast<State>(owner);
-        Execute(state, *static_cast<FRHICommandListImmediate*>(commandList));
+        Execute(state, commandList);
     }
 
     /** Handles cancellation before copy, otherwise waits for the real copy fence before releasing resources. */
-    void TerrainImageReadback::Execute(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList)
+    void TerrainImageReadback::Execute(const std::shared_ptr<State>& state, void* commandList)
     {
         try
         {
@@ -192,11 +183,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             }
             else
             {
-                auto& memory = static_cast<FRHIGPUMemoryReadback&>(*state->Readback);
-                const auto& fence = MiniMapLib::Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memory);
-                if (!fence)
+                auto& readback = state->Access.GpuReadback;
+                if (!readback.HasReadbackFence(readback.Context, state->Readback))
                     state->Current.store(Status::Failed, std::memory_order_release);
-                else if (state->Readback->IsReady())
+                else if (readback.IsReadbackReady(readback.Context, state->Readback))
                 {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
                     state->ObservedGpuCompletion = std::chrono::steady_clock::now();
@@ -218,8 +208,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     }
 
     /** Submits a drain-only copy if needed, waits for its GPU fence, and releases it without mapping pixels. */
-    void TerrainImageReadback::ExecuteSynchronousRetirement(const std::shared_ptr<State>& state,
-        FRHICommandListImmediate& commandList)
+    void TerrainImageReadback::ExecuteSynchronousRetirement(const std::shared_ptr<State>& state, void* commandList)
     {
         if (!state->CopySubmitted)
             SubmitCopy(state, commandList);
@@ -232,57 +221,61 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     }
 
     /** Dispatches recorded RHI copy commands, waits on the GPU fence, then verifies IsReady(). */
-    bool TerrainImageReadback::WaitForGpuCopy(const std::shared_ptr<State>& state,
-        FRHICommandListImmediate& commandList)
+    bool TerrainImageReadback::WaitForGpuCopy(const std::shared_ptr<State>& state, void* commandList)
     {
         if (state->GpuCompletionAcknowledged.load(std::memory_order_acquire))
             return true;
         if (!state->Readback)
             return false;
-        auto& memory = static_cast<FRHIGPUMemoryReadback&>(*state->Readback);
-        const auto& fence = MiniMapLib::Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memory);
-        if (!fence)
+        auto& readback = state->Access.GpuReadback;
+        if (!readback.HasReadbackFence(readback.Context, state->Readback))
             return false;
-        if (!state->Access.FlushImmediate ||
-            !state->Access.FlushImmediate(state->Access.Context, &commandList))
+        if (!readback.FlushImmediate(readback.Context, commandList, 2, 0))
             return false;
-        state->Readback->Wait(commandList, state->Readback->GetLastCopyGPUMask());
-        if (!state->Readback->IsReady())
+        if (!readback.WaitForGpuCopy(readback.Context, commandList, state->Readback))
             return false;
         state->GpuCompletionAcknowledged.store(true, std::memory_order_release);
         return true;
     }
 
     /** Validates the requested native pixel format before allocating GPU staging storage. */
-    void TerrainImageReadback::SubmitCopy(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList)
+    void TerrainImageReadback::SubmitCopy(const std::shared_ptr<State>& state, void* commandList)
     {
-        if (!MiniMapLib::Services::Map::Native::RHITextureAcquisition::Acquire(state->TargetResource, state->Texture))
+        if (!MiniMapLib::Services::Map::Native::RHITextureAcquisition::Acquire(
+            state->TargetResource, state->Access.Texture, state->Texture))
         {
             Finish(state, Status::Failed);
             return;
         }
         state->TargetResource = nullptr;
-        const auto& description = state->Texture->GetDesc();
-        const EPixelFormat expectedFormat = state->FloatDepth ? PF_R32_FLOAT : PF_FloatRGBA;
-        if (description.Format != expectedFormat || description.NumSamples != 1 ||
-            description.Extent.X != static_cast<int32>(state->Width) ||
-            description.Extent.Y != static_cast<int32>(state->Height))
+        auto& readback = state->Access.GpuReadback;
+        MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription description{};
+        if (!readback.GetTextureDescription(readback.Context, state->Texture.Texture, description))
         {
             Finish(state, Status::Failed);
             return;
         }
-        void* storage = state->Access.Allocate(state->Access.Context,
-            sizeof(FRHIGPUTextureReadback), alignof(FRHIGPUTextureReadback));
+        const auto expectedFormat = state->FloatDepth ?
+            MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription::Format::R32Float :
+            MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription::Format::Rgba16Float;
+        if (description.PixelFormat != expectedFormat || description.SampleCount != 1 ||
+            description.Width != static_cast<std::int32_t>(state->Width) ||
+            description.Height != static_cast<std::int32_t>(state->Height))
+        {
+            Finish(state, Status::Failed);
+            return;
+        }
+        void* storage = readback.Allocate(readback.Context,
+            readback.ReadbackStorageSize, readback.ReadbackStorageAlignment);
         if (!storage)
         {
             Finish(state, Status::Failed);
             return;
         }
-        state->Readback = static_cast<FRHIGPUTextureReadback*>(
-            state->Access.ConstructReadback(state->Access.Context, storage));
+        state->Readback = readback.ConstructReadback(readback.Context, storage);
         if (!state->Readback)
         {
-            state->Access.Free(state->Access.Context, storage);
+            readback.Free(readback.Context, storage);
             Finish(state, Status::Failed);
             return;
         }
@@ -291,17 +284,17 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     }
 
     /** Reuses the proven native transitions and copy binding with this image's complete extent. */
-    void TerrainImageReadback::CopyWithTransitions(const std::shared_ptr<State>& state,
-        FRHICommandListImmediate& commandList)
+    void TerrainImageReadback::CopyWithTransitions(const std::shared_ptr<State>& state, void* commandList)
     {
-        auto* texture = state->Texture.GetReference();
-        const FRHITransitionInfo before(texture, ERHIAccess::SRVMask, ERHIAccess::CopySrc);
-        state->Access.TransitionResources(state->Access.Context, &commandList, &before, 1);
-        state->Access.CopyReadback(state->Access.Context, state->Readback,
-            reinterpret_cast<FRHICommandList*>(&commandList), texture, 0, 0, 0, 0,
+        auto& readback = state->Access.GpuReadback;
+        void* texture = state->Texture.Texture;
+        readback.TransitionTexture(readback.Context, commandList, texture,
+            MiniMapLib::Services::Map::Native::GpuReadbackTransition::ShaderResourceToCopySource);
+        readback.CopyReadback(readback.Context, state->Readback,
+            commandList, texture, 0, 0, 0, 0,
             static_cast<std::int32_t>(state->Width), static_cast<std::int32_t>(state->Height), 1);
-        const FRHITransitionInfo after(texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask);
-        state->Access.TransitionResources(state->Access.Context, &commandList, &after, 1);
+        readback.TransitionTexture(readback.Context, commandList, texture,
+            MiniMapLib::Services::Map::Native::GpuReadbackTransition::CopySourceToShaderResource);
     }
 
     /** Locks only a GPU-completed copy and performs pitched row memcpy while staging is mapped. */
@@ -310,10 +303,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         auto callStart = std::chrono::steady_clock::now();
 #endif
-        int32 pitch = 0;
-        int32 height = 0;
-        const auto* mapped = static_cast<const std::uint8_t*>(state->Access.LockReadback(
-            state->Access.Context, state->Readback, pitch, &height));
+        std::int32_t pitch = 0;
+        std::int32_t height = 0;
+        const auto* mapped = static_cast<const std::uint8_t*>(state->Access.GpuReadback.LockReadback(
+            state->Access.GpuReadback.Context, state->Readback, pitch, &height));
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         state->ReadbackLockMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - callStart).count();
@@ -332,7 +325,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             std::chrono::steady_clock::now() - callStart).count();
         callStart = std::chrono::steady_clock::now();
 #endif
-        state->Access.UnlockReadback(state->Access.Context, state->Readback);
+        state->Access.GpuReadback.UnlockReadback(state->Access.GpuReadback.Context, state->Readback);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         state->ReadbackUnlockMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - callStart).count();
@@ -380,11 +373,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         if (state->Readback)
         {
-            state->Access.DestroyReadback(state->Access.Context, state->Readback);
-            state->Access.Free(state->Access.Context, state->Readback);
+            state->Access.GpuReadback.DestroyReadback(state->Access.GpuReadback.Context, state->Readback);
+            state->Access.GpuReadback.Free(state->Access.GpuReadback.Context, state->Readback);
             state->Readback = nullptr;
         }
-        state->Texture.SafeRelease();
+        MiniMapLib::Services::Map::Native::RHITextureAcquisition::Release(
+            state->Access.Texture, state->Texture);
         state->TargetResource = nullptr;
         state->ResourcesRetired.store(true, std::memory_order_release);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -528,4 +522,5 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         return true;
     }
 }
+
 

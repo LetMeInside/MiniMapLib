@@ -64,7 +64,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             std::terminate();
     }
 
-    /** Converts the validated complete subsystem to the receiver expected by the resolved virtual entry. */
+    /** Converts the validated complete subsystem to the receiver expected by the resolved native interface entry. */
     void PrivateWorldNative::AdvancePartition(Native::WorldPartitionSubsystemHandle subsystem) const
     {
         auto* nativeSubsystem = static_cast<::UWorldPartitionSubsystem*>(subsystem.GetOpaque());

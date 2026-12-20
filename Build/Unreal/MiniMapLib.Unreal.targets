@@ -2,7 +2,6 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Target Name="ValidateMiniMapLibUnrealTargetProfile" BeforeTargets="ClCompile" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="'$(MiniMapLibUnrealTargetDefinitions)' == ''" Text="MiniMapLibUnrealTargetProfile must select a supported UE target profile." />
-    <Error Condition="'$(MiniMapLibBuildTargetProfile)' != '$(MiniMapLibUnrealTargetProfile)'" Text="MiniMapLibBuildTargetProfile and MiniMapLibUnrealTargetProfile must match." />
   </Target>
   <Target Name="PrepareMiniMapLibUnrealHeaders" BeforeTargets="ClCompile" Condition="'$(MiniMapLibUnrealPreparationEnabled)' == 'true' And '$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(MiniMapLibUnrealEngineRootNormalized)Engine\Build\Build.version')" Text="MiniMapLibUnrealEngineRoot must identify a prepared UE 5.6.1 source tree. Set MiniMapLibUnrealEngineRoot to the installed or prepared engine root." />

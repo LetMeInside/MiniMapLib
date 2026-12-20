@@ -6,8 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-class FRHICommandListImmediate;
-
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** One private native readback, advanced on the game thread with execution on the render thread.
@@ -27,7 +25,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         TerrainImageReadback(const TerrainImageReadback&) = delete;
         /** Prevents replacing outstanding callback state. */
         TerrainImageReadback& operator=(const TerrainImageReadback&) = delete;
-        /** Initializes existing RHI inline support from the authoritative native GPU count. */
+        /** Initializes the consumer's native GPU readback support before capture work begins. */
         static bool InitializeNativeCapture(const Native::TerrainReadbackAccess& access);
         /** Borrows a rooted opaque target; drainOnly omits CPU allocation but still requires a GPU copy. */
         bool Start(Native::ObjectHandleBase target, const Native::TerrainReadbackAccess& access,
@@ -75,20 +73,19 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Checks exactly the bindings required by this readback before any copy is accepted. */
         static bool HasNativeBindings(const Native::TerrainReadbackAccess& access);
         /** Performs one copy or GPU completion poll, preserving uncertain native ownership on failure. */
-        static void Execute(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList);
+        static void Execute(const std::shared_ptr<State>& state, void* commandList);
         /** Re-enters the retained readback state from the host-owned native render command. */
         static void ExecuteSubmittedCommand(const std::shared_ptr<void>& owner, void* commandList);
         /** Waits and retires an accepted GPU copy only for explicit lifecycle teardown. */
-        static void ExecuteSynchronousRetirement(const std::shared_ptr<State>& state,
-            FRHICommandListImmediate& commandList);
+        static void ExecuteSynchronousRetirement(const std::shared_ptr<State>& state, void* commandList);
         /** Acquires the texture, validates its expected format/dimensions/samples and builds readback. */
-        static void SubmitCopy(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList);
+        static void SubmitCopy(const std::shared_ptr<State>& state, void* commandList);
         /** Applies established shader-resource/copy-source transitions around the native texture copy. */
-        static void CopyWithTransitions(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList);
+        static void CopyWithTransitions(const std::shared_ptr<State>& state, void* commandList);
         /** Maps only after a real nonnull GPU fence acknowledges completion; always unmaps acquired storage. */
         static void CopyCompletedPixels(const std::shared_ptr<State>& state);
         /** Blocks on the accepted GPU copy fence only when synchronous teardown was explicitly requested. */
-        static bool WaitForGpuCopy(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList);
+        static bool WaitForGpuCopy(const std::shared_ptr<State>& state, void* commandList);
         /** Copies pitched RGBA16F color or R32F device depth into owned CPU storage. */
         static bool CopyRows(const std::shared_ptr<State>& state, const std::uint8_t* mapped,
             std::int32_t pitchPixels, std::int32_t bufferHeight);

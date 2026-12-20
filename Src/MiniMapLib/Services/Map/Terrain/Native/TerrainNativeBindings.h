@@ -2,12 +2,15 @@
 // Contracts describe borrowed bindings and native hook ownership without assuming an engine ABI.
 #pragma once
 
+#include <MiniMapLib/Services/Map/Native/NativeGpuReadbackBindings.h>
+
 #include <cstdint>
 #include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
+#include <MiniMapLib/Services/Map/Native/NativeTextureReference.h>
 #include "TerrainNativeHandles.h"
 
 namespace MiniMapLib::Services::Map::Terrain::Native
@@ -315,54 +318,27 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         FlushFunction FlushRequest = nullptr;
     };
 
-    /** Supplies resolved render-target and RHI readback operations from the host.
-     * The host owns native address resolution and allocator pairing; the Terrain implementation
-     * retains render-command sequencing, transitions, completion checks, extraction, and retirement.
+    /** Supplies the target-resource query and common opaque GPU readback operations from the host.
+     * The host owns native address resolution, native layouts and allocator pairing; Terrain retains
+     * scheduling, transition ordering, completion policy, extraction, and retirement.
      * Context and every callback must remain valid until all submitted render callbacks are destroyed.
      */
     struct TerrainReadbackAccess final
     {
         using AvailabilityQuery = bool (*)(void* context);
         using TargetResourceQuery = void* (*)(void* context, ObjectHandleBase target);
-        using GpuCountQuery = std::uint32_t (*)(void* context);
-        using AllocateFunction = void* (*)(void* context, std::size_t size, std::uint32_t alignment);
-        using FreeFunction = void (*)(void* context, void* allocation);
-        using ConstructFunction = void* (*)(void* context, void* storage);
-        using DestroyFunction = void (*)(void* context, void* readback);
-        using CopyFunction = void (*)(void* context, void* readback, void* commandList, void* texture,
-            std::int32_t sourceX, std::int32_t sourceY, std::int32_t sourceZ, std::uint32_t mipIndex,
-            std::int32_t width, std::int32_t height, std::int32_t depth);
-        using LockFunction = void* (*)(void* context, void* readback, std::int32_t& pitchPixels,
-            std::int32_t* bufferHeight);
-        using UnlockFunction = void (*)(void* context, void* readback);
-        using TransitionFunction = void (*)(void* context, void* commandList,
-            const void* transitionInfo, std::int32_t transitionCount);
-        using FlushFunction = bool (*)(void* context, void* commandList);
-        using RenderCommand = void (*)(const std::shared_ptr<void>& owner, void* commandList);
-        using SubmitFunction = void (*)(void* context, const wchar_t* name,
-            std::uint32_t& commandSpec, std::shared_ptr<void> owner, RenderCommand command);
 
         void* Context = nullptr;
         AvailabilityQuery IsAvailable = nullptr;
         TargetResourceQuery GetTargetResource = nullptr;
-        GpuCountQuery GetExplicitGpuCount = nullptr;
-        AllocateFunction Allocate = nullptr;
-        FreeFunction Free = nullptr;
-        ConstructFunction ConstructReadback = nullptr;
-        DestroyFunction DestroyReadback = nullptr;
-        CopyFunction CopyReadback = nullptr;
-        LockFunction LockReadback = nullptr;
-        UnlockFunction UnlockReadback = nullptr;
-        TransitionFunction TransitionResources = nullptr;
-        FlushFunction FlushImmediate = nullptr;
-        SubmitFunction SubmitRenderCommand = nullptr;
+        MiniMapLib::Services::Map::Native::NativeTextureAccess Texture{};
+        MiniMapLib::Services::Map::Native::NativeGpuReadbackBindings GpuReadback{};
 
         /** Reports whether every operation required by this readback path is bound. */
         bool IsComplete() const noexcept
         {
-            return IsAvailable && IsAvailable(Context) && GetTargetResource && GetExplicitGpuCount && Allocate && Free && ConstructReadback &&
-                DestroyReadback && CopyReadback && LockReadback && UnlockReadback && TransitionResources &&
-                FlushImmediate && SubmitRenderCommand;
+            return IsAvailable && IsAvailable(Context) && GetTargetResource && Texture.IsComplete() &&
+                GpuReadback.IsComplete();
         }
     };
 

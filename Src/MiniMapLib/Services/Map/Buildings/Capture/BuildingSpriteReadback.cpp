@@ -1,4 +1,4 @@
-// Implements nonblocking GPU readback with typed RHI ownership and packed CPU rows.
+// Orchestrates nonblocking GPU readback through opaque consumer bindings and packed CPU rows.
 
 #include <Windows.h>
 #include <strsafe.h>
@@ -13,11 +13,6 @@
 #include "BuildingSpriteReadback.h"
 #include "BuildingSpriteReadbackPixelRows.h"
 #include <MiniMapLib/Services/Map/Native/RHITextureAcquisition.h>
-#include <MiniMapLib/Services/Map/Native/ReadbackFenceAccessor.h>
-
-#include <RHIResources.h>
-#include <RHITransition.h>
-#include "Generated/Unreal/RHIGPUReadbackCompat.h"
 
 #include <atomic>
 
@@ -45,8 +40,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		std::atomic<bool> GpuCompletionAcknowledged{false};
 		BuildingSpriteReadbackBindings Bindings;
 		void* RenderTargetResource = nullptr;
-		FTextureRHIRef Texture;
-		FRHIGPUTextureReadback* Readback = nullptr;
+		MiniMapLib::Services::Map::Native::NativeTextureReference Texture;
+		void* Readback = nullptr;
 		std::vector<std::uint16_t> PackedPixels;
 		std::uint32_t CommandSpec = 0;
 	};
@@ -54,7 +49,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	/** Validates and snapshots the immutable native GPU count before BM-07 RHI work. */
 	bool BuildingSpriteReadback::InitializeNativeCapture(const BuildingSpriteReadbackBindings& bindings)
 	{
-		return bindings.IsComplete() && bindings.InitializeGpuCount(bindings.Context);
+		return bindings.IsComplete() && bindings.Readback.InitializeNativeCapture(bindings.Readback.Context);
 	}
 
 	/** Gets the borrowed resource on the game thread while the renderer retains the target. */
@@ -123,8 +118,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const std::shared_ptr<State> callbackState = state_;
 		try
 		{
-			bindings.SubmitRenderCommand(
-				bindings.Context,
+			bindings.Readback.SubmitRenderCommand(
+				bindings.Readback.Context,
 				L"BuildingMapReadback",
 				state_->CommandSpec,
 				callbackState,
@@ -143,13 +138,13 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const std::shared_ptr<void>& owner, void* commandList)
 	{
 		const std::shared_ptr<State> state = std::static_pointer_cast<State>(owner);
-		ExecuteReadbackCommand(state, *static_cast<FRHICommandListImmediate*>(commandList));
+		ExecuteReadbackCommand(state, commandList);
 	}
 
 	/** Runs the initial copy or one later completion poll on the render thread. */
 	void BuildingSpriteReadback::ExecuteReadbackCommand(
 		const std::shared_ptr<BuildingSpriteReadback::State>& state,
-		FRHICommandListImmediate& commandList)
+		void* commandList)
 	{
 		if (!state->Bindings.IsComplete())
 		{
@@ -170,12 +165,14 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			else if (state->Submission.load(std::memory_order_acquire) == State::CopySubmission::Submitted &&
 				state->Readback)
 			{
-				if (!GetReadbackFence(state->Readback))
+				if (!state->Bindings.Readback.HasReadbackFence(
+					state->Bindings.Readback.Context, state->Readback))
 				{
 					// An absent fence cannot prove copy completion; retain both native owners in failed state.
 					state->Current.store(Status::Failed, std::memory_order_release);
 				}
-				else if (HasCompletedGpuCopy(state->Readback))
+				else if (state->Bindings.Readback.IsReadbackReady(
+					state->Bindings.Readback.Context, state->Readback))
 				{
 					state->GpuCompletionAcknowledged.store(true, std::memory_order_release);
 					if (state->Discard.load(std::memory_order_acquire))
@@ -201,7 +198,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	/** Submits a drain-only copy if needed, waits for its real GPU fence, and releases without mapping. */
 	void BuildingSpriteReadback::ExecuteSynchronousRetirement(
 		const std::shared_ptr<State>& state,
-		FRHICommandListImmediate& commandList)
+		void* commandList)
 	{
 		state->Discard.store(true, std::memory_order_release);
 		if (state->Submission.load(std::memory_order_acquire) == State::CopySubmission::NotAttempted)
@@ -223,13 +220,13 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		state->Current.store(Status::Failed, std::memory_order_release);
 	}
 
-	/** Acquires the handed-off resource's typed RHI reference and issues its fenced copy. */
+	/** Acquires the handed-off resource's opaque RHI reference and issues its fenced copy. */
 	void BuildingSpriteReadback::SubmitTextureCopy(
 		const std::shared_ptr<State>& state,
-		FRHICommandListImmediate& commandList)
+		void* commandList)
 	{
 		if (!MiniMapLib::Services::Map::Native::RHITextureAcquisition::Acquire(
-			state->RenderTargetResource, state->Texture))
+			state->RenderTargetResource, state->Bindings.Texture, state->Texture))
 		{
 			state->RenderTargetResource = nullptr;
 			RetireReadbackObjects(state);
@@ -238,16 +235,19 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			return;
 		}
 		state->RenderTargetResource = nullptr;
-		FRHITexture* texture = state->Texture.GetReference();
-		if (!IsCaptureTextureValid(texture))
+		auto& readback = state->Bindings.Readback;
+		MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription description{};
+		if (!readback.GetTextureDescription(readback.Context, state->Texture.Texture, description) ||
+			description.PixelFormat != MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription::Format::Rgba16Float ||
+			description.SampleCount != 1 || description.Width != 256 || description.Height != 256)
 		{
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
 			state->Current.store(Status::Failed, std::memory_order_release);
 			return;
 		}
-		void* storage = state->Bindings.Allocate(state->Bindings.Context,
-			sizeof(FRHIGPUTextureReadback), alignof(FRHIGPUTextureReadback));
+		void* storage = readback.Allocate(readback.Context,
+			readback.ReadbackStorageSize, readback.ReadbackStorageAlignment);
 		if (!storage)
 		{
 			RetireReadbackObjects(state);
@@ -255,84 +255,51 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			state->Current.store(Status::Failed, std::memory_order_release);
 			return;
 		}
-		state->Readback = static_cast<FRHIGPUTextureReadback*>(
-			state->Bindings.ConstructReadback(state->Bindings.Context, storage));
+		state->Readback = readback.ConstructReadback(readback.Context, storage);
 		if (!state->Readback)
 		{
-			state->Bindings.Free(state->Bindings.Context, storage);
+			readback.Free(readback.Context, storage);
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
 			state->Current.store(Status::Failed, std::memory_order_release);
 			return;
 		}
-		SubmitCopyWithTransitions(state, commandList, texture);
+		SubmitCopyWithTransitions(state, commandList, state->Texture.Texture);
 		state->Submission.store(State::CopySubmission::Submitted, std::memory_order_release);
-	}
-
-	/** Validates the acquired float render target against the fixed 256-square capture contract. */
-	bool BuildingSpriteReadback::IsCaptureTextureValid(const FRHITexture* texture)
-	{
-		if (texture == nullptr)
-		{
-			return false;
-		}
-		const FRHITextureDesc& description = texture->GetDesc();
-		return description.Format == PF_FloatRGBA && description.NumSamples == 1 &&
-			description.Extent.X == 256 && description.Extent.Y == 256;
 	}
 
 	/** Applies the demonstrated shader-resource/copy-source transitions around the GPU copy. */
 	void BuildingSpriteReadback::SubmitCopyWithTransitions(
 		const std::shared_ptr<State>& state,
-		FRHICommandListImmediate& commandList,
-		FRHITexture* texture)
+		void* commandList,
+		void* texture)
 	{
-		const FRHITransitionInfo before(texture, ERHIAccess::SRVMask, ERHIAccess::CopySrc);
+		auto& readback = state->Bindings.Readback;
 		// A transition or copy may have been recorded even if the native call fails to return normally.
 		state->Submission.store(State::CopySubmission::Attempted, std::memory_order_release);
-		// PDB evidence records Immediate-to-CommandList at +0; UE 5.6.1 declares the public nonvirtual base chain through ComputeCommandList.
-		state->Bindings.TransitionResources(state->Bindings.Context,
-			reinterpret_cast<FRHIComputeCommandList*>(&commandList), &before, 1);
-		state->Bindings.CopyReadback(state->Bindings.Context, state->Readback,
-			reinterpret_cast<FRHICommandList*>(&commandList), texture, 0, 0, 0, 0, 256, 256, 1);
-		const FRHITransitionInfo after(texture, ERHIAccess::CopySrc, ERHIAccess::SRVMask);
-		state->Bindings.TransitionResources(state->Bindings.Context,
-			reinterpret_cast<FRHIComputeCommandList*>(&commandList), &after, 1);
-	}
-
-	/** Reads the protected fence through the member pointer declared by ReadbackFenceAccessor. */
-	FRHIGPUFence* BuildingSpriteReadback::GetReadbackFence(FRHIGPUTextureReadback* readback)
-	{
-		if (!readback)
-		{
-			return nullptr;
-		}
-		FRHIGPUMemoryReadback& memoryReadback = *readback;
-		return MiniMapLib::Services::Map::Native::ReadbackFenceAccessor::GetFenceReference(memoryReadback).GetReference();
-	}
-
-	/** Requires an existing native fence, then delegates pending-write and poll checks to UE IsReady(). */
-	bool BuildingSpriteReadback::HasCompletedGpuCopy(FRHIGPUTextureReadback* readback)
-	{
-		return GetReadbackFence(readback) != nullptr && readback->IsReady();
+		readback.TransitionTexture(readback.Context, commandList, texture,
+			MiniMapLib::Services::Map::Native::GpuReadbackTransition::ShaderResourceToCopySource);
+		readback.CopyReadback(readback.Context, state->Readback, commandList, texture,
+			0, 0, 0, 0, 256, 256, 1);
+		readback.TransitionTexture(readback.Context, commandList, texture,
+			MiniMapLib::Services::Map::Native::GpuReadbackTransition::CopySourceToShaderResource);
 	}
 
 	/** Dispatches recorded RHI copy commands, waits on UE's GPU fence, then verifies IsReady(). */
 	bool BuildingSpriteReadback::WaitForGpuCopy(
 		const std::shared_ptr<State>& state,
-		FRHICommandListImmediate& commandList)
+		void* commandList)
 	{
-		if (!state->Readback || !GetReadbackFence(state->Readback))
+		auto& readback = state->Bindings.Readback;
+		if (!state->Readback || !readback.HasReadbackFence(readback.Context, state->Readback))
 		{
 			return false;
 		}
-		if (!state->Bindings.IsComplete())
+		if (!readback.FlushImmediate(readback.Context, commandList, 2, 0))
 		{
 			return false;
 		}
-		state->Bindings.FlushImmediate(state->Bindings.Context, &commandList, 2, 0);
-		state->Readback->Wait(commandList, state->Readback->GetLastCopyGPUMask());
-		return state->Readback->IsReady();
+		return readback.WaitForGpuCopy(readback.Context, commandList, state->Readback);
 	}
 
 	/** Locks completed staging data, validates row geometry, copies pixels, and unmaps before retirement. */
@@ -341,7 +308,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		int32_t rowPitchPixels = 0;
 		int32_t bufferHeight = 0;
 		const auto* mapped = static_cast<const std::uint8_t*>(
-			state->Bindings.LockReadback(state->Bindings.Context, state->Readback, rowPitchPixels, &bufferHeight));
+			state->Bindings.Readback.LockReadback(state->Bindings.Readback.Context,
+				state->Readback, rowPitchPixels, &bufferHeight));
 		if (!mapped)
 		{
 			// IsReady proved GPU copy completion; a null Lock result established that no mapping was acquired.
@@ -352,13 +320,13 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		if (!CopyPackedRows(state, mapped, rowPitchPixels, bufferHeight))
 		{
-			state->Bindings.UnlockReadback(state->Bindings.Context, state->Readback);
+			state->Bindings.Readback.UnlockReadback(state->Bindings.Readback.Context, state->Readback);
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
 			state->Current.store(Status::Failed, std::memory_order_release);
 			return;
 		}
-		state->Bindings.UnlockReadback(state->Bindings.Context, state->Readback);
+		state->Bindings.Readback.UnlockReadback(state->Bindings.Readback.Context, state->Readback);
 		CompleteReadback(state);
 	}
 
@@ -387,11 +355,12 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		if (state->Readback)
 		{
 			void* storage = state->Readback;
-			state->Bindings.DestroyReadback(state->Bindings.Context, state->Readback);
-			state->Bindings.Free(state->Bindings.Context, storage);
+			state->Bindings.Readback.DestroyReadback(state->Bindings.Readback.Context, state->Readback);
+			state->Bindings.Readback.Free(state->Bindings.Readback.Context, storage);
 			state->Readback = nullptr;
 		}
-		state->Texture.SafeRelease();
+		MiniMapLib::Services::Map::Native::RHITextureAcquisition::Release(
+			state->Bindings.Texture, state->Texture);
 	}
 
 	/** Publishes callback completion after all callback reads and writes have ended. */

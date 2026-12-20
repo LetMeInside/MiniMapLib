@@ -5,8 +5,9 @@
     <MiniMapLibUnrealEngineRoot Condition="'$(MiniMapLibUnrealEngineRoot)' == ''">$(ProgramW6432)\Epic Games\UE_5.6\</MiniMapLibUnrealEngineRoot>
     <MiniMapLibUnrealEngineRootNormalized>$([MSBuild]::NormalizeDirectory('$(MiniMapLibUnrealEngineRoot)'))</MiniMapLibUnrealEngineRootNormalized>
     <MiniMapLibUnrealPreparationEnabled Condition="'$(MiniMapLibUnrealPreparationEnabled)' == ''">true</MiniMapLibUnrealPreparationEnabled>
+    <MiniMapLibUnrealUhtTargetName Condition="'$(MiniMapLibUnrealUhtTargetName)' == '' And '$(MiniMapLibBuildEngineProfile)' == 'CSS-5.6.1-css-87' And '$(MiniMapLibUnrealTargetProfile)' == 'EditorDevelopment'">UnrealEditor</MiniMapLibUnrealUhtTargetName>
+    <MiniMapLibUnrealUhtTargetName Condition="'$(MiniMapLibUnrealUhtTargetName)' == '' And '$(MiniMapLibBuildEngineProfile)' == 'CSS-5.6.1-css-87'">FactoryGameEGS</MiniMapLibUnrealUhtTargetName>
     <MiniMapLibUnrealUhtTargetName Condition="'$(MiniMapLibUnrealUhtTargetName)' == ''">UnrealGame</MiniMapLibUnrealUhtTargetName>
-    <MiniMapLibUnrealTargetProfile Condition="'$(MiniMapLibUnrealTargetProfile)' == ''">GameShipping</MiniMapLibUnrealTargetProfile>
     <MiniMapLibUnrealGeneratedHeaderPath Condition="'$(MiniMapLibUnrealGeneratedHeaderPath)' == ''">$(IntDir)Generated\Unreal\RHIGPUReadbackCompat.h</MiniMapLibUnrealGeneratedHeaderPath>
     <MiniMapLibUnrealRhiIncludeDirectories>$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RHI\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\AutoRTFM\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RenderCore\Public</MiniMapLibUnrealRhiIncludeDirectories>
     <MiniMapLibUnrealGeneratedIncludeRoot Condition="'$(MiniMapLibUnrealGeneratedIncludeRoot)' == ''">$(MiniMapLibUnrealEngineRootNormalized)Engine\Intermediate\Build\Win64\$(MiniMapLibUnrealUhtTargetName)\Inc</MiniMapLibUnrealGeneratedIncludeRoot>

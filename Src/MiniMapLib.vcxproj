@@ -237,6 +237,8 @@
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\WorldPartitionUnregistration.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageReadback.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Native\RHITextureAcquisition.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\NativeTextureReference.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Native\NativeGpuReadbackBindings.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Native\NativeOrthographicRenderer.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Native\ReadbackFenceAccessor.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Native\ReadbackUEConfiguration.h" />

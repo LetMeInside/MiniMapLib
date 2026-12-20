@@ -7,11 +7,6 @@
 #include <memory>
 #include <vector>
 
-class FRHICommandListImmediate;
-class FRHIGPUFence;
-class FRHIGPUTextureReadback;
-class FRHITexture;
-
 namespace MiniMapLib::Services::Map::Buildings::Capture
 {
 	/** Borrows the renderer-rooted target RHI texture and owns one readback until pixels are copied or retirement is uncertain.
@@ -69,32 +64,24 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		/** Converts the host's opaque callback ownership and command list into the typed execution call. */
 		static void ExecuteSubmittedReadbackCommand(const std::shared_ptr<void>& owner, void* commandList);
 		/** Performs the copy or completion-poll operation inside one render callback. */
-		static void ExecuteReadbackCommand(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList);
+		static void ExecuteReadbackCommand(const std::shared_ptr<State>& state, void* commandList);
 		/** Submits a drain-only copy if needed and waits for its actual GPU readback fence. */
 		static void ExecuteSynchronousRetirement(
 			const std::shared_ptr<State>& state,
-			FRHICommandListImmediate& commandList);
-		/** Acquires the typed RHI reference and submits the asynchronous texture copy. */
-		static void SubmitTextureCopy(const std::shared_ptr<State>& state, FRHICommandListImmediate& commandList);
+			void* commandList);
+		/** Acquires an opaque host-owned texture reference and submits the asynchronous copy. */
+		static void SubmitTextureCopy(const std::shared_ptr<State>& state, void* commandList);
 		/** Polls the GPU fence and copies validated mapped rows into packed CPU storage. */
 		static void PollAndCopyPixels(const std::shared_ptr<State>& state);
 		/** Releases mapped storage and destroys the readback after verified completion. */
 		static void CompleteReadback(const std::shared_ptr<State>& state);
-		/** Checks the expected floating, single-sample capture texture and dimensions. */
-		static bool IsCaptureTextureValid(const FRHITexture* texture);
-		/** Returns the native readback fence without exposing its protected member to callers. */
-		static FRHIGPUFence* GetReadbackFence(FRHIGPUTextureReadback* readback);
-		/** Requires a non-null native fence before using UE's pending-write and polling checks. */
-		static bool HasCompletedGpuCopy(FRHIGPUTextureReadback* readback);
-		/** Waits on the readback fence and confirms UE reports the copy ready. */
-		static bool WaitForGpuCopy(
-			const std::shared_ptr<State>& state,
-			FRHICommandListImmediate& commandList);
+		/** Waits on the native readback fence and confirms the host reports the copy ready. */
+		static bool WaitForGpuCopy(const std::shared_ptr<State>& state, void* commandList);
 		/** Applies required copy-source transitions and submits one GPU readback copy. */
 		static void SubmitCopyWithTransitions(
 			const std::shared_ptr<State>& state,
-			FRHICommandListImmediate& commandList,
-			FRHITexture* texture);
+			void* commandList,
+			void* texture);
 		/** Copies pitch-aware mapped rows into the owned packed RGBA16F vector. */
 		static bool CopyPackedRows(
 			const std::shared_ptr<State>& state,
