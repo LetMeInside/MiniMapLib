@@ -28,7 +28,7 @@ namespace MiniMapLib
 {
 	/** Owns integrated mapping services and applies their shared lifecycle policy.
 	 * The object is stationary and must outlive all borrowed service references.
-	 * The host supplies game-specific values and native integration; Library owns
+	 * The host supplies consumer-specific values and native integration; Library owns
 	 * service installation, progression, retirement and shared cache coordination.
 	 */
 	class Library final

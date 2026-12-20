@@ -15,7 +15,7 @@ namespace MiniMapLib::Native
         std::uint16_t Alignment = 0;
     };
 
-    /** Carries binary-validated renderer layout facts from the game-specific resolver. */
+    /** Carries binary-validated renderer layout facts from the consumer resolver. */
     struct RendererAbiLayout
     {
         std::uint16_t SceneViewInitOptionsSize = 0;
@@ -67,7 +67,7 @@ namespace MiniMapLib::Native
 
     using NativeRendererMemoryAllocateFunction = void* (*)(std::size_t, std::uint32_t);
 
-    /** Supplies resolved game addresses and ABI facts without importing MiniMap fingerprint types. */
+    /** Supplies resolved executable addresses and ABI facts without importing consumer fingerprint types. */
     struct NativeOrthographicRendererBindings final
     {
         using RenderTargetBaseQuery = void* (*)(void* renderTargetResource) noexcept;

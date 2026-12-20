@@ -1011,7 +1011,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			Visuals::BuildingSplineSurfaceRenderInput& output);
 
 		/** Copies a valid neutral XYZW quaternion into a generic numerical transform.
-		 * @param rotation Preconverted component quaternion from game-specific acquisition.
+		 * @param rotation Preconverted component quaternion from consumer acquisition.
 		 * @param output Receives the numerical component transform rotation.
 		 * @return True when the quaternion is finite and unit length within renderer tolerance.
 		 */

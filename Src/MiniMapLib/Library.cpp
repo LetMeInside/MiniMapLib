@@ -137,7 +137,7 @@ namespace MiniMapLib
 		return accepted;
 	}
 
-	/** Starts capture only after the host has resolved game-specific dimensions and prerequisites. */
+	/** Starts capture only after the host has resolved consumer-specific dimensions and prerequisites. */
 	bool Library::StartBuildingGameplaySession(double mapWidthMapUnits, double mapHeightMapUnits)
 	{
 		return _state->_buildings &&

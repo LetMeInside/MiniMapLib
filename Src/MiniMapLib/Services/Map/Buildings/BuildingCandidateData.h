@@ -58,7 +58,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		Complete
 	};
 
-	/** Describes the neutral sprite drawing pass without assigning game-specific policy meaning. */
+	/** Describes the neutral sprite drawing pass without assigning consumer policy meaning. */
 	enum class BuildingCandidateSpritePass : std::uint8_t
 	{
 		/** Pass classification is unresolved and authorizes no default rendering pass. */
@@ -138,7 +138,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		/** Known neutral source shape, or Unknown while source classification is unresolved. */
 		BuildingCandidateSourceKind kind = BuildingCandidateSourceKind::Unknown;
 
-		/** Sprite pass supplied by the game-specific producer; Unknown authorizes no default pass. */
+		/** Sprite pass supplied by consumer data; Unknown authorizes no default pass. */
 		BuildingCandidateSpritePass spritePass = BuildingCandidateSpritePass::Unknown;
 
 		/** Neutral direct policy-table index for a positively classified spline; zero is unresolved. */

@@ -80,7 +80,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		 * @param spriteCaptureDensityPixelsPerMapUnit Sprite capture pixels per map unit, independent of Section image resolution.
 		 * @param cacheRoot Absolute application-wide MiniMap/Cache directory.
 		 * @param splinePolicies Direct-indexed policies with reserved entry zero.
-		 * @param collectorFactory Plugin-supplied creator for game-specific collector implementations.
+		 * @param collectorFactory Consumer-supplied creator for collector implementations.
 		 * @param captureBindings Host supplied native operations retained through renderer retirement.
 		 * @param textures Host texture backend used for atlas publication.
 		 * @param log Host logger used for existing diagnostics.
@@ -299,7 +299,7 @@ namespace MiniMapLib::Services::Map::Buildings
 
 		/**
 		 * Validates and reconciles a half-open Section grid range, optionally submitting its exact rectangle.
-		 * No game-specific acquisition padding is added; the collector owns discovery policy.
+		 * No consumer-specific acquisition padding is added; the collector owns discovery policy.
 		 * @param viewportHandle Registered viewport whose collector receives the request.
 		 * @param firstGridX Inclusive first grid column.
 		 * @param firstGridY Inclusive first grid row.

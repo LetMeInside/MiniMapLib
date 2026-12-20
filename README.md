@@ -2,20 +2,20 @@
 
 ![MiniMapLib Dynamic World Mapping promotional banner](Docs/Images/MiniMapLib-Banner.jpg)
 
-MiniMapLib is source-available C++ technology for dynamic world mapping. It gives a game team control over how live buildings, infrastructure and terrain become map images or viewport geometry.
+MiniMapLib is source-available C++ technology for dynamic world mapping. It gives Unreal Engine teams control over how live building, infrastructure and terrain data become map images or viewport geometry.
 
 [Technical documentation](Docs/README.md) · [Source build](Docs/Build.md) · [Integration and evaluation](Docs/Integration.md) · [Commercial licensing](#commercial-and-evaluation-licensing)
 
 ## See the technology in action
 
-These videos demonstrate the mapping technology through the MiniMap and MainMap integrations for StarRupture. They show library capabilities alongside host-provided game data, native integration, and presentation.
+These videos show example consumer integrations of the mapping technology. They combine library capabilities with host-provided world data, native integration, and presentation.
 
-| MiniMap Showcase | MainMap Showcase |
+| Local Map Showcase | World Map Showcase |
 | :---: | :---: |
-| [![Watch the MiniMap Showcase, illustrated with a local map overlay](Docs/Images/MiniMapLib-MiniMap-Showcase.jpg)](https://www.youtube.com/watch?v=YOeobJEK2S4) | [![Watch the MainMap Showcase, illustrated with a world map interface](Docs/Images/MiniMapLib-MainMap-Showcase.jpg)](https://www.youtube.com/watch?v=c1P9LzkxvQ4) |
-| [Watch MiniMap Showcase on YouTube](https://www.youtube.com/watch?v=YOeobJEK2S4) | [Watch MainMap Showcase on YouTube](https://www.youtube.com/watch?v=c1P9LzkxvQ4) |
+| [![Watch the local map showcase, illustrated with a minimap overlay](Docs/Images/MiniMapLib-MiniMap-Showcase.jpg)](https://www.youtube.com/watch?v=YOeobJEK2S4) | [![Watch the world map showcase, illustrated with a map interface](Docs/Images/MiniMapLib-MainMap-Showcase.jpg)](https://www.youtube.com/watch?v=c1P9LzkxvQ4) |
+| [Watch local map showcase on YouTube](https://www.youtube.com/watch?v=YOeobJEK2S4) | [Watch world map showcase on YouTube](https://www.youtube.com/watch?v=c1P9LzkxvQ4) |
 
-The graphics are illustrative promotional artwork based on MiniMapLib's mapping technology and the StarRupture integrations. The technical documentation defines the verified capabilities, supported configurations, and evaluation scope.
+The graphics are illustrative promotional artwork based on MiniMapLib's mapping technology and example consumer integrations. The technical documentation defines the verified capabilities, supported configurations, and evaluation scope.
 
 ## Mapping capabilities
 
@@ -31,13 +31,9 @@ The graphics are illustrative promotional artwork based on MiniMapLib's mapping 
 
 The infographic summarizes mapping capabilities conceptually. See the [integration contracts](Docs/Integration.md) for native binding requirements and host responsibilities.
 
-## Source integration and current limitations
+## Source integration
 
-Build the Windows x64 static library with Visual Studio 2022, MSVC v143, C++20 and prepared Unreal Engine 5.6.1 inputs. Integration is through the existing C++ source contracts. A host supplies game data, native bindings, lifecycle dispatch and presentation services. Licensed source enables adaptation and maintenance within the applicable terms. [Source build](Docs/Build.md) · [Integration and evaluation](Docs/Integration.md)
-
-MiniMap for StarRupture is the first source consumer. It supplies StarRupture and ModLoader integration, generated-SDK native callbacks, metadata resolution and lifecycle dispatch for the library-owned Building sprite renderer and readback. MainMap demonstrates consumption of MiniMap's external BuildingMap image ABI. A native Unreal reference integration and standalone SDK distribution are development targets. [Technical documentation](Docs/README.md)
-
-Current source-build evidence covers Windows x64 with MSVC v143 and prepared Unreal Engine 5.6.1 inputs. Native capture requires host-provided operations compatible with the executable and engine build. See [known limits](Docs/Integration.md#known-limits) for evaluation scope and resource lifetime constraints.
+Build the Windows x64 static library with Visual Studio 2022, MSVC v143, C++20 and prepared compatible Unreal Engine 5.6.1 inputs. MiniMapLib provides reusable Building rendering and readback, Terrain capture, and host-facing C++ contracts; consumers supply world data, native bindings, capture metadata, lifecycle dispatch and presentation adapters compatible with their executable and Unreal Engine distribution. Licensed source enables adaptation and maintenance under the applicable terms. See the [source build](Docs/Build.md), [integration requirements](Docs/Integration.md), and [technical documentation](Docs/README.md).
 
 ## Commercial and evaluation licensing
 
@@ -50,3 +46,7 @@ Standalone redistribution or resale requires separate written authorization. App
 Contributions are welcome subject to review. External copyrightable contributions require explicit agreement to the [MiniMapLib Contributor Assignment and License Agreement](CLA.md) and an appropriately executed written copyright assignment before merge. See [CONTRIBUTING.md](CONTRIBUTING.md) for the limited contribution permission, execution requirements and submission process.
 
 See [versioning](Docs/Versioning.md) for the library's versioning policy.
+
+## Discord Community
+
+Join the [MiniMapLib & Mods Discord community](https://discord.gg/ah4ezwnW97) for technical support, development discussions, feature suggestions and project announcements.

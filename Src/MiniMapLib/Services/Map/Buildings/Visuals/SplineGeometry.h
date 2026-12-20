@@ -22,7 +22,7 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 		Cubic
 	};
 
-	/** Reports numerical input and preparation failures without game-specific source status. */
+	/** Reports numerical input and preparation failures without consumer source status. */
 	enum class SplineNumericalIssue : std::uint8_t
 	{
 		None,

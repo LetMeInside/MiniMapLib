@@ -14,4 +14,4 @@ Unblock-File .\Tests\BuildingSpriteReadback\Run-BuildingSpriteReadbackRowsTests.
 .\Tests\BuildingSpriteReadback\Run-BuildingSpriteReadbackRowsTests.ps1 -Configuration Release
 ```
 
-The runner builds `BuildingSpriteReadbackRowsTests.vcxproj`, executes the resulting test binary, and returns a failing exit code if either step fails. The project uses the existing MSVC v143 toolset and C++20. CI runs both configurations after the Release library build and before the MiniMap host build.
+The runner builds `BuildingSpriteReadbackRowsTests.vcxproj`, executes the resulting test binary, and returns a failing exit code if either step fails. The project uses the existing MSVC v143 toolset and C++20. CI runs both configurations after the Release library build and before the consumer build.

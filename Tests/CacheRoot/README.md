@@ -22,16 +22,16 @@ The reference build is optional. It compiles the original `CacheRoot.cpp` and or
 
 ```powershell
 Unblock-File .\Run-CacheRootTests.ps1
-.\Run-CacheRootTests.ps1 -Configuration Debug -CompareReference -OriginalSourceDirectory 'C:\Modding\StarRupture\MiniMap\Research\CacheRoot-M4-Original'
+.\Run-CacheRootTests.ps1 -Configuration Debug -CompareReference -OriginalSourceDirectory '<path-to-preserved-reference-source>'
 ```
 
-The permanent suite itself needs only MiniMapLib source and the selected prebuilt library archive. It does not depend on the original MiniMap source tree; only `-CompareReference` does.
+The permanent suite itself needs only MiniMapLib source and the selected prebuilt library archive. It does not depend on the preserved reference source tree; only `-CompareReference` does.
 
 ## Coverage
 
 Named cases cover cold and warm initialization, separate-process persistent restart, malformed size/truncation/magic/version metadata, graphics and executable identity mismatch, real repeatable BCrypt/PE VERSIONINFO fingerprints, missing and invalid executable fingerprint handling, configured startup clearing, disabled/enabled/failed one-shot exit clearing, callback order and observations, failed owner clearing, deterministic publication/removal failures, preexisting `CacheInfo.tmp`, relative-root rejection, and extended drive/UNC/device path behavior.
 
-The mock owner callback creates Terrain and Buildings sentinel files, records its invocation count, requested clear policy, CacheInfo visibility, admission state, Terrain-before-Buildings order and result, and removes both isolated owner directories. It never uses the live MiniMap cache.
+The mock owner callback creates Terrain and Buildings sentinel files, records its invocation count, requested clear policy, CacheInfo visibility, admission state, Terrain-before-Buildings order and result, and removes both isolated owner directories. It never uses the live library cache.
 
 ACL-denied path behavior is reported as skipped because it depends on machine policy; the suite does not change ACLs or require administrator access. Failures requiring injected Win32/BCrypt errors or memory exhaustion are not deterministically inducible without production hooks and are not simulated. The suite does cover reproducible owner callback, metadata publication and stale metadata removal failures.
 
@@ -39,4 +39,4 @@ The controlled VERSIONINFO fixtures make identity generation repeatable. Each Ca
 
 ## Limits
 
-The tests exercise CacheRoot and its callback contract. They do not execute MiniMap's real TerrainService or BuildingMapService, StarRupture shutdown quiescence, Unreal rendering, or map presentation. Those host-level behaviors remain source-reviewed and require in-game acceptance if runtime validation is needed.
+The tests exercise CacheRoot and its callback contract. They do not execute a consumer's real TerrainService or BuildingMapService integration, host shutdown quiescence, Unreal rendering, or map presentation. Those host-level behaviors remain source-reviewed and require acceptance in the intended application if runtime validation is needed.

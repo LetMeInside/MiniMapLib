@@ -1,4 +1,4 @@
-// Defines authored Building geometry values accepted from game-specific providers.
+// Defines authored Building geometry values accepted from consumer providers.
 #pragma once
 
 #include <array>

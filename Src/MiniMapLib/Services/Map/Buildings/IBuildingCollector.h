@@ -37,7 +37,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		 */
 		virtual void Shutdown() = 0;
 
-		/** Requests ordinary acquisition progress without supplying game-specific context.
+		/** Requests ordinary acquisition progress without supplying consumer-specific context.
 		 * The concrete collector chooses its acquisition frequency and internal policy.
 		 * This operation neither establishes nor terminates gameplay-session ownership;
 		 * native resource initialization remains the concrete owner's responsibility.

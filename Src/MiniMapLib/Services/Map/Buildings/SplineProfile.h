@@ -99,7 +99,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		SplineProfileTransform Transform{};
 		SplineProfileCrossSection CrossSection{};
 
-		/** Raw numeric axis value; game SDK enums are not part of the neutral contract. */
+		/** Raw numeric axis value; consumer SDK enums are not part of the neutral contract. */
 		std::uint8_t ForwardAxis = 0;
 
 		/** Compares one complete authored alternative, including rounded numeric source values. */
