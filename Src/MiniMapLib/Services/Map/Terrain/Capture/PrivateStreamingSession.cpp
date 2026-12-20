@@ -242,27 +242,38 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             !privateWorld.SetActorRootComponent || !privateWorld.SetSceneComponentWorldPosition ||
             !privateWorld.IsSceneComponentAtWorldPosition || !privateWorld.RegisterComponent ||
             !privateWorld.SetStreamingSourceEnabled || !privateWorld.SetStreamingSourceActivatedTarget ||
-            !privateWorld.SetStreamingSourceIncludeBehavior || !privateWorld.EnableStreamingSource ||
+            !privateWorld.SetStreamingSourceIncludeBehavior || !privateWorld.ReplaceStreamingSourceTargetGrids ||
+            !privateWorld.ReplaceStreamingSourceShape || !privateWorld.EnableStreamingSource ||
             !privateWorld.IsStreamingSourceEnabled || !privateWorld.IsStreamingSourceComplete ||
             !privateWorld.SourceConstructionAvailable || !privateWorld.GetDirectionalLightIntensity ||
             !privateWorld.IsDirectionalLightVisible || !privateWorld.SetDirectionalLightVisibility ||
             !privateWorld.SetDirectionalLightIntensity || !privateWorld.ResolveNiagaraComponentClass ||
             !privateWorld.ResolveDirectionalLightClass || !privateWorld.IsA ||
             !privateWorld.IsAtmosphericSun || !privateWorld.FormatDirectionalDiagnostic ||
-            !privateWorld.UpdatePartition || !privateWorld.UpdateLevels ||
-            !privateWorld.FlushVisibility || !privateWorld.RouteActorInitialize ||
-            !privateWorld.WorldPartitionQuery || !privateWorld.QuerySourceConstructor ||
-            !privateWorld.QuerySourceDestructor || !privateWorld.IsHLODEnabled ||
-            !privateWorld.CreateStreamingContext || !privateWorld.EffectiveCellState ||
+            !privateWorld.AdvancePartition || !privateWorld.AdvanceLevels ||
+            !privateWorld.FlushVisibility || !privateWorld.ReadBasicLevelState ||
+            !privateWorld.RouteActorInitialization || !privateWorld.IsWorldTearingDown ||
+            !privateWorld.ReadBasicComponentState || !privateWorld.GetOuter ||
+            !privateWorld.GetComponentOwner || !privateWorld.GetLevelOwningWorld ||
+            !privateWorld.IsTemplateOrArchetype || !privateWorld.EnumerateLevelActors ||
+            !privateWorld.EnumerateActorComponents || !privateWorld.QueryRuntimeCellCandidates ||
+            !privateWorld.GetRuntimeCellEffectiveState || !privateWorld.IsHlodEnabled ||
+            !privateWorld.IsRuntimeCellHlod || !privateWorld.ReadRuntimeCellBounds ||
+            !privateWorld.EnumerateRuntimeCellFields || !privateWorld.ReadRuntimeCellPropertyFacts ||
+            !privateWorld.GetRuntimeCellPropertyObject || !privateWorld.GetRuntimeCellPackageName ||
+            !privateWorld.GetStreamingLevelPackageName ||
             !privateWorld.IsNiagaraComponentActive || !privateWorld.GetNiagaraComponentAsset ||
             !privateWorld.AdvanceNiagaraComponent || !privateWorld.HasNiagaraSystemScripts ||
             !privateWorld.GetNiagaraEmitterCount || !privateWorld.ReadNiagaraEmitterHandle ||
             !privateWorld.GetNiagaraVersionDataCount || !privateWorld.ReadNiagaraVersionData ||
             !privateWorld.ReadNiagaraTickSettings ||
-            !privateWorld.StreamingPolicyOffset || !privateWorld.RuntimeCellDataOffset ||
             !privateWorld.ConstructFence || !privateWorld.DestroyFence ||
             !privateWorld.BeginFence || !privateWorld.PollFence || !privateWorld.WaitFence)
             return RejectAdmission(rejectionReason, "private-world-binding-unavailable");
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        if (!privateWorld.IsActorInitialized || !privateWorld.HasComponentBeenInitialized)
+            return RejectAdmission(rejectionReason, "private-world-binding-unavailable");
+#endif
         if (!generation)
             return RejectAdmission(rejectionReason, "gameplay-generation-invalid");
         const float atmosphericSunlightIntensityMultiplier =
@@ -818,7 +829,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Resolves the native streaming policy, verifies partition ownership, and retains it for session lifetime. */
     bool PrivateStreamingSession::ResolveAndRetainStreamingPolicy()
     {
-        const auto streamingPolicy = native_.ResolveStreamingPolicy(partition_);
+        const auto streamingPolicy = _bindings.WorldPartitions.GetStreamingPolicy(
+            _bindings.WorldPartitions.Context, partition_);
         const auto partitionObject = Native::ObjectHandleBase::FromOpaque(partition_.GetOpaque());
         if (!streamingPolicy || _bindings.Worlds.GetOuter(
                 _bindings.Worlds.Context, streamingPolicy) != partitionObject)
@@ -857,8 +869,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             "WorldPartitionLevelStreamingDynamic", _bindings.Names);
         if (!levelStreamingPropertyName || !levelStreamingClassName)
             return false;
+        const auto streamingPolicy = _bindings.WorldPartitions.GetStreamingPolicy(
+            _bindings.WorldPartitions.Context, partition_);
+        if (!streamingPolicy)
+            return false;
         PrivateWorldNative::CellDiscoveryResult result;
-        if (!native_.DiscoverRequiredCells(world_, partition_, streamingBounds_, definition_,
+        if (!native_.DiscoverRequiredCells(world_, streamingPolicy, streamingBounds_, definition_,
                 effectiveDataLayers, *levelStreamingPropertyName, *levelStreamingClassName, result))
             return false;
         for (const auto& cell : result.RequiredCells)

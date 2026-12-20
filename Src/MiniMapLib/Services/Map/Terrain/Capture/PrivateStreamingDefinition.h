@@ -10,16 +10,8 @@
 
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
-    /** Identifies an already interned name in the current native process, including its instance number. */
-    struct StreamingName final
-    {
-        std::int32_t ComparisonIndex = 0;
-        std::uint32_t Number = 0;
-        /** Rejects None and invalid comparison identities. */
-        bool IsValid() const noexcept { return ComparisonIndex > 0; }
-        /** Compares exact current-process name identity. */
-        bool operator==(const StreamingName&) const = default;
-    };
+    /** Uses the shared opaque name identity for already interned names in the current native process. */
+    using StreamingName = Native::NativeNameIdentity;
 
     /** Owns the exact source load identity and private destination identity for one required runtime cell. */
     struct RequiredStreamingCell final

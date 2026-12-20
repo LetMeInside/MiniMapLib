@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstddef>
+#include <MiniMapLib/Services/Map/Native/NativeGpuReadbackBindings.h>
 
 namespace MiniMapLib::Native
 {
@@ -58,11 +59,25 @@ namespace MiniMapLib::Native
         std::uint16_t SharedPointerAlignment = 0;
     };
 
+    /** Provides aligned opaque storage for one consumer-owned render-target texture reference. */
+    struct NativeOrthographicTextureStorage final
+    {
+        alignas(std::max_align_t) std::byte Bytes[16]{};
+    };
+
     using NativeRendererMemoryAllocateFunction = void* (*)(std::size_t, std::uint32_t);
 
     /** Supplies resolved game addresses and ABI facts without importing MiniMap fingerprint types. */
     struct NativeOrthographicRendererBindings final
     {
+        using RenderTargetBaseQuery = void* (*)(void* renderTargetResource) noexcept;
+        using TextureReferenceConstruct = void (*)(void* storage, void* renderTargetResource) noexcept;
+        using TextureReferenceDestroy = void (*)(void* storage) noexcept;
+        using TextureReferenceValidityQuery = bool (*)(const void* storage) noexcept;
+        using TextureReferenceDescriptionQuery = bool (*)(const void* storage,
+            Services::Map::Native::GpuReadbackTextureDescription& description) noexcept;
+        using TextureReferencePointerQuery = void* (*)(const void* storage) noexcept;
+
         std::uintptr_t rendererGetRendererModule = 0;
         std::uintptr_t rendererFamilyValuesConstruct = 0;
         std::uintptr_t rendererFamilyConstruct = 0;
@@ -90,6 +105,12 @@ namespace MiniMapLib::Native
         std::uintptr_t rendererWideNameConstruct = 0;
         RendererAbiLayout rendererAbi{};
         NativeRendererMemoryAllocateFunction memoryMalloc = nullptr;
+        RenderTargetBaseQuery getRenderTargetBase = nullptr;
+        TextureReferenceConstruct constructTextureReference = nullptr;
+        TextureReferenceDestroy destroyTextureReference = nullptr;
+        TextureReferenceValidityQuery isTextureReferenceValid = nullptr;
+        TextureReferenceDescriptionQuery getTextureReferenceDescription = nullptr;
+        TextureReferencePointerQuery getTextureReferencePointer = nullptr;
     };
 
     /** Carries capture-local camera and output values without exposing Unreal types to service headers. */

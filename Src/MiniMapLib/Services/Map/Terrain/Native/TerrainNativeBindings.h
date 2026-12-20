@@ -74,6 +74,10 @@ namespace MiniMapLib::Services::Map::Terrain::Native
     {
         std::int32_t ComparisonIndex = 0;
         std::uint32_t Number = 0;
+        /** Rejects None and invalid comparison identities without consulting the host name table. */
+        bool IsValid() const noexcept { return ComparisonIndex > 0; }
+        /** Compares exact current-process name identity. */
+        bool operator==(const NativeNameIdentity&) const = default;
     };
     /** Copies one Data Layer asset name and whether its instance participates in runtime streaming. */
     struct NativeDataLayerIdentity final
@@ -392,11 +396,79 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         float FixedTickDeltaSeconds = 0.0f;
     };
 
-    /** Supplies SDK-only class and property observations plus resolved private-world native entries.
-     * The reusable implementation owns UE traversal, query construction, fence storage, and retirement.
+    /** Describes native query inputs with name sequences borrowed through one synchronous query call. */
+    struct RuntimeCellQueryDescription final
+    {
+        std::array<double, 3> SourcePosition{};
+        float Radius = 0.0f;
+        const NativeNameIdentity* TargetGrids = nullptr;
+        std::size_t TargetGridCount = 0;
+        const NativeNameIdentity* DataLayers = nullptr;
+        std::size_t DataLayerCount = 0;
+    };
+
+    /** Carries copied runtime-cell streaming bounds without exposing FBox. */
+    struct RuntimeCellBounds final
+    {
+        bool Valid = false;
+        std::array<double, 3> Minimum{};
+        std::array<double, 3> Maximum{};
+    };
+
+    /** Represents effective state categories without exposing Unreal's enum representation. */
+    enum class RuntimeCellEffectiveState : std::uint8_t
+    {
+        NotActivated,
+        Activated,
+        Invalid,
+    };
+
+    /** Carries native property facts for MiniMapLib's existing reflection acceptance rules. */
+    struct RuntimeCellPropertyFacts final
+    {
+        bool IsObjectProperty = false;
+        std::int32_t ArrayDimension = 0;
+        std::size_t ElementSize = 0;
+        ClassHandle PropertyClass{};
+        NativeNameIdentity PropertyClassName{};
+        void* Property = nullptr;
+    };
+
+    /** Supplies native observations and synchronous borrowed-object visits to private-world policy.
+     * Visitors run before native enumeration returns and may stop that enumeration by returning false.
+     * The reusable implementation owns filtering, query selection, fence storage, and retirement.
      */
     struct PrivateWorldAccess final
     {
+        /** Carries native observations without exposing level or component layouts. */
+        struct BasicLevelState final
+        {
+            bool ComponentsRegistered = false;
+            bool Visible = false;
+            bool ActorInitializationComplete = false;
+        };
+        /** Carries one native component registration and render-state observation. */
+        struct BasicComponentState final
+        {
+            bool Registered = false;
+            bool RenderStateCreated = false;
+        };
+        using WorldPartitionOperation = void (*)(void* context, WorldPartitionSubsystemHandle subsystem);
+        using WorldOperation = void (*)(void* context, WorldHandle world);
+        using LevelStateQuery = bool (*)(void* context, ObjectHandleBase level,
+            bool includeReadinessState, bool includeActorInitializationState, BasicLevelState& state);
+        using LevelOperation = void (*)(void* context, ObjectHandleBase level);
+        using WorldTeardownPredicate = bool (*)(void* context, WorldHandle world);
+        using ComponentStateQuery = bool (*)(void* context, ObjectHandleBase component,
+            bool includeRenderState, bool renderStateWhenUnregistered, BasicComponentState& state);
+        using ObjectQuery = ObjectHandleBase (*)(void* context, ObjectHandleBase object);
+        using LevelWorldQuery = WorldHandle (*)(void* context, ObjectHandleBase level);
+        using ActorVisitor = bool (*)(void* visitorContext, ObjectHandleBase actor);
+        using ActorEnumeration = bool (*)(void* context, ObjectHandleBase level,
+            ActorVisitor visitor, void* visitorContext);
+        using ComponentVisitor = bool (*)(void* visitorContext, ObjectHandleBase component);
+        using ComponentEnumeration = bool (*)(void* context, ObjectHandleBase actor,
+            ComponentVisitor visitor, void* visitorContext);
         using ClassQuery = ClassHandle (*)(void* context);
         using IsAQuery = bool (*)(void* context, ObjectHandleBase object, ClassHandle baseClass);
         using ObjectPredicate = bool (*)(void* context, ObjectHandleBase object);
@@ -405,7 +477,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
             bool exclusivelyPrivate, bool registered, bool renderState, std::string& detail);
         using FenceConstruct = void (*)(void* context, void* storage);
         using FenceDestroy = void (*)(void* context, void* storage);
-        using FenceBegin = void (*)(void* context, void* storage, std::int32_t syncDepth);
+        using FenceBegin = void (*)(void* context, void* storage);
         using FencePoll = bool (*)(void* context, const void* storage);
         using FenceWait = void (*)(void* context, const void* storage, bool flush);
         using NativeContextQuery = void* (*)(void* context);
@@ -441,6 +513,34 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         using StreamingSourceBooleanSetter = void (*)(void* context, ObjectHandleBase source, bool enabled);
         using StreamingSourceOperation = void (*)(void* context, ObjectHandleBase source);
         using StreamingSourcePredicate = bool (*)(void* context, ObjectHandleBase source);
+        /** Replaces native grids synchronously from a borrowed neutral name sequence. */
+        using StreamingSourceTargetGridReplacement = void (*)(void* context, ObjectHandleBase source,
+            const NativeNameIdentity* targetGrids, std::size_t targetGridCount);
+        /** Replaces the source's native shape array with one configured shape. */
+        using StreamingSourceShapeReplacement = void (*)(void* context, ObjectHandleBase source,
+            bool useGridLoadingRange, float radius);
+        /** Visits candidates in native order while the native context and cell collection remain alive. */
+        using RuntimeCellCandidateVisitor = bool (*)(void* visitorContext,
+            ObjectHandleBase cell, void* streamingContext);
+        /** Constructs and destroys native query objects around synchronous core-owned candidate policy. */
+        using RuntimeCellCandidateQuery = bool (*)(void* context, WorldHandle world,
+            ObjectHandleBase streamingPolicy, const RuntimeCellQueryDescription& query,
+            RuntimeCellCandidateVisitor visitor, void* visitorContext, std::size_t& candidateCount);
+        using RuntimeCellStateQuery = RuntimeCellEffectiveState (*)(void* context,
+            ObjectHandleBase cell, void* streamingContext);
+        using RuntimeCellHlodQuery = bool (*)(void* context);
+        using RuntimeCellPredicate = bool (*)(void* context, ObjectHandleBase cell);
+        using RuntimeCellBoundsQuery = bool (*)(void* context,
+            ObjectHandleBase cell, RuntimeCellBounds& bounds);
+        using RuntimeCellFieldVisitor = bool (*)(void* visitorContext,
+            NativeNameIdentity fieldName, void* field);
+        using RuntimeCellFieldEnumeration = bool (*)(void* context, ObjectHandleBase cell,
+            RuntimeCellFieldVisitor visitor, void* visitorContext);
+        using RuntimeCellPropertyFactsQuery = bool (*)(void* context,
+            void* field, RuntimeCellPropertyFacts& facts);
+        using RuntimeCellPropertyObjectQuery = ObjectHandleBase (*)(void* context,
+            ObjectHandleBase cell, void* property);
+        using RuntimeCellPackageNameQuery = NativeNameIdentity (*)(void* context, ObjectHandleBase cell);
         using DirectionalLightIntensityQuery = float (*)(void* context, ObjectHandleBase light);
         using DirectionalLightVisibilityQuery = bool (*)(void* context, ObjectHandleBase light);
         using DirectionalLightVisibilitySetter = void (*)(void* context, ObjectHandleBase light,
@@ -478,6 +578,8 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         StreamingSourceBooleanSetter SetStreamingSourceEnabled = nullptr;
         StreamingSourceOperation SetStreamingSourceActivatedTarget = nullptr;
         StreamingSourceOperation SetStreamingSourceIncludeBehavior = nullptr;
+        StreamingSourceTargetGridReplacement ReplaceStreamingSourceTargetGrids = nullptr;
+        StreamingSourceShapeReplacement ReplaceStreamingSourceShape = nullptr;
         StreamingSourceOperation EnableStreamingSource = nullptr;
         StreamingSourcePredicate IsStreamingSourceEnabled = nullptr;
         ObjectPredicate IsStreamingSourceComplete = nullptr;
@@ -500,18 +602,31 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         IsAQuery IsA = nullptr;
         ObjectPredicate IsAtmosphericSun = nullptr;
         DirectionalDiagnostic FormatDirectionalDiagnostic = nullptr;
-        void* UpdatePartition = nullptr;
-        void* UpdateLevels = nullptr;
-        void* FlushVisibility = nullptr;
-        void* RouteActorInitialize = nullptr;
-        void* WorldPartitionQuery = nullptr;
-        void* QuerySourceConstructor = nullptr;
-        void* QuerySourceDestructor = nullptr;
-        void* IsHLODEnabled = nullptr;
-        void* CreateStreamingContext = nullptr;
-        void* EffectiveCellState = nullptr;
-        std::uint32_t StreamingPolicyOffset = 0;
-        std::uint32_t RuntimeCellDataOffset = 0;
+        WorldPartitionOperation AdvancePartition = nullptr;
+        WorldOperation AdvanceLevels = nullptr;
+        WorldOperation FlushVisibility = nullptr;
+        LevelStateQuery ReadBasicLevelState = nullptr;
+        LevelOperation RouteActorInitialization = nullptr;
+        WorldTeardownPredicate IsWorldTearingDown = nullptr;
+        ComponentStateQuery ReadBasicComponentState = nullptr;
+        ObjectQuery GetOuter = nullptr;
+        LevelWorldQuery GetLevelOwningWorld = nullptr;
+        ObjectQuery GetComponentOwner = nullptr;
+        ObjectPredicate IsActorInitialized = nullptr;
+        ObjectPredicate HasComponentBeenInitialized = nullptr;
+        ObjectPredicate IsTemplateOrArchetype = nullptr;
+        ActorEnumeration EnumerateLevelActors = nullptr;
+        ComponentEnumeration EnumerateActorComponents = nullptr;
+        RuntimeCellCandidateQuery QueryRuntimeCellCandidates = nullptr;
+        RuntimeCellStateQuery GetRuntimeCellEffectiveState = nullptr;
+        RuntimeCellHlodQuery IsHlodEnabled = nullptr;
+        RuntimeCellPredicate IsRuntimeCellHlod = nullptr;
+        RuntimeCellBoundsQuery ReadRuntimeCellBounds = nullptr;
+        RuntimeCellFieldEnumeration EnumerateRuntimeCellFields = nullptr;
+        RuntimeCellPropertyFactsQuery ReadRuntimeCellPropertyFacts = nullptr;
+        RuntimeCellPropertyObjectQuery GetRuntimeCellPropertyObject = nullptr;
+        RuntimeCellPackageNameQuery GetRuntimeCellPackageName = nullptr;
+        LevelStreamingAccess::NameQuery GetStreamingLevelPackageName = nullptr;
         FenceConstruct ConstructFence = nullptr;
         FenceDestroy DestroyFence = nullptr;
         FenceBegin BeginFence = nullptr;

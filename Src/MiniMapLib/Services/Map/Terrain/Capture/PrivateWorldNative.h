@@ -1,4 +1,4 @@
-// Owns genuine Unreal private-world traversal and render-fence retirement for Terrain capture.
+// Owns private-world policy and render-fence retirement through neutral native bindings.
 #pragma once
 #include <memory>
 #include <cstddef>
@@ -7,21 +7,13 @@
 #include <vector>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingDefinition.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
-class AActor;
-class FName;
-class UActorComponent;
-class ULevel;
-class ULevelStreaming;
-class UWorld;
-class IWorldPartitionCell;
-class UWorldPartitionRuntimeCell;
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
-    /** Owns genuine UE query/traversal work and a native render fence; object handles remain borrowed. */
+    /** Owns private-world policy and fence lifetime while native object handles remain borrowed. */
     class PrivateWorldNative final
     {
     public:
-        /** Carries an opaque SDK component identity and copied UE readiness observations. */
+        /** Carries an opaque component identity and copied readiness observations. */
         struct NiagaraComponentCandidate final
         {
             Native::ObjectHandleBase Component{};
@@ -93,24 +85,22 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         /** Preserves the native component-creation guard for missing or tearing-down worlds. */
         bool CanCreateComponentInWorld(Native::WorldHandle world) const;
-        /** Reads genuine UE component registration state. */
+        /** Reads native component registration state through the host binding. */
         bool IsComponentRegistered(Native::ObjectHandleBase component) const;
-        /** Requires genuine UE registration and render-state creation. */
+        /** Requires native registration and render-state creation. */
         bool IsComponentReady(Native::ObjectHandleBase component) const;
-        /** Finds Niagara components through genuine UE actor/component traversal and host class identity. */
+        /** Selects Niagara components through native visitation and host class identity. */
         std::vector<NiagaraComponentCandidate> FindResidentNiagaraComponents(Native::WorldHandle world,
             const std::vector<Native::ObjectHandleBase>& residentLevels,
             Native::ObjectHandleBase excludedActor) const;
         /** Writes genuine source arrays before registration and reports the existing static rejection reason. */
         bool ConfigureSource(Native::ObjectHandleBase source,
             const PrivateStreamingDefinition& definition, const char** failureReason) const;
-        /** Runs the exact runtime-hash query and copies eligible identities after exact 3D bounds filtering. */
-        bool DiscoverRequiredCells(Native::WorldHandle world, Native::WorldPartitionHandle partition,
+        /** Runs the native query and retains shared candidate policy and exact 3D bounds filtering. */
+        bool DiscoverRequiredCells(Native::WorldHandle world, Native::ObjectHandleBase streamingPolicy,
             const ITerrainDataProvider::Bounds& bounds, const PrivateStreamingDefinition& definition,
             const std::vector<StreamingName>& effectiveDataLayers, StreamingName levelStreamingPropertyName,
             StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
-        /** Returns the partition-owned streaming policy using the instruction-decoded member displacement. */
-        Native::ObjectHandleBase ResolveStreamingPolicy(Native::WorldPartitionHandle partition) const;
         /** Starts an RHI-thread fence covering preceding native cleanup submissions. */
         void BeginFence();
         /** Reports completion only after native fence acknowledgement and destruction. */
@@ -120,44 +110,101 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Reports native fence ownership independently of logical readiness or cancellation. */
         bool HasFence() const noexcept;
     private:
-        /** Checks the retained UE ownership chain and excludes defaults and archetypes. */
-        static bool HasExclusivePrivateWorldOwnership(const UWorld* privateWorld, const ULevel* level,
-            const AActor* actor, const UActorComponent* component);
-        /** Counts only registered, render-ready SDK-classified atmospheric suns. */
-        void CountAtmosphericSunComponents(const UWorld* privateWorld, const ULevel* level,
-            const AActor* actor, Native::ClassHandle directionalLightClass,
-            const std::vector<Native::ObjectHandleBase>& components, bool requireRenderState,
-            AtmosphericSunDiscovery& discovery) const;
-        /** Copies actor-owned UE components into borrowed opaque identities. */
-        void AppendOwnedComponents(const AActor* actor,
-            std::vector<Native::ObjectHandleBase>& components) const;
-        /** Adds Niagara candidates from actors directly owned by one initialized resident level. */
-        void AppendNiagaraComponentsFromLevel(const ULevel* level, const AActor* excludedActor,
-            Native::ClassHandle niagaraClass, std::vector<Native::ObjectHandleBase>& ownedComponents,
-            std::vector<NiagaraComponentCandidate>& candidates) const;
-        /** Builds the native source query using provider grids, radius and copied layer names. */
-        void ConfigureCellQuery(void* querySource, const PrivateStreamingDefinition& definition,
-            const std::vector<StreamingName>& effectiveDataLayers) const;
-        /** Runs the required policy query into the caller-owned native output array. */
-        bool QueryRuntimeHash(const void* policy, const void* querySources, void* candidates) const;
-        /** Applies Data Layer, HLOD and exact 3D bounds filters before copying package FNames. */
-        bool CopyRequiredCells(const void* context, const void* candidates,
-            const ITerrainDataProvider::Bounds& bounds, const FName& levelStreamingPropertyName,
-            const FName& levelStreamingClassName, CellDiscoveryResult& result) const;
-        /** Filters one borrowed native query candidate and copies its exact streaming identities. */
-        bool CopyRequiredCell(const void* context, const IWorldPartitionCell* candidate,
-            const ITerrainDataProvider::Bounds& bounds, const FName& levelStreamingPropertyName,
-            const FName& levelStreamingClassName, CellDiscoveryResult& result) const;
-        /** Validates runtime data bounds and copies one intersecting cell's source/destination pair. */
-        bool CopyIntersectingCellIdentity(const IWorldPartitionCell* candidate,
-            const UWorldPartitionRuntimeCell* cell, const ITerrainDataProvider::Bounds& bounds,
-            const FName& levelStreamingPropertyName, const FName& levelStreamingClassName,
-            CellDiscoveryResult& result) const;
-        /** Reads the reflected streaming object without retaining its native UObject pointer. */
-        static ULevelStreaming* ResolveCellLevelStreaming(const UWorldPartitionRuntimeCell* cell,
-            const FName& propertyName, const FName& className);
-        /** Copies an FName after validating the positive signed comparison-index contract. */
-        static bool CopyPackageIdentity(const FName& nativeName, StreamingName& identity);
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        /** Carries one diagnostic traversal's shared policy state without retaining native objects. */
+        struct DiagnosticTraversalContext final
+        {
+            const PrivateWorldNative* Owner = nullptr;
+            Native::ObjectHandleBase Level{};
+            Native::WorldHandle PrivateWorld{};
+            Native::ClassHandle DirectionalLightClass{};
+            ActorInitializationDiagnostics* Diagnostics = nullptr;
+        };
+        /** Carries the current diagnostic actor through one synchronous component enumeration. */
+        struct DiagnosticComponentTraversalContext final
+        {
+            DiagnosticTraversalContext* Parent = nullptr;
+            Native::ObjectHandleBase Actor{};
+        };
+#endif
+        /** Carries sun discovery policy while actors and components remain native-owned and borrowed. */
+        struct AtmosphericSunTraversalContext final
+        {
+            const PrivateWorldNative* Owner = nullptr;
+            Native::WorldHandle PrivateWorld{};
+            Native::ObjectHandleBase Level{};
+            Native::ClassHandle DirectionalLightClass{};
+            bool RequireRenderState = false;
+            AtmosphericSunDiscovery* Discovery = nullptr;
+            Native::ObjectHandleBase Actor{};
+        };
+        /** Carries Niagara selection inputs across synchronous native visitor callbacks. */
+        struct NiagaraTraversalContext final
+        {
+            const PrivateWorldNative* Owner = nullptr;
+            Native::ObjectHandleBase Level{};
+            Native::ObjectHandleBase ExcludedActor{};
+            Native::ClassHandle NiagaraClass{};
+            std::vector<NiagaraComponentCandidate>* Candidates = nullptr;
+            Native::ObjectHandleBase Actor{};
+        };
+        /** Carries policy inputs while a host-owned native query visits borrowed candidates. */
+        struct RuntimeCellTraversalContext final
+        {
+            const PrivateWorldNative* Owner = nullptr;
+            const ITerrainDataProvider::Bounds* Bounds = nullptr;
+            StreamingName LevelStreamingPropertyName{};
+            StreamingName LevelStreamingClassName{};
+            CellDiscoveryResult* Result = nullptr;
+        };
+        /** Carries shared reflection validation while a native field-chain visitor is active. */
+        struct RuntimeCellPropertyTraversalContext final
+        {
+            const PrivateWorldNative* Owner = nullptr;
+            Native::ObjectHandleBase Cell{};
+            StreamingName PropertyName{};
+            StreamingName ClassName{};
+            Native::ObjectHandleBase LevelStreaming{};
+            bool Accepted = false;
+        };
+        /** Checks native ownership identities and default/archetype exclusions in original order. */
+        bool HasExclusivePrivateWorldOwnership(Native::WorldHandle privateWorld,
+            Native::ObjectHandleBase level, Native::ObjectHandleBase actor,
+            Native::ObjectHandleBase component) const;
+        /** Applies shared sun eligibility policy to one synchronously borrowed component. */
+        void CountAtmosphericSunComponent(AtmosphericSunTraversalContext& context,
+            Native::ObjectHandleBase actor, Native::ObjectHandleBase component) const;
+        /** Visits one diagnostic actor while retaining the original count and observation order. */
+        static bool VisitDiagnosticActor(void* context, Native::ObjectHandleBase actor);
+        /** Visits one diagnostic component after incrementing its copied counts. */
+        static bool VisitDiagnosticComponent(void* context, Native::ObjectHandleBase component);
+        /** Applies private-level actor selection for atmospheric sun discovery. */
+        static bool VisitAtmosphericSunActor(void* context, Native::ObjectHandleBase actor);
+        /** Applies ownership, readiness and uniqueness policy to one atmospheric sun candidate. */
+        static bool VisitAtmosphericSunComponent(void* context, Native::ObjectHandleBase component);
+        /** Applies the original actor outer, exclusion and template filters for Niagara discovery. */
+        static bool VisitNiagaraActor(void* context, Native::ObjectHandleBase actor);
+        /** Applies the original component ownership and class filters for Niagara discovery. */
+        static bool VisitNiagaraComponent(void* context, Native::ObjectHandleBase component);
+        /** Visits query candidates in native order while MiniMapLib applies all eligibility policy. */
+        static bool VisitRuntimeCellCandidate(void* context, Native::ObjectHandleBase candidate,
+            void* streamingContext);
+        /** Applies effective-state, HLOD, bounds and package-identity policy to one borrowed candidate. */
+        bool CopyRequiredCell(void* streamingContext, Native::ObjectHandleBase candidate,
+            const ITerrainDataProvider::Bounds& bounds, StreamingName levelStreamingPropertyName,
+            StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
+        /** Validates bounds, reflection and both copied package identities after spatial intersection. */
+        bool CopyIntersectingCellIdentity(Native::ObjectHandleBase candidate,
+            const ITerrainDataProvider::Bounds& bounds, StreamingName levelStreamingPropertyName,
+            StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
+        /** Applies the original property-name and type-validation order during borrowed field traversal. */
+        static bool VisitRuntimeCellProperty(void* context,
+            Native::NativeNameIdentity fieldName, void* field);
+        /** Finds the first matching validated LevelStreaming property without retaining its object. */
+        Native::ObjectHandleBase ResolveCellLevelStreaming(Native::ObjectHandleBase cell,
+            StreamingName propertyName, StreamingName className) const;
+        /** Copies a native name observation after preserving the original signed-range checks. */
+        static bool CopyPackageIdentity(Native::NativeNameIdentity nativeName, StreamingName& identity);
         Native::PrivateWorldAccess _access{};
         /** Owns genuine-sized fence storage and tracks its exact active lifetime. */
         struct State;
