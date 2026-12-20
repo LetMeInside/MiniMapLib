@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MiniMapLibUnrealAdapterEnabled Condition="'$(MiniMapLibUnrealAdapterEnabled)' == ''">false</MiniMapLibUnrealAdapterEnabled>
+    <MiniMapLibConsumerGpuReadbackHeaderPath Condition="'$(MiniMapLibConsumerGpuReadbackHeaderPath)' == ''">$(IntDir)Generated\Unreal\RHIGPUReadbackCompat.h</MiniMapLibConsumerGpuReadbackHeaderPath>
+    <MiniMapLibConsumerUnifiedErrorHeaderPath Condition="'$(MiniMapLibConsumerUnifiedErrorHeaderPath)' == ''">$(IntDir)UEHeaderOverlay\Experimental\UnifiedError\UnifiedError.h</MiniMapLibConsumerUnifiedErrorHeaderPath>
+    <MiniMapLibConsumerAdapterSourceDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..\..\Src\MiniMapLib\Services\Map\Native'))</MiniMapLibConsumerAdapterSourceDirectory>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MiniMapLibUnrealAdapterEnabled)' == 'true'">
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.h" />
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.cpp">
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.cpp">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemGroup>
+
+  <Target Name="PrepareMiniMapConsumerGpuReadbackCompatibility" BeforeTargets="ClCompile" Condition="'$(MiniMapLibUnrealAdapterEnabled)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\..\Tools\Extract-RHIGPUReadbackCompat.py')" Text="MiniMapLib GPU readback compatibility generator is missing from the MiniMapLib source checkout." />
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\..\Tools\Generate-UnifiedErrorCompat.py')" Text="MiniMapLib UnifiedError compatibility generator is missing from the MiniMapLib source checkout." />
+    <Error Condition="'$(MiniMapLibUnrealAdapterEngineRoot)' == ''" Text="The consumer must provide the Unreal Engine source tree used for the native adapter." />
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\Tools\Extract-RHIGPUReadbackCompat.py&quot; --unreal-root &quot;$(MiniMapLibUnrealAdapterEngineRoot).&quot; --output &quot;$(MiniMapLibConsumerGpuReadbackHeaderPath)&quot;" />
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\Tools\Generate-UnifiedErrorCompat.py&quot; --unreal-root &quot;$(MiniMapLibUnrealAdapterEngineRoot).&quot; --output &quot;$(MiniMapLibConsumerUnifiedErrorHeaderPath)&quot;" />
+  </Target>
+</Project>
