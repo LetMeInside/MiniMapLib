@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MiniMapLibSupportedTargetArchitecture>x64</MiniMapLibSupportedTargetArchitecture>
+    <MiniMapLibSupportedVCToolsDirectoryVersion>14.38.33130</MiniMapLibSupportedVCToolsDirectoryVersion>
+    <MiniMapLibExpectedCompilerFileVersion>19.38.33145.0</MiniMapLibExpectedCompilerFileVersion>
+    <MiniMapLibExpectedCompilerBackendFileVersion>19.38.33145.0</MiniMapLibExpectedCompilerBackendFileVersion>
+    <MiniMapLibExpectedLibrarianFileVersion>14.38.33145.0</MiniMapLibExpectedLibrarianFileVersion>
+    <MiniMapLibExpectedLinkerFileVersion>14.38.33145.0</MiniMapLibExpectedLinkerFileVersion>
+    <MiniMapLibExpectedUbtCompilerProductVersion>14.38.33145</MiniMapLibExpectedUbtCompilerProductVersion>
+    <MiniMapLibVCToolsVersion Condition="'$(MiniMapLibVCToolsVersion)' == ''">$(MiniMapLibSupportedVCToolsDirectoryVersion)</MiniMapLibVCToolsVersion>
+    <MiniMapLibToolchainConsumerEnabled Condition="'$(Configuration)' == 'Client Debug' Or '$(Configuration)' == 'Client Debug Experimental' Or '$(Configuration)' == 'Client Release'">true</MiniMapLibToolchainConsumerEnabled>
+  </PropertyGroup>
+</Project>

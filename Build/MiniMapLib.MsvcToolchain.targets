@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <UsingTask TaskName="VerifyMiniMapLibMsvcToolchain" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <ProjectName ParameterType="System.String" Required="true" />
+      <Configuration ParameterType="System.String" Required="true" />
+      <Platform ParameterType="System.String" Required="true" />
+      <TargetArchitecture ParameterType="System.String" Required="true" />
+      <HostArchitecture ParameterType="System.String" Required="true" />
+      <ExpectedDirectoryVersion ParameterType="System.String" Required="true" />
+      <EffectiveDirectoryVersion ParameterType="System.String" Required="true" />
+      <ToolsInstallDirectory ParameterType="System.String" Required="true" />
+      <DefaultToolDirectory ParameterType="System.String" Required="true" />
+      <CompilerToolPath ParameterType="System.String" />
+      <CompilerToolExe ParameterType="System.String" />
+      <LibrarianToolPath ParameterType="System.String" />
+      <LibrarianToolExe ParameterType="System.String" />
+      <LinkerToolPath ParameterType="System.String" />
+      <LinkerToolExe ParameterType="System.String" />
+      <ExpectedCompilerVersion ParameterType="System.String" Required="true" />
+      <ExpectedBackendVersion ParameterType="System.String" Required="true" />
+      <ExpectedLibrarianVersion ParameterType="System.String" Required="true" />
+      <ExpectedLinkerVersion ParameterType="System.String" Required="true" />
+      <CheckLibrarian ParameterType="System.Boolean" Required="true" />
+      <CheckLinker ParameterType="System.Boolean" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Diagnostics" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Globalization" />
+      <Code Type="Method" Language="cs"><![CDATA[
+        public override bool Execute()
+        {
+        bool valid = true;
+        string compilerPath = ResolveToolPath(CompilerToolPath, CompilerToolExe, DefaultToolDirectory, "cl.exe");
+        string librarianPath = ResolveToolPath(LibrarianToolPath, LibrarianToolExe, DefaultToolDirectory, "lib.exe");
+        string linkerPath = ResolveToolPath(LinkerToolPath, LinkerToolExe, DefaultToolDirectory, "link.exe");
+        Log.LogMessage(MessageImportance.High, "MSVC contract for {0} {1}|{2}: expected toolset directory {3}, effective toolset directory {4}, resolved installation {5}, host architecture {6}, target architecture {7}.", ProjectName, Configuration, Platform, ExpectedDirectoryVersion, EffectiveDirectoryVersion, ToolsInstallDirectory, HostArchitecture, TargetArchitecture);
+        if (!String.Equals(Platform, "x64", StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: expected target architecture x64, effective target architecture {2}.", ProjectName, Configuration, Platform);
+            valid = false;
+        }
+        if (!String.Equals(TargetArchitecture, "x64", StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: expected resolved target architecture x64, effective target architecture {3}.", ProjectName, Configuration, Platform, TargetArchitecture);
+            valid = false;
+        }
+        if (!String.Equals(HostArchitecture, "x64", StringComparison.OrdinalIgnoreCase) && !String.Equals(HostArchitecture, "x86", StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: expected supported host architecture x64 or x86, effective host architecture {3}.", ProjectName, Configuration, Platform, HostArchitecture);
+            valid = false;
+        }
+        if (!String.Equals(ExpectedDirectoryVersion, EffectiveDirectoryVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: expected toolset directory {3}, effective toolset directory {4}.", ProjectName, Configuration, Platform, ExpectedDirectoryVersion, EffectiveDirectoryVersion);
+            valid = false;
+        }
+        string compilerDirectory = String.IsNullOrWhiteSpace(compilerPath) ? String.Empty : Path.GetDirectoryName(compilerPath);
+        string installDirectory = String.IsNullOrWhiteSpace(ToolsInstallDirectory) ? String.Empty : Path.GetFullPath(ToolsInstallDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string installVersion = String.IsNullOrWhiteSpace(installDirectory) ? String.Empty : Path.GetFileName(installDirectory);
+        if (!String.Equals(installVersion, ExpectedDirectoryVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: expected resolved MSVC installation directory version {3}, effective directory version {4} at {5}.", ProjectName, Configuration, Platform, ExpectedDirectoryVersion, String.IsNullOrEmpty(installVersion) ? "unavailable" : installVersion, ToolsInstallDirectory);
+            valid = false;
+        }
+        if (String.IsNullOrWhiteSpace(compilerDirectory) || String.IsNullOrWhiteSpace(installDirectory) || !Path.GetFullPath(compilerDirectory).StartsWith(installDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: resolved compiler path {3} is missing or outside the resolved installation directory {4}.", ProjectName, Configuration, Platform, compilerPath, ToolsInstallDirectory);
+            valid = false;
+        }
+        string toolDirectory = String.IsNullOrWhiteSpace(compilerDirectory) ? String.Empty : compilerDirectory;
+        string hostTarget = toolDirectory.Replace('/', '\\');
+        string expectedHostTarget = String.Equals(HostArchitecture, "x64", StringComparison.OrdinalIgnoreCase) ? "\\Hostx64\\x64" : "\\Hostx86\\x64";
+        if (!hostTarget.EndsWith(expectedHostTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            Log.LogError("MSVC contract for {0} {1}|{2}: resolved compiler path {3} does not match host architecture {4} and x64 target architecture.", ProjectName, Configuration, Platform, compilerPath, HostArchitecture);
+            valid = false;
+        }
+        string compilerVersion = ReadVersion(compilerPath, "cl.exe");
+        string frontEndDirectory = String.IsNullOrWhiteSpace(compilerDirectory) ? String.Empty : compilerDirectory;
+        string frontEndVersion = ReadVersion(Path.Combine(frontEndDirectory, "c1xx.dll"), "c1xx.dll");
+        string backendVersion = ReadVersion(Path.Combine(frontEndDirectory, "c2.dll"), "c2.dll");
+        valid = CompareVersion("cl.exe", compilerVersion, ExpectedCompilerVersion) && valid;
+        valid = CompareVersion("c1xx.dll", frontEndVersion, ExpectedBackendVersion) && valid;
+        valid = CompareVersion("c2.dll", backendVersion, ExpectedBackendVersion) && valid;
+        if (CheckLibrarian)
+        {
+            valid = ValidateResolvedToolPath("lib.exe", librarianPath, installDirectory, expectedHostTarget) && valid;
+            valid = CompareVersion("lib.exe", ReadVersion(librarianPath, "lib.exe"), ExpectedLibrarianVersion) && valid;
+        }
+        if (CheckLinker)
+        {
+            valid = ValidateResolvedToolPath("link.exe", linkerPath, installDirectory, expectedHostTarget) && valid;
+            valid = CompareVersion("link.exe", ReadVersion(linkerPath, "link.exe"), ExpectedLinkerVersion) && valid;
+        }
+        return valid;
+        }
+
+        private string ResolveToolPath(string toolPath, string toolExe, string defaultToolDirectory, string defaultToolExe)
+        {
+            string executableName = String.IsNullOrWhiteSpace(toolExe) ? defaultToolExe : toolExe;
+            if (Path.IsPathRooted(executableName))
+            {
+                return Path.GetFullPath(executableName);
+            }
+            string executableDirectory = String.IsNullOrWhiteSpace(toolPath) ? defaultToolDirectory : toolPath;
+            if (String.IsNullOrWhiteSpace(executableDirectory))
+            {
+                return String.Empty;
+            }
+            return Path.GetFullPath(Path.Combine(executableDirectory, executableName));
+        }
+
+        private string ReadVersion(string path, string component)
+        {
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                Log.LogError("MSVC contract for {0} {1}|{2}: required component {3} is missing at resolved path {4}.", ProjectName, Configuration, Platform, component, path);
+                return String.Empty;
+            }
+            FileVersionInfo versionInfo = FileVersionInfo.GetVersionInfo(path);
+            return String.Format(CultureInfo.InvariantCulture, "{0}.{1}.{2}.{3}", versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart, versionInfo.FilePrivatePart);
+        }
+        private bool CompareVersion(string component, string actual, string expected)
+        {
+            if (!String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.LogError("MSVC contract for {0} {1}|{2}: {3} expected file version {4}, effective file version {5}.", ProjectName, Configuration, Platform, component, expected, String.IsNullOrEmpty(actual) ? "unavailable" : actual);
+                return false;
+            }
+            Log.LogMessage(MessageImportance.High, "MSVC contract for {0} {1}|{2}: {3} file version {4} verified.", ProjectName, Configuration, Platform, component, actual);
+            return true;
+        }
+        private bool ValidateResolvedToolPath(string component, string path, string installDirectory, string expectedHostTargetDirectory)
+        {
+            string directory = String.IsNullOrWhiteSpace(path) ? String.Empty : Path.GetDirectoryName(Path.GetFullPath(path));
+            string resolved = String.IsNullOrWhiteSpace(directory) ? String.Empty : directory.Replace('/', '\\');
+            if (String.IsNullOrWhiteSpace(resolved) || String.IsNullOrWhiteSpace(expectedHostTargetDirectory) || !resolved.StartsWith(installDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !resolved.EndsWith(expectedHostTargetDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.LogError("MSVC contract for {0} {1}|{2}: resolved {3} path {4} is outside the expected MSVC installation or host/target directory.", ProjectName, Configuration, Platform, component, path);
+                return false;
+            }
+            return true;
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <PropertyGroup>
+    <MiniMapLibMsvcDefaultToolDirectory Condition="'$(PreferredToolArchitecture)' == 'x64' And '$(PlatformTarget)' == 'x64'">$(VC_ExecutablePath_x64_x64)</MiniMapLibMsvcDefaultToolDirectory>
+    <MiniMapLibMsvcDefaultToolDirectory Condition="'$(PreferredToolArchitecture)' == 'x86' And '$(PlatformTarget)' == 'x64'">$(VC_ExecutablePath_x86_x64)</MiniMapLibMsvcDefaultToolDirectory>
+  </PropertyGroup>
+  <Target Name="VerifyMiniMapLibMsvcCompiler" BeforeTargets="ClCompile" Condition="'$(DesignTimeBuild)' != 'true' And ('$(MSBuildProjectName)' == 'MiniMapLib' Or '$(MiniMapLibToolchainConsumerEnabled)' == 'true')">
+    <Error Condition="'$(VCToolsVersion)' != '$(MiniMapLibSupportedVCToolsDirectoryVersion)'" Text="MSVC contract for $(MSBuildProjectName) $(Configuration)|$(Platform): expected toolset directory $(MiniMapLibSupportedVCToolsDirectoryVersion), effective VCToolsVersion $(VCToolsVersion). The per-user property sheet is imported after compiler tool paths resolve and cannot select a compatible compiler there." />
+    <VerifyMiniMapLibMsvcToolchain ProjectName="$(MSBuildProjectName)" Configuration="$(Configuration)" Platform="$(Platform)" TargetArchitecture="$(PlatformTarget)" HostArchitecture="$(PreferredToolArchitecture)" ExpectedDirectoryVersion="$(MiniMapLibSupportedVCToolsDirectoryVersion)" EffectiveDirectoryVersion="$(VCToolsVersion)" ToolsInstallDirectory="$(VCToolsInstallDir)" DefaultToolDirectory="$(MiniMapLibMsvcDefaultToolDirectory)" CompilerToolPath="$(CLToolPath)" CompilerToolExe="$(CLToolExe)" ExpectedCompilerVersion="$(MiniMapLibExpectedCompilerFileVersion)" ExpectedBackendVersion="$(MiniMapLibExpectedCompilerBackendFileVersion)" ExpectedLibrarianVersion="$(MiniMapLibExpectedLibrarianFileVersion)" ExpectedLinkerVersion="$(MiniMapLibExpectedLinkerFileVersion)" CheckLibrarian="false" CheckLinker="false" />
+  </Target>
+  <Target Name="VerifyMiniMapLibMsvcLibrarian" BeforeTargets="Lib" Condition="'$(MSBuildProjectName)' == 'MiniMapLib' And '$(DesignTimeBuild)' != 'true'">
+    <VerifyMiniMapLibMsvcToolchain ProjectName="$(MSBuildProjectName)" Configuration="$(Configuration)" Platform="$(Platform)" TargetArchitecture="$(PlatformTarget)" HostArchitecture="$(PreferredToolArchitecture)" ExpectedDirectoryVersion="$(MiniMapLibSupportedVCToolsDirectoryVersion)" EffectiveDirectoryVersion="$(VCToolsVersion)" ToolsInstallDirectory="$(VCToolsInstallDir)" DefaultToolDirectory="$(MiniMapLibMsvcDefaultToolDirectory)" CompilerToolPath="$(CLToolPath)" CompilerToolExe="$(CLToolExe)" LibrarianToolPath="$(LIBToolPath)" LibrarianToolExe="$(LIBToolExe)" ExpectedCompilerVersion="$(MiniMapLibExpectedCompilerFileVersion)" ExpectedBackendVersion="$(MiniMapLibExpectedCompilerBackendFileVersion)" ExpectedLibrarianVersion="$(MiniMapLibExpectedLibrarianFileVersion)" ExpectedLinkerVersion="$(MiniMapLibExpectedLinkerFileVersion)" CheckLibrarian="true" CheckLinker="false" />
+  </Target>
+  <Target Name="VerifyMiniMapLibConsumerMsvcLinker" BeforeTargets="Link" Condition="'$(MiniMapLibToolchainConsumerEnabled)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <VerifyMiniMapLibMsvcToolchain ProjectName="$(MSBuildProjectName)" Configuration="$(Configuration)" Platform="$(Platform)" TargetArchitecture="$(PlatformTarget)" HostArchitecture="$(PreferredToolArchitecture)" ExpectedDirectoryVersion="$(MiniMapLibSupportedVCToolsDirectoryVersion)" EffectiveDirectoryVersion="$(VCToolsVersion)" ToolsInstallDirectory="$(VCToolsInstallDir)" DefaultToolDirectory="$(MiniMapLibMsvcDefaultToolDirectory)" CompilerToolPath="$(CLToolPath)" CompilerToolExe="$(CLToolExe)" LinkerToolPath="$(LinkToolPath)" LinkerToolExe="$(LinkToolExe)" ExpectedCompilerVersion="$(MiniMapLibExpectedCompilerFileVersion)" ExpectedBackendVersion="$(MiniMapLibExpectedCompilerBackendFileVersion)" ExpectedLibrarianVersion="$(MiniMapLibExpectedLibrarianFileVersion)" ExpectedLinkerVersion="$(MiniMapLibExpectedLinkerFileVersion)" CheckLibrarian="false" CheckLinker="true" />
+  </Target>
+</Project>
