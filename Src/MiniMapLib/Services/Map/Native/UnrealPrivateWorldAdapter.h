@@ -50,9 +50,6 @@ namespace MiniMapLib::Services::Map::Native
         /** Reads the native component initialization state. */
         static bool HasComponentBeenInitialized(Terrain::Native::ObjectHandleBase component);
 
-        /** Reads the native directional-light atmosphere selector fields. */
-        static bool IsAtmosphericSun(Terrain::Native::ObjectHandleBase light);
-
         /** Reads the native directional-light intensity. */
         static float GetDirectionalLightIntensity(Terrain::Native::ObjectHandleBase light);
 

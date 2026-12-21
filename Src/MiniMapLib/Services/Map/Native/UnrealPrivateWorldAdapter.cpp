@@ -141,13 +141,6 @@ namespace MiniMapLib::Services::Map::Native
         return nativeComponent->HasBeenInitialized();
     }
 
-    /** Reads the native directional-light atmosphere selector fields without retaining the component. */
-    bool UnrealPrivateWorldAdapter::IsAtmosphericSun(Terrain::Native::ObjectHandleBase light)
-    {
-        const auto* nativeLight = static_cast<const ::UDirectionalLightComponent*>(light.GetOpaque());
-        return nativeLight && nativeLight->bAtmosphereSunLight && nativeLight->AtmosphereSunLightIndex == 0;
-    }
-
     /** Reads the native directional-light intensity value. */
     float UnrealPrivateWorldAdapter::GetDirectionalLightIntensity(Terrain::Native::ObjectHandleBase light)
     {
