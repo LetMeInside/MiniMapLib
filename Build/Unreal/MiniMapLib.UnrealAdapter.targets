@@ -10,11 +10,17 @@
   <ItemGroup Condition="'$(MiniMapLibUnrealAdapterEnabled)' == 'true'">
     <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.h" />
     <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealPrivateWorldAdapter.h" />
     <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.cpp">
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.cpp">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealPrivateWorldAdapter.cpp">
       <WholeProgramOptimization>false</WholeProgramOptimization>
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
