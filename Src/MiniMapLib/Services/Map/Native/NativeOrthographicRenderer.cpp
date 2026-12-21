@@ -32,6 +32,7 @@
 #include <RenderGraphBuilder.h>
 #include <RenderTargetPool.h>
 #include <Math/RotationMatrix.h>
+#include <TextureResource.h>
 #undef ENGINE_API
 #define ENGINE_API
 #include <cstddef>
@@ -139,14 +140,6 @@ namespace MiniMapLib::Native
         using RegisterExternalTextureFn = FRDGTextureRef (*)(FRDGBuilder*,
             const TRefCountPtr<IPooledRenderTarget>&, const TCHAR*, ERDGTextureFlags);
         using GCObjectRegistrationFn = void (*)(FGCObject*);
-        using RenderTargetBaseFn = NativeOrthographicRendererBindings::RenderTargetBaseQuery;
-        using TextureReferenceConstructFn = NativeOrthographicRendererBindings::TextureReferenceConstruct;
-        using TextureReferenceDestroyFn = NativeOrthographicRendererBindings::TextureReferenceDestroy;
-        using TextureReferenceValidityFn = NativeOrthographicRendererBindings::TextureReferenceValidityQuery;
-        using TextureReferenceDescriptionFn =
-            NativeOrthographicRendererBindings::TextureReferenceDescriptionQuery;
-        using TextureReferencePointerFn = NativeOrthographicRendererBindings::TextureReferencePointerQuery;
-
         struct Functions
         {
             RendererAbiLayout Abi;
@@ -172,12 +165,6 @@ namespace MiniMapLib::Native
             AddDrawTexturePassFn AddDepthDrawPass = nullptr;
             CreateRenderTargetFn CreatePooledRenderTarget = nullptr;
             RegisterExternalTextureFn RegisterExternalTexture = nullptr;
-            RenderTargetBaseFn GetRenderTargetBase = nullptr;
-            TextureReferenceConstructFn ConstructTextureReference = nullptr;
-            TextureReferenceDestroyFn DestroyTextureReference = nullptr;
-            TextureReferenceValidityFn IsTextureReferenceValid = nullptr;
-            TextureReferenceDescriptionFn GetTextureReferenceDescription = nullptr;
-            TextureReferencePointerFn GetTextureReferencePointer = nullptr;
             UEngine** EngineGlobal = nullptr;
             GCObjectRegistrationFn RegisterGCObject = nullptr;
             GCObjectRegistrationFn UnregisterGCObject = nullptr;
@@ -189,7 +176,7 @@ namespace MiniMapLib::Native
             const char** failureReason) noexcept;
         /** Reports whether the complete native renderer table is currently published. */
         static bool IsInitialized() noexcept;
-        /** Validates borrowed objects and submits one ordinary non-capture view to the resident scene. */
+        /** Validates borrowed objects and submits one orthographic view to the supplied capture scene. */
         static bool Submit(void* worldAddress, void* sceneComponentAddress, void* targetAddress,
             const NativeOrthographicRenderRequest& request) noexcept;
         /** Allocates, GC-registers and returns the opaque owner for the scene feature level. */
@@ -278,33 +265,14 @@ namespace MiniMapLib::Native
     class NativeCaptureResolutionGuard final : public ISceneViewExtension
     {
     public:
-        /** Retains an opaque consumer texture reference and receipt through renderer retirement. */
+        /** Retains the depth texture through renderer retirement and borrows its receipt. */
         NativeCaptureResolutionGuard(void* depthTargetResource, std::atomic<std::uint8_t>* receipt,
-            std::uint32_t width, std::uint32_t height,
-            NativeOrthographicRendererBindings::TextureReferenceConstruct constructTextureReference,
-            NativeOrthographicRendererBindings::TextureReferenceDestroy destroyTextureReference,
-            NativeOrthographicRendererBindings::TextureReferenceValidityQuery isTextureReferenceValid,
-            NativeOrthographicRendererBindings::TextureReferenceDescriptionQuery getTextureReferenceDescription,
-            NativeOrthographicRendererBindings::TextureReferencePointerQuery getTextureReferencePointer)
-            : _destroyTextureReference(destroyTextureReference),
-              _isTextureReferenceValid(isTextureReferenceValid),
-              _getTextureReferenceDescription(getTextureReferenceDescription),
-              _getTextureReferencePointer(getTextureReferencePointer),
+            std::uint32_t width, std::uint32_t height)
+            : _depthTargetTexture(depthTargetResource
+                ? static_cast<FTextureRenderTargetResource*>(depthTargetResource)->GetRenderTargetTexture()
+                : FTextureRHIRef{}),
               _receipt(receipt), _width(width), _height(height)
         {
-            if (depthTargetResource)
-            {
-                _constructTextureReference = constructTextureReference;
-                _constructTextureReference(&_depthTargetStorage, depthTargetResource);
-                _depthTargetConstructed = true;
-            }
-        }
-
-        /** Destroys the consumer reference at the same final extension release point as the old native member. */
-        ~NativeCaptureResolutionGuard()
-        {
-            if (_depthTargetConstructed)
-                _destroyTextureReference(&_depthTargetStorage);
         }
 
         /** Reasserts capture-local family resolution fractions after ordinary extensions run. */
@@ -326,7 +294,7 @@ namespace MiniMapLib::Native
             if (!source || source->Desc.NumSamples != 1)
                 source = renderTargets.DepthStencil.GetTexture();
             const FIntRect& sourceRect = view.UnscaledViewRect;
-            if (!_depthTargetConstructed || !_isTextureReferenceValid(&_depthTargetStorage) ||
+            if (!_depthTargetTexture.IsValid() ||
                 !source || source->Desc.Format != PF_DepthStencil ||
                 !(source->Desc.Flags & TexCreate_ShaderResource) ||
                 source->Desc.NumSamples != 1 || source->Desc.Extent.X != static_cast<int32>(_width) ||
@@ -337,27 +305,18 @@ namespace MiniMapLib::Native
                 _receipt->store(2, std::memory_order_release);
                 return;
             }
-            Services::Map::Native::GpuReadbackTextureDescription targetDescription{};
-            if (!_getTextureReferenceDescription(&_depthTargetStorage, targetDescription) ||
-                targetDescription.PixelFormat !=
-                    Services::Map::Native::GpuReadbackTextureDescription::Format::R32Float ||
-                targetDescription.SampleCount != 1 ||
-                targetDescription.Width != static_cast<std::int32_t>(_width) ||
-                targetDescription.Height != static_cast<std::int32_t>(_height))
+            const FRHITextureDesc& targetDescription = _depthTargetTexture->GetDesc();
+            if (targetDescription.Format != PF_R32_FLOAT || targetDescription.NumSamples != 1 ||
+                targetDescription.Extent.X != static_cast<std::int32_t>(_width) ||
+                targetDescription.Extent.Y != static_cast<std::int32_t>(_height))
             {
                 _receipt->store(2, std::memory_order_release);
                 return;
             }
             const auto& functions = NativeOrthographicRendererState::GetFunctions();
-            void* depthTexture = _getTextureReferencePointer(&_depthTargetStorage);
-            if (!depthTexture)
-            {
-                _receipt->store(2, std::memory_order_release);
-                return;
-            }
+            FRHITexture* depthTexture = _depthTargetTexture.GetReference();
             TRefCountPtr<IPooledRenderTarget> pooledTarget =
-                functions.CreatePooledRenderTarget(static_cast<FRHITexture*>(depthTexture),
-                    TEXT("MiniMapTerrainDepth"));
+                functions.CreatePooledRenderTarget(depthTexture, TEXT("MiniMapTerrainDepth"));
             if (!pooledTarget.IsValid() || pooledTarget->GetRHI() != depthTexture)
             {
                 _receipt->store(2, std::memory_order_release);
@@ -377,13 +336,7 @@ namespace MiniMapLib::Native
         }
 
     private:
-        NativeOrthographicTextureStorage _depthTargetStorage{};
-        NativeOrthographicRendererBindings::TextureReferenceConstruct _constructTextureReference = nullptr;
-        NativeOrthographicRendererBindings::TextureReferenceDestroy _destroyTextureReference = nullptr;
-        NativeOrthographicRendererBindings::TextureReferenceValidityQuery _isTextureReferenceValid = nullptr;
-        NativeOrthographicRendererBindings::TextureReferenceDescriptionQuery _getTextureReferenceDescription = nullptr;
-        NativeOrthographicRendererBindings::TextureReferencePointerQuery _getTextureReferencePointer = nullptr;
-        bool _depthTargetConstructed = false;
+        FTextureRHIRef _depthTargetTexture;
         std::atomic<std::uint8_t>* _receipt = nullptr;
         std::uint32_t _width = 0;
         std::uint32_t _height = 0;
@@ -438,10 +391,7 @@ namespace MiniMapLib::Native
             !bindings.rendererEngineGlobal || !bindings.rendererAddDrawTexturePass ||
             !bindings.rendererCreateRenderTarget || !bindings.rendererRegisterExternalTexture ||
             !bindings.rendererRegisterGCObject || !bindings.rendererUnregisterGCObject ||
-            !bindings.rendererEngineExitRequested || !bindings.getRenderTargetBase ||
-            !bindings.constructTextureReference || !bindings.destroyTextureReference ||
-            !bindings.isTextureReferenceValid || !bindings.getTextureReferenceDescription ||
-            !bindings.getTextureReferencePointer)
+            !bindings.rendererEngineExitRequested)
         {
             if (failureReason) *failureReason = "renderer-native-function-binding-missing";
             return false;
@@ -476,12 +426,6 @@ namespace MiniMapLib::Native
             bindings.rendererCreateRenderTarget);
         functions.RegisterExternalTexture = reinterpret_cast<RegisterExternalTextureFn>(
             bindings.rendererRegisterExternalTexture);
-        functions.GetRenderTargetBase = bindings.getRenderTargetBase;
-        functions.ConstructTextureReference = bindings.constructTextureReference;
-        functions.DestroyTextureReference = bindings.destroyTextureReference;
-        functions.IsTextureReferenceValid = bindings.isTextureReferenceValid;
-        functions.GetTextureReferenceDescription = bindings.getTextureReferenceDescription;
-        functions.GetTextureReferencePointer = bindings.getTextureReferencePointer;
         functions.EngineGlobal = reinterpret_cast<UEngine**>(bindings.rendererEngineGlobal);
         functions.RegisterGCObject = reinterpret_cast<GCObjectRegistrationFn>(
             bindings.rendererRegisterGCObject);
@@ -515,14 +459,15 @@ namespace MiniMapLib::Native
         construct(storage, name, findType);
     }
 
-    /** Validates borrowed objects and submits one ordinary non-capture view to the resident scene. */
+    /** Validates borrowed objects and submits one orthographic view to the supplied capture scene. */
     bool NativeOrthographicRendererState::Submit(void* worldAddress, void* sceneComponentAddress,
         void* targetAddress, const NativeOrthographicRenderRequest& request) noexcept
     {
         if (!worldAddress || !sceneComponentAddress || !targetAddress || !request.ViewState ||
             !request.Width || !request.Height)
             return false;
-        auto* renderTarget = static_cast<FRenderTarget*>(GetFunctions().GetRenderTargetBase(targetAddress));
+        auto* textureResource = static_cast<FTextureRenderTargetResource*>(targetAddress);
+        auto* renderTarget = static_cast<FRenderTarget*>(textureResource);
         if (!renderTarget)
             return false;
         auto* owner = static_cast<NativeSceneViewStateOwner*>(request.ViewState);
@@ -1027,13 +972,9 @@ namespace MiniMapLib::Native
         const NativeOrthographicRenderRequest& request)
     {
         auto* receipt = static_cast<std::atomic<std::uint8_t>*>(request.DepthConversionReceipt);
-        const auto& functions = GetFunctions();
         TSharedRef<NativeCaptureResolutionGuard, ESPMode::ThreadSafe> guard =
             MakeShared<NativeCaptureResolutionGuard, ESPMode::ThreadSafe>(
-                request.DepthTargetResource, receipt, request.Width, request.Height,
-                functions.ConstructTextureReference, functions.DestroyTextureReference,
-                functions.IsTextureReferenceValid, functions.GetTextureReferenceDescription,
-                functions.GetTextureReferencePointer);
+                request.DepthTargetResource, receipt, request.Width, request.Height);
         family.ViewExtensions.Add(guard);
     }
 

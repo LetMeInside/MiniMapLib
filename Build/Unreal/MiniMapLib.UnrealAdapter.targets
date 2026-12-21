@@ -11,6 +11,7 @@
     <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.h" />
     <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.h" />
     <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealPrivateWorldAdapter.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\NativeOrthographicRenderer.h" />
     <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.cpp">
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -24,6 +25,11 @@
       <WholeProgramOptimization>false</WholeProgramOptimization>
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\NativeOrthographicRenderer.cpp">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Renderer\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemGroup>
 
