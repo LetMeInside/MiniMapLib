@@ -7,7 +7,6 @@
     <MiniMapLibExpectedCompilerBackendFileVersion>19.38.33145.0</MiniMapLibExpectedCompilerBackendFileVersion>
     <MiniMapLibExpectedLibrarianFileVersion>14.38.33145.0</MiniMapLibExpectedLibrarianFileVersion>
     <MiniMapLibExpectedLinkerFileVersion>14.38.33145.0</MiniMapLibExpectedLinkerFileVersion>
-    <MiniMapLibExpectedUbtCompilerProductVersion>14.38.33145</MiniMapLibExpectedUbtCompilerProductVersion>
     <MiniMapLibVCToolsVersion Condition="'$(MiniMapLibVCToolsVersion)' == ''">$(MiniMapLibSupportedVCToolsDirectoryVersion)</MiniMapLibVCToolsVersion>
     <MiniMapLibToolchainConsumerEnabled Condition="'$(Configuration)' == 'Client Debug' Or '$(Configuration)' == 'Client Debug Experimental' Or '$(Configuration)' == 'Client Release'">true</MiniMapLibToolchainConsumerEnabled>
   </PropertyGroup>

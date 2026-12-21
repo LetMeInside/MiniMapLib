@@ -33,7 +33,7 @@ The infographic summarizes mapping capabilities conceptually. See the [integrati
 
 ## Source integration
 
-Build the Windows x64 static library with Visual Studio 2022, MSVC v143, C++20 and prepared compatible Unreal Engine 5.6.1 inputs. MiniMapLib provides reusable Building rendering and readback, Terrain capture, and host-facing C++ contracts; consumers supply world data, native bindings, capture metadata, lifecycle dispatch and presentation adapters compatible with their executable and Unreal Engine distribution. Licensed source enables adaptation and maintenance under the applicable terms. See the [source build](Docs/Build.md), [integration requirements](Docs/Integration.md), and [technical documentation](Docs/README.md).
+Build the Windows x64 static library with Visual Studio 2022, MSVC v143 and C++20; building the canonical archive does not require Unreal Engine inputs. MiniMapLib provides reusable Building rendering and readback, Terrain capture, and host-facing C++ contracts. Consumers supply world data, native bindings, capture metadata, lifecycle dispatch and presentation adapters compatible with their executable and Unreal Engine distribution. MiniMapLib-owned Unreal adapter sources are compiled in the consumer's Unreal environment through the shared integration target. Licensed source enables adaptation and maintenance under the applicable terms. See the [source build](Docs/Build.md), [integration requirements](Docs/Integration.md), and [technical documentation](Docs/README.md).
 
 ## Commercial and evaluation licensing
 

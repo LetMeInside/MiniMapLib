@@ -51,14 +51,13 @@
     <OutDir>$(MiniMapLibBinDir)</OutDir>
     <IntDir>$(MiniMapLibObjDir)</IntDir>
   </PropertyGroup>
-  <Import Project="$(ProjectDir)..\Build\Unreal\MiniMapLib.Unreal.props" />
   <Import Project="$(ProjectDir)..\Build\MiniMapLib.MsvcToolchain.targets" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <AdditionalIncludeDirectories>$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>MINIMAP_BUILDING_PIPELINE;MINIMAP_DEVELOPMENT_DIAGNOSTICS=1;_DEBUG;_LIB;$(MiniMapLibUnrealTargetDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>MINIMAP_BUILDING_PIPELINE;MINIMAP_DEVELOPMENT_DIAGNOSTICS=1;_DEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
@@ -79,7 +78,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>MINIMAP_BUILDING_PIPELINE;MINIMAP_DEVELOPMENT_DIAGNOSTICS=0;NDEBUG;_LIB;$(MiniMapLibUnrealTargetDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>MINIMAP_BUILDING_PIPELINE;MINIMAP_DEVELOPMENT_DIAGNOSTICS=0;NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
@@ -98,7 +97,6 @@
       <WholeProgramOptimization>false</WholeProgramOptimization>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\Capture\BuildingSpriteReadback.cpp">
-      <AdditionalIncludeDirectories>$(IntDir);$(MiniMapLibUnrealRhiIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapGpuViewport.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Buildings\BuildingMapSection.cpp" />
@@ -203,7 +201,6 @@
       <WholeProgramOptimization>false</WholeProgramOptimization>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Native\RHITextureAcquisition.cpp">
-      <AdditionalIncludeDirectories>$(MiniMapLibUnrealRhiIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingDefinition.cpp" />
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingLevels.cpp">
@@ -218,7 +215,6 @@
       <WholeProgramOptimization>false</WholeProgramOptimization>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageReadback.cpp">
-      <AdditionalIncludeDirectories>$(IntDir);$(MiniMapLibUnrealRhiIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainCacheRecord.cpp">
     </ClCompile>
@@ -259,7 +255,6 @@
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainFileCache.h" />
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNative.cpp">
       <WholeProgramOptimization>false</WholeProgramOptimization>
-      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source;$(MiniMapLibUnrealEngineRootNormalized)Engine\Shaders\Shared;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\CoreUObject\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Engine\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Engine\Classes;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\ApplicationCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\CoreOnline\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Net\Core\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Net\Common\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\DeveloperSettings\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\InputCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\InputCore\Classes;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\PhysicsCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RHI\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\RenderCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Slate\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\SlateCore\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Sockets\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\StateStream\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\AutoRTFM\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\MassEntity\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Experimental\Chaos\Public;$(MiniMapLibUnrealEngineRootNormalized)Engine\Source\Runtime\Experimental\ChaosCore\Public;$(MiniMapLibUnrealGeneratedIncludeRoot)\CoreUObject\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\Engine\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\ApplicationCore\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\CoreOnline\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\DeveloperSettings\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\InputCore\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\NetCore\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\PhysicsCore\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\RenderCore\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\SlateCore\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\StateStream\UHT;$(MiniMapLibUnrealGeneratedIncludeRoot)\MassEntity\UHT;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNative.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNiagara.h" />
@@ -269,7 +264,6 @@
     <ClInclude Include="MiniMapLib\Services\Map\Native\PrivateStreamingUEConfiguration.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Import Project="$(ProjectDir)..\Build\Unreal\MiniMapLib.Unreal.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>
