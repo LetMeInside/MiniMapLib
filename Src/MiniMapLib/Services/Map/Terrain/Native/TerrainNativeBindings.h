@@ -3,6 +3,7 @@
 #pragma once
 
 #include <MiniMapLib/Services/Map/Native/NativeGpuReadbackBindings.h>
+#include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
 
 #include <cstdint>
 #include <array>
@@ -729,6 +730,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         WorldStreamingAccess WorldStreaming{};
         LevelStreamingAccess LevelStreaming{};
         TerrainReadbackAccess Readback{};
+        MiniMapLib::Native::NativeOrthographicRendererAccess NativeRenderer{};
         PrivateWorldAccess PrivateWorld{};
     };
 

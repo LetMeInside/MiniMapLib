@@ -112,6 +112,21 @@ namespace MiniMapLib::Native
         void* DepthConversionReceipt = nullptr;
     };
 
+    /** Supplies optional native renderer operations to portable capture orchestration. */
+    struct NativeOrthographicRendererAccess final
+    {
+        using IsInitializedFunction = bool (*)();
+        using AllocateViewStateFunction = void* (*)(void*);
+        using DestroyViewStateFunction = void (*)(void*);
+        using SubmitFunction = bool (*)(void*, void*, void*,
+            const NativeOrthographicRenderRequest&);
+
+        IsInitializedFunction IsInitialized = nullptr;
+        AllocateViewStateFunction AllocateViewState = nullptr;
+        DestroyViewStateFunction DestroyViewState = nullptr;
+        SubmitFunction Submit = nullptr;
+    };
+
     /** Bridges an isolated private scene to the Shipping renderer without exporting UE types. */
     class NativeOrthographicRenderer final
     {

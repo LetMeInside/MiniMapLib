@@ -1,7 +1,6 @@
 // Submits native warm-up and final renders of one gameplay-configured view into a borrowed private scene.
 // Native references and RHI-thread fences protect capture resources independently of world ownership.
 #include "TerrainImageCapture.h"
-#include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
 #include <algorithm>
 #include <array>
@@ -108,7 +107,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!_bindings.PrivateWorld.CaptureBindingsAvailable ||
             !_bindings.PrivateWorld.CaptureBindingsAvailable(_bindings.PrivateWorld.Context))
             return "capture-native-bindings-incomplete";
-        if (!MiniMapLib::Native::NativeOrthographicRenderer::IsInitialized())
+        const auto& renderer = _bindings.NativeRenderer;
+        if (!renderer.IsInitialized || !renderer.AllocateViewState ||
+            !renderer.DestroyViewState || !renderer.Submit || !renderer.IsInitialized())
             return "capture-native-bindings-incomplete";
         return nullptr;
     }
@@ -377,7 +378,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.Worlds.GetComponentOwner(_bindings.Worlds.Context, component_) != actor_ ||
             _bindings.Worlds.GetOuter(_bindings.Worlds.Context, actor_) != persistentLevel)
             return false;
-        viewState_ = MiniMapLib::Native::NativeOrthographicRenderer::AllocateViewState(component_.GetOpaque());
+        viewState_ = _bindings.NativeRenderer.AllocateViewState(component_.GetOpaque());
         return viewState_ != nullptr;
     }
 
@@ -627,8 +628,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 return false;
             depthConversionReceipt_.store(0, std::memory_order_release);
         }
-        return MiniMapLib::Native::NativeOrthographicRenderer::Submit(world_.GetOpaque(),
-            component_.GetOpaque(), renderTargetResource, request);
+        return _bindings.NativeRenderer.Submit(world_.GetOpaque(), component_.GetOpaque(),
+            renderTargetResource, request);
     }
 
     /** Transfers owned pixels only after GPU completion and native readback retirement. */
@@ -963,7 +964,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void TerrainImageCapture::ReleaseResources()
     {
         if (viewState_)
-            MiniMapLib::Native::NativeOrthographicRenderer::DestroyViewState(std::exchange(viewState_, nullptr));
+            _bindings.NativeRenderer.DestroyViewState(std::exchange(viewState_, nullptr));
         if (depthTarget_)
             _bindings.Objects.Release(_bindings.Objects.Context, depthTarget_);
         depthTarget_ = {};
