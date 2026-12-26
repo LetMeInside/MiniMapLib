@@ -9,8 +9,6 @@
 
 #include <windows.h>
 
-CacheRootTestRunner* CacheRootTestRunner::_activeRunner = nullptr;
-
 /** Retains the isolated roots and controlled executable identity fixtures for one process. */
 CacheRootTestRunner::CacheRootTestRunner(const std::filesystem::path& workRoot,
     const std::filesystem::path& primaryExecutable,
@@ -29,13 +27,11 @@ int CacheRootTestRunner::Run(int argumentCount, wchar_t** arguments)
         if (argumentCount == 6 && std::wstring(arguments[1]) == L"--suite")
         {
             CacheRootTestRunner runner(arguments[2], arguments[3], arguments[4], arguments[5]);
-            _activeRunner = &runner;
             return runner.RunSuite();
         }
         if (argumentCount == 4 && std::wstring(arguments[1]) == L"--restart-create")
         {
             CacheRootTestRunner runner(arguments[2], arguments[3], {}, {});
-            _activeRunner = &runner;
             const bool passed = runner.CreateRestartFixture();
             std::cout << "persistent restart first process|" << (passed ? "PASS" : "FAIL") << "\n";
             return passed ? 0 : 1;
@@ -43,7 +39,6 @@ int CacheRootTestRunner::Run(int argumentCount, wchar_t** arguments)
         if (argumentCount == 5 && std::wstring(arguments[1]) == L"--restart-verify")
         {
             CacheRootTestRunner runner(arguments[2], arguments[3], {}, arguments[4]);
-            _activeRunner = &runner;
             const bool passed = runner.VerifyRestartFixture();
             std::cout << "persistent restart second process|" << (passed ? "PASS" : "FAIL") << "\n";
             return passed ? 0 : 1;
@@ -80,6 +75,12 @@ int CacheRootTestRunner::RunSuite()
     RecordCase("metadata publication failure", TestMetadataPublicationFailure());
     RecordCase("metadata removal failure", TestMetadataRemovalFailure());
     RecordCase("existing temporary metadata file", TestExistingTemporaryMetadata());
+#if !defined(CACHE_ROOT_REFERENCE_BUILD)
+    RecordCase("Library Terrain only clears persisted absent Building cache",
+        TestLibraryTerrainOnlyClearsAbsentBuildingCache());
+    RecordCase("Library clear without configured cache owners", TestLibraryClearWithoutConfiguredOwners());
+    RecordCase("Library clear failure keeps admission closed", TestLibraryClearFailureKeepsAdmissionClosed());
+#endif
     RecordCase("relative cache root rejection", TestRelativeCacheRoot());
     RecordCase("extended path handling", TestExtendedPathHandling());
     RecordSkippedCase("ACL-denied filesystem path", "Access-denied behavior depends on machine policy; tests make no ACL changes and require no administrator privilege.");
@@ -146,7 +147,7 @@ bool CacheRootTestRunner::Initialize(const std::filesystem::path& executablePath
 {
     const char* localFailure = nullptr;
     const bool initialized = _cacheRoot.Initialize(_caseRoot, executablePath,
-        _startupClearRequested, &CacheRootTestRunner::ClearOwnerCaches, localFailure);
+        _startupClearRequested, this, &CacheRootTestRunner::ClearOwnerCaches, localFailure);
     _lastFailure = localFailure == nullptr ? std::string() : std::string(localFailure);
     if (failure != nullptr)
     {
@@ -211,9 +212,10 @@ std::string CacheRootTestRunner::MetadataHex(const std::vector<unsigned char>& b
 }
 
 /** Enters the per-instance callback through CacheRoot's existing function-pointer API. */
-bool CacheRootTestRunner::ClearOwnerCaches()
+bool CacheRootTestRunner::ClearOwnerCaches(void* context)
 {
-    return _activeRunner != nullptr && _activeRunner->ClearOwnerCachesForCase();
+    auto* runner = static_cast<CacheRootTestRunner*>(context);
+    return runner != nullptr && runner->ClearOwnerCachesForCase();
 }
 
 /** Records callback observations, then clears Terrain before Buildings like the host callback. */
@@ -449,7 +451,7 @@ bool CacheRootTestRunner::TestDisabledExitClear()
     ResetCallbackObservations(false);
     bool attempted = true;
     const bool succeeded = _cacheRoot.ClearOnExit(false, true,
-        &CacheRootTestRunner::ClearOwnerCaches, attempted);
+        this, &CacheRootTestRunner::ClearOwnerCaches, attempted);
     _details = "attempted=" + std::to_string(attempted ? 1 : 0);
     return succeeded && !attempted && !_cacheRoot.IsAdmitted() &&
         _callbackCount == 0 && OwnerSentinelsExist();
@@ -466,15 +468,15 @@ bool CacheRootTestRunner::TestSuccessfulExitClear()
     ResetCallbackObservations(true);
     bool attempted = true;
     const bool premature = _cacheRoot.ClearOnExit(true, false,
-        &CacheRootTestRunner::ClearOwnerCaches, attempted);
+        this, &CacheRootTestRunner::ClearOwnerCaches, attempted);
     const bool noAttempt = !attempted && _callbackCount == 0;
     attempted = false;
     const bool succeeded = _cacheRoot.ClearOnExit(true, true,
-        &CacheRootTestRunner::ClearOwnerCaches, attempted);
+        this, &CacheRootTestRunner::ClearOwnerCaches, attempted);
     const bool didAttempt = attempted && _callbackCount == 1;
     attempted = true;
     const bool repeated = _cacheRoot.ClearOnExit(true, true,
-        &CacheRootTestRunner::ClearOwnerCaches, attempted);
+        this, &CacheRootTestRunner::ClearOwnerCaches, attempted);
     _details = "first=" + std::to_string(succeeded ? 1 : 0) +
         ";repeatAttempted=" + std::to_string(attempted ? 1 : 0);
     return !premature && noAttempt && succeeded && didAttempt && repeated && !attempted &&
@@ -493,12 +495,12 @@ bool CacheRootTestRunner::TestFailedExitClear()
     _callbackShouldSucceed = false;
     bool attempted = false;
     const bool first = _cacheRoot.ClearOnExit(true, true,
-        &CacheRootTestRunner::ClearOwnerCaches, attempted);
+        this, &CacheRootTestRunner::ClearOwnerCaches, attempted);
     const bool firstAttempted = attempted && _callbackCount == 1;
     _callbackShouldSucceed = true;
     attempted = true;
     const bool repeated = _cacheRoot.ClearOnExit(true, true,
-        &CacheRootTestRunner::ClearOwnerCaches, attempted);
+        this, &CacheRootTestRunner::ClearOwnerCaches, attempted);
     _details = "first=" + std::to_string(first ? 1 : 0) +
         ";repeatAttempted=" + std::to_string(attempted ? 1 : 0);
     return !first && firstAttempted && !repeated && !attempted &&
@@ -581,6 +583,93 @@ bool CacheRootTestRunner::TestExistingTemporaryMetadata()
         !std::filesystem::exists(TemporaryMetadataPath()) && !OwnerSentinelsExist();
 }
 
+#if !defined(CACHE_ROOT_REFERENCE_BUILD)
+/** Verifies Library invalidates an absent Building subtree without deleting unrelated root content. */
+bool CacheRootTestRunner::TestLibraryTerrainOnlyClearsAbsentBuildingCache()
+{
+    StartCase("library-terrain-only-absent-building-cache");
+    std::error_code error;
+    const auto buildingRoot = _caseRoot / L"Buildings";
+    std::filesystem::create_directories(buildingRoot, error);
+    if (error)
+    {
+        _details = "buildingRootCreateError=" + error.message();
+        return false;
+    }
+    std::ofstream buildingSentinel(buildingRoot / L"persisted-sprite.bin", std::ios::binary);
+    buildingSentinel << "obsolete building cache";
+    buildingSentinel.close();
+    std::ofstream unrelated(_caseRoot / L"unrelated.txt", std::ios::binary);
+    unrelated << "preserve this file";
+    unrelated.close();
+    MiniMapLib::Library library;
+    const char* failure = nullptr;
+    const bool initialized = library.InitializeCaches(_caseRoot, _primaryExecutable, false, failure);
+    const bool admitted = library.IsCacheAdmitted();
+    const bool buildingCleared = !std::filesystem::exists(buildingRoot);
+    const bool unrelatedPreserved = std::filesystem::exists(_caseRoot / L"unrelated.txt");
+    _details = "initialized=" + std::to_string(initialized ? 1 : 0) +
+        ";admitted=" + std::to_string(admitted ? 1 : 0) +
+        ";absentBuildingCleared=" + std::to_string(buildingCleared ? 1 : 0) +
+        ";unrelatedPreserved=" + std::to_string(unrelatedPreserved ? 1 : 0) +
+        ";failure=" + (failure ? failure : "none");
+    return initialized && admitted && buildingCleared && unrelatedPreserved;
+}
+
+/** Verifies Library treats an unconfigured owner set as a successful no-op clear. */
+bool CacheRootTestRunner::TestLibraryClearWithoutConfiguredOwners()
+{
+    StartCase("library-clear-without-configured-owners");
+    MiniMapLib::Library library;
+    bool attempted = false;
+    const bool succeeded = library.ClearCachesOnExit(true, true, attempted);
+    _details = "attempted=" + std::to_string(attempted ? 1 : 0) +
+        ";admitted=" + std::to_string(library.IsCacheAdmitted() ? 1 : 0);
+    return succeeded && attempted && !library.IsCacheAdmitted() &&
+        !std::filesystem::exists(MetadataPath()) && !std::filesystem::exists(_caseRoot / L"Terrain") &&
+        !std::filesystem::exists(_caseRoot / L"Buildings");
+}
+
+/** Locks one persisted Building file against deletion and verifies failed invalidation is not admitted. */
+bool CacheRootTestRunner::TestLibraryClearFailureKeepsAdmissionClosed()
+{
+    StartCase("library-clear-failure-keeps-admission-closed");
+    const auto buildingRoot = _caseRoot / L"Buildings";
+    std::error_code error;
+    std::filesystem::create_directories(buildingRoot, error);
+    if (error)
+    {
+        _details = "buildingRootCreateError=" + error.message();
+        return false;
+    }
+    const auto lockedPath = buildingRoot / L"locked-cache.bin";
+    std::ofstream lockedFile(lockedPath, std::ios::binary);
+    lockedFile << "persisted building cache";
+    lockedFile.close();
+    HANDLE fileHandle = CreateFileW(lockedPath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (fileHandle == INVALID_HANDLE_VALUE)
+    {
+        _details = "lockedFileOpen=failed";
+        return false;
+    }
+    MiniMapLib::Library library;
+    const char* failure = nullptr;
+    const bool initialized = library.InitializeCaches(_caseRoot, _primaryExecutable, false, failure);
+    const bool admitted = library.IsCacheAdmitted();
+    const bool cacheInfoPublished = std::filesystem::exists(MetadataPath());
+    const bool cacheFilePreserved = std::filesystem::exists(lockedPath);
+    CloseHandle(fileHandle);
+    _details = "initialized=" + std::to_string(initialized ? 1 : 0) +
+        ";admitted=" + std::to_string(admitted ? 1 : 0) +
+        ";cacheInfoPublished=" + std::to_string(cacheInfoPublished ? 1 : 0) +
+        ";cacheFilePreserved=" + std::to_string(cacheFilePreserved ? 1 : 0) +
+        ";failure=" + (failure ? failure : "none");
+    return !initialized && !admitted && !cacheInfoPublished && cacheFilePreserved &&
+        failure != nullptr && std::string(failure) == "owned cache invalidation failed";
+}
+#endif
+
 
 /** Confirms a relative cache root is rejected before fingerprinting or callback work. */
 bool CacheRootTestRunner::TestRelativeCacheRoot()
@@ -588,7 +677,7 @@ bool CacheRootTestRunner::TestRelativeCacheRoot()
     StartCase("relative-cache-root");
     const char* failure = nullptr;
     const bool initialized = _cacheRoot.Initialize(L"relative-cache-root",
-        _primaryExecutable, false, &CacheRootTestRunner::ClearOwnerCaches, failure);
+        _primaryExecutable, false, this, &CacheRootTestRunner::ClearOwnerCaches, failure);
     _lastFailure = failure == nullptr ? std::string() : std::string(failure);
     _details = "failure=" + _lastFailure;
     return !initialized && !_cacheRoot.IsAdmitted() && _callbackCount == 0 &&

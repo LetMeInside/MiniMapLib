@@ -3,6 +3,7 @@
 
 #include <MiniMapLib/Services/CacheRoot/CacheRoot.h>
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapService.h>
+#include <MiniMapLib/Services/Map/Buildings/Cache/SpriteDiskCache.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainService.h>
 
 #include <stdexcept>
@@ -18,6 +19,7 @@ namespace MiniMapLib
 		MiniMapLib::Services::CacheRoot::CacheRoot _cacheRoot;
 		MiniMapLib::Services::Map::Terrain::TerrainService _terrain;
 		std::unique_ptr<MiniMapLib::Services::Map::Buildings::BuildingMapService> _buildings;
+		std::filesystem::path _applicationCacheRoot;
 		bool _buildingInitializationAccepted = false;
 		bool _engineShutdownRequested = false;
 	};
@@ -79,21 +81,26 @@ namespace MiniMapLib
 		return true;
 	}
 
-	/** Returns the Library-owned shared cache coordinator. */
-	MiniMapLib::Services::CacheRoot::CacheRoot& Library::CacheRootService() noexcept
-	{
-		return _state->_cacheRoot;
-	}
-
-	/** Validates the shared application root, uses the supplied owner-clear callback when required,
-	 * then opens Terrain's service-owned cache only after shared admission succeeds.
+	/** Configures generic Terrain and Building cache ownership, invalidates as required, then opens Terrain IO.
 	 */
 	bool Library::InitializeCaches(const std::filesystem::path& applicationRoot,
-		const std::filesystem::path& executablePath, bool forceClear,
-		bool (*clearOwnedCaches)(), const char*& failure)
+		const std::filesystem::path& executablePath, bool forceClear, const char*& failure)
 	{
-		if (!_state->_cacheRoot.Initialize(applicationRoot, executablePath, forceClear,
-			clearOwnedCaches, failure))
+		if (applicationRoot.empty() || !applicationRoot.is_absolute())
+		{
+			failure = "absolute application cache root required";
+			return false;
+		}
+		const auto normalizedRoot = applicationRoot.lexically_normal();
+		const auto terrainRoot = normalizedRoot / L"Terrain";
+		if (!_state->_terrain.ConfigureTerrainCache({terrainRoot}))
+		{
+			failure = "terrain cache configuration rejected";
+			return false;
+		}
+		_state->_applicationCacheRoot = normalizedRoot;
+		if (!_state->_cacheRoot.Initialize(normalizedRoot, executablePath, forceClear,
+			this, &Library::ClearOwnedCachesCallback, failure))
 		{
 			return false;
 		}
@@ -116,11 +123,10 @@ namespace MiniMapLib
 	}
 
 	/** Delegates the live exit-clear request to the shared cache lifecycle coordinator. */
-	bool Library::ClearCachesOnExit(bool clearRequested, bool ownersDrained,
-		bool (*clearOwnedCaches)(), bool& clearAttempted)
+	bool Library::ClearCachesOnExit(bool clearRequested, bool ownersDrained, bool& clearAttempted)
 	{
 		return _state->_cacheRoot.ClearOnExit(clearRequested, ownersDrained,
-			clearOwnedCaches, clearAttempted);
+			this, &Library::ClearOwnedCachesCallback, clearAttempted);
 	}
 
 	/** Requests initialization without exposing the private renderer owner. */
@@ -199,13 +205,37 @@ namespace MiniMapLib
 		return serviceStopComplete && rendererRetired;
 	}
 
-	/** Clears Terrain before Building, preserving each service's independent file owner. */
+	/** Clears each installed owner's cache and the qualified subtree of any absent optional owner. */
 	Library::OwnedCacheClearResult Library::ClearOwnedCaches()
 	{
 		OwnedCacheClearResult result;
+		if (_state->_applicationCacheRoot.empty())
+		{
+			return result;
+		}
 		result.TerrainCleared = _state->_terrain.ClearTerrainCache();
-		result.BuildingsCleared = _state->_buildings && _state->_buildings->ClearCache();
+		if (_state->_buildings)
+		{
+			result.BuildingsCleared = _state->_buildings->ClearCache();
+		}
+		else
+		{
+			Services::Map::Buildings::Cache::SpriteDiskCache absentBuildingCache(
+				_state->_applicationCacheRoot / L"Buildings");
+			result.BuildingsCleared = absentBuildingCache.ClearCache();
+		}
 		return result;
+	}
+
+	/** Runs Library-owned cache clearing synchronously through an opaque borrowed instance context. */
+	bool Library::ClearOwnedCachesCallback(void* context)
+	{
+		if (!context)
+		{
+			return false;
+		}
+		auto* library = static_cast<Library*>(context);
+		return library->ClearOwnedCaches().Succeeded();
 	}
 
 	/** Advances Library-owned services in their established Terrain-then-Building order. */

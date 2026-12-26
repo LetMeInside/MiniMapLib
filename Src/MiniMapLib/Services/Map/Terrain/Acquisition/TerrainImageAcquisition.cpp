@@ -201,7 +201,7 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             delivery_.Error = "Terrain source unavailable.";
             return;
         }
-        const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description.Acquisition);
+        auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description.Acquisition);
         if (capture && !TerrainImage::IsValidSourceDimensions(capture->WidthPixels, capture->HeightPixels))
         {
             Fail("Terrain source dimensions must be positive multiples of 256 within image limits.");
@@ -219,6 +219,8 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
                 Fail("Terrain capture definition does not match the admitted source or requested rectangle.");
                 return;
             }
+            capture->ApplySpatialResolutionIdentity();
+            description.Source = capture->Source;
             delivery_.Source = description.Source;
             description_ = std::move(description);
             provider_.reset();
@@ -317,6 +319,24 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     void TerrainImageAcquisition::ReadCache(TerrainService& service)
     {
         const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition);
+        if (capture && capture->Persistence ==
+            ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
+        {
+            const auto image = service.GetTransientCaptureImage(*capture);
+            if (image)
+            {
+                if (!PrepareTransientCaptureImage(*image))
+                {
+                    Fail("Transient captured terrain page failed canonical image extraction.");
+                    return;
+                }
+                phase_ = Phase::ValidateDelivery;
+                return;
+            }
+            WaitForCaptureOutputOrReportUnavailable(service, *capture,
+                "Transient capture output is not retained yet.");
+            return;
+        }
         if (cacheKey_)
         {
             const auto result = ReadCachedImage(service);
@@ -337,6 +357,23 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             return;
         }
         phase_ = Phase::Retrieve;
+    }
+
+    /** Extracts exact image demand without consulting or writing the persistent page cache. */
+    bool TerrainImageAcquisition::PrepareTransientCaptureImage(const TerrainImage& page)
+    {
+        auto image = TerrainService::ExtractImage(page, parameters_.PixelX, parameters_.PixelY,
+            parameters_.WidthPixels, parameters_.HeightPixels);
+        if (!image || image->GetIdentity() != description_.Source ||
+            image->GetRegistration().Origin.X != GetRequestedRegistration().Origin.X ||
+            image->GetRegistration().Origin.Y != GetRequestedRegistration().Origin.Y ||
+            image->GetRegistration().U.X != GetRequestedRegistration().U.X ||
+            image->GetRegistration().U.Y != GetRequestedRegistration().U.Y ||
+            image->GetRegistration().V.X != GetRequestedRegistration().V.X ||
+            image->GetRegistration().V.Y != GetRequestedRegistration().V.Y)
+            return false;
+        preparedImage_ = std::make_shared<const TerrainImage>(*image);
+        return true;
     }
 
     TerrainService::CacheResult TerrainImageAcquisition::ReadCachedImage(TerrainService& service)

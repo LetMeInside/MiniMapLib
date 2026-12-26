@@ -59,6 +59,8 @@ namespace MiniMapLib::Services::Map::Native
             std::uint32_t& commandSpec, std::shared_ptr<void> owner, RenderCommand command);
 
         void* Context = nullptr;
+        void* SubmissionContext = nullptr;
+        std::weak_ptr<void> SubmissionContextOwner;
         AvailabilityQuery IsAvailable = nullptr;
         InitializeFunction InitializeNativeCapture = nullptr;
         TextureDescriptionQuery GetTextureDescription = nullptr;

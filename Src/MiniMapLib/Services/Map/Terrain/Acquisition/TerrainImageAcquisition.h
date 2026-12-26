@@ -51,6 +51,11 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             const ITerrainDataProvider::CaptureDefinition& definition, std::string reason);
         /** Admits a v3 hit for either encoding while retaining request and source validation. */
         TerrainService::CacheResult ReadCachedImage(TerrainService& service);
+        /** Extracts one requested logical image from an already retained transient capture page.
+         * @param page The validated immutable page returned by the shared capture owner.
+         * @return True when requested pixels and affine placement were extracted successfully.
+         */
+        bool PrepareTransientCaptureImage(const TerrainImage& page);
         /** Consumes one full-source retrieval synchronously, or shares the single validated reuse slot. */
         void Retrieve(TerrainService& service);
         /** Attempts one complete eligible page write; failure does not invalidate usable CPU data. */

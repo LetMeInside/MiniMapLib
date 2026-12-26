@@ -145,7 +145,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		bool HasPendingTextureRetirement() const noexcept;
 		/** Consumes an event set when published drawable atlas bindings have changed. */
 		bool ConsumePublishedDrawingChange() noexcept;
-#if defined(_DEBUG)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Resets Debug atlas-export sequence attribution for a new gameplay session. */
 		void BeginAtlasExportSession() noexcept;
 #endif
@@ -215,7 +215,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		MiniMapLib::Services::UploadState HandleFailedAtlasUpload(
 			MiniMapLib::Services::UploadState upload,
 			MiniMapLib::Services::OwnedTexture& candidate);
-#if defined(_DEBUG)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Numbers and exports the just-committed CPU pixels in Debug. */
 		void RecordPublishedAtlasDiagnostics();
 #endif
@@ -279,7 +279,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		SpriteAtlasDiagnosticsSnapshot diagnostics_{};
 #endif
-#if defined(_DEBUG)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		std::uint64_t sessionPublicationSequence_ = 0;
 #endif
 	};

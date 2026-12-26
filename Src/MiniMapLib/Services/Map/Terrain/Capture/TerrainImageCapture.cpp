@@ -119,9 +119,16 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     {
         const auto& bounds = definition.CaptureBounds;
         const auto& registration = definition.ImageRegistration;
+        const bool hasResolvedBounds = bounds.IsValid();
+        const bool supportsDeferredVerticalBounds = definition.SpatialResolution ==
+            ITerrainDataProvider::CaptureDefinition::SpatialResolutionMode::IntersectingCaptureFootprint;
         std::uint32_t captureWidth = 0;
         std::uint32_t captureHeight = 0;
-        if (!bounds.IsValid() || !registration.IsValid() ||
+        if ((!hasResolvedBounds && (!supportsDeferredVerticalBounds ||
+                !std::isfinite(bounds.Minimum.X) || !std::isfinite(bounds.Minimum.Y) ||
+                !std::isfinite(bounds.Maximum.X) || !std::isfinite(bounds.Maximum.Y) ||
+                bounds.Minimum.X >= bounds.Maximum.X || bounds.Minimum.Y >= bounds.Maximum.Y)) ||
+            !registration.IsValid() ||
             !TerrainImage::CalculateByteCount(definition.WidthPixels, definition.HeightPixels,
                 definition.OutputEncoding) ||
             !TerrainImage::IsValidSourceDimensions(definition.WidthPixels, definition.HeightPixels) ||
@@ -142,6 +149,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         // Match the ordinary orthographic frustum as well as the custom projection's XY aspect.
         if (width / height != double(definition.WidthPixels) / definition.HeightPixels)
             return false;
+        if (!hasResolvedBounds)
+            return true;
         const double renderDepth = definition.IsolateFloorBySceneDepth
             ? kDepthIsolationRenderingRangeCm
             : depth;
@@ -614,6 +623,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         request.EnableEyeAdaptation = definition_.Exposure.ExposureMode ==
             ITerrainDataProvider::CaptureDefinition::ExposureConfiguration::Mode::Manual &&
             definition_.Exposure.EnableEyeAdaptation;
+        request.EnableNiagaraParticles = definition_.EnableNiagaraParticles;
         request.OverrideManualExposure = definition_.Exposure.ExposureMode ==
             ITerrainDataProvider::CaptureDefinition::ExposureConfiguration::Mode::Manual;
         request.ApplyPhysicalCameraExposure = definition_.Exposure.ApplyPhysicalCameraExposure;

@@ -4,32 +4,61 @@
     <MiniMapLibUnrealAdapterEnabled Condition="'$(MiniMapLibUnrealAdapterEnabled)' == ''">false</MiniMapLibUnrealAdapterEnabled>
     <MiniMapLibConsumerGpuReadbackHeaderPath Condition="'$(MiniMapLibConsumerGpuReadbackHeaderPath)' == ''">$(IntDir)Generated\Unreal\RHIGPUReadbackCompat.h</MiniMapLibConsumerGpuReadbackHeaderPath>
     <MiniMapLibConsumerUnifiedErrorHeaderPath Condition="'$(MiniMapLibConsumerUnifiedErrorHeaderPath)' == ''">$(IntDir)UEHeaderOverlay\Experimental\UnifiedError\UnifiedError.h</MiniMapLibConsumerUnifiedErrorHeaderPath>
-    <MiniMapLibConsumerAdapterSourceDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..\..\Src\MiniMapLib\Services\Map\Native'))</MiniMapLibConsumerAdapterSourceDirectory>
+    <MiniMapLibConsumerAdapterSourceDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..\..\Adapters\Unreal'))</MiniMapLibConsumerAdapterSourceDirectory>
+    <MiniMapLibConsumerAdapterIncludeDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..\..\Adapters'))</MiniMapLibConsumerAdapterIncludeDirectory>
+    <MiniMapLibConsumerLibrarySourceDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..\..\Src'))</MiniMapLibConsumerLibrarySourceDirectory>
+    <MiniMapLibUnrealAdapterMode Condition="'$(MiniMapLibUnrealAdapterMode)' == ''">External</MiniMapLibUnrealAdapterMode>
   </PropertyGroup>
 
+  <ItemDefinitionGroup Condition="'$(MiniMapLibUnrealAdapterEnabled)' == 'true'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MiniMapLibConsumerAdapterIncludeDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
   <ItemGroup Condition="'$(MiniMapLibUnrealAdapterEnabled)' == 'true'">
-    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.h" />
-    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.h" />
-    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealPrivateWorldAdapter.h" />
-    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\NativeOrthographicRenderer.h" />
-    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealTextureReferenceAdapter.cpp">
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\Compatibility\UnrealAdapterIntegration.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\TextureReference\UnrealTextureReferenceAdapter.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\GpuReadback\UnrealGpuReadbackAdapter.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PrivateWorld\UnrealPrivateWorldAdapter.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PackageLoading\NativeUbt\UnrealPackageLoadRequest.h" Condition="'$(MiniMapLibUnrealAdapterMode)' == 'NativeUbt'" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PackageLoading\External\UnrealExternalPackageLoadRequest.h" />
+    <ClInclude Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PackageLoading\External\UnrealExternalPreloadWorldTypeAssociation.h" />
+    <ClInclude Include="$(MiniMapLibConsumerLibrarySourceDirectory)\MiniMapLib\Services\Map\Terrain\Native\ExternalPackageLoadBindings.h" />
+    <ClInclude Include="$(MiniMapLibConsumerLibrarySourceDirectory)\MiniMapLib\Services\Map\Native\NativeOrthographicRenderer.h" />
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\TextureReference\UnrealTextureReferenceAdapter.cpp">
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealGpuReadbackAdapter.cpp">
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\GpuReadback\UnrealGpuReadbackAdapter.cpp">
       <WholeProgramOptimization>false</WholeProgramOptimization>
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\UnrealPrivateWorldAdapter.cpp">
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PrivateWorld\UnrealPrivateWorldAdapter.cpp">
       <WholeProgramOptimization>false</WholeProgramOptimization>
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\NativeOrthographicRenderer.cpp">
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\Renderer\NativeOrthographicRenderer.cpp">
       <WholeProgramOptimization>false</WholeProgramOptimization>
       <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Renderer\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PackageLoading\NativeUbt\UnrealPackageLoadRequest.cpp" Condition="'$(MiniMapLibUnrealAdapterMode)' == 'NativeUbt'">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PackageLoading\External\UnrealExternalPackageLoadRequest.cpp">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\CoreUObject\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Engine\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Engine\Classes;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\AutoRTFM\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MiniMapLibConsumerAdapterSourceDirectory)\PackageLoading\External\UnrealExternalPreloadWorldTypeAssociation.cpp">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+      <PreprocessorDefinitions>$(MiniMapLibUnrealAdapterPreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(IntDir)UEHeaderOverlay;$(IntDir);$(MiniMapLibUnrealAdapterIncludeDirectories);$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Shaders\Shared;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Core\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\CoreUObject\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Engine\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\Engine\Classes;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\TraceLog\Public;$(MiniMapLibUnrealAdapterEngineRoot)Engine\Source\Runtime\AutoRTFM\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemGroup>
 

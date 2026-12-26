@@ -43,6 +43,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         std::vector<StreamingDataLayer> DataLayers;
         std::vector<RequiredStreamingCell> RequiredCells;
         std::string InstanceSuffix;
+        bool RequiresSpatialResolution = false;
 
         /** Converts on the admitted game thread; returns no value for unsupported streaming metadata.
          * Interns names and generates transient identities only; never loads, registers or submits work.
@@ -57,6 +58,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             const Native::NameIdentityAccess& names);
         /** Adds a package identity pair copied from one native runtime cell and streaming object. */
         bool AddRequiredCellIdentity(StreamingName sourcePackage, StreamingName privatePackage);
+        /** Sets exact resolved residency bounds and derives the native source center and enclosing radius. */
+        bool SetStreamingRegion(const ITerrainDataProvider::Bounds& bounds);
         /** Resolves a UTF-8 name through the supplied process-local identity binding. */
         static std::optional<StreamingName> ResolveName(const std::string& text,
             const Native::NameIdentityAccess& names);
@@ -69,8 +72,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         static bool IsPackagePath(const std::string& text);
         /** Generates a transient GUID/counter suffix unrelated to persistent image identity. */
         static std::string CreateInstanceSuffix(const Native::NameIdentityAccess& names);
-        /** Derives a finite centered enclosing sphere, rounding native float radius outward. */
-        bool SetStreamingRegion(const ITerrainDataProvider::Bounds& bounds);
         /** Converts the original world package and stores the shared suffix for later discovered cells. */
         bool SetWorldPackage(const ITerrainDataProvider::CaptureDefinition& definition,
             const Native::NameIdentityAccess& names, std::string suffix);

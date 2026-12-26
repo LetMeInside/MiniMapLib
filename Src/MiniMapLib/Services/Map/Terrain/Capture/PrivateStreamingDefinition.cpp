@@ -148,12 +148,15 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         if (!names.CanResolve(names.Context, rejectionReason))
             return std::nullopt;
-        if (definition.TargetGrids.empty())
+        const bool resolveSpatialMetadata = definition.SpatialResolution ==
+            ITerrainDataProvider::CaptureDefinition::SpatialResolutionMode::IntersectingCaptureFootprint;
+        if (!resolveSpatialMetadata && definition.TargetGrids.empty())
         {
             if (rejectionReason) *rejectionReason = "capture-definition-has-no-target-grids";
             return std::nullopt;
         }
         PrivateStreamingDefinition converted;
+        converted.RequiresSpatialResolution = resolveSpatialMetadata;
         if (!ConvertResidencyInputs(definition, names, converted, rejectionReason))
             return std::nullopt;
         return converted;
@@ -165,7 +168,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const Native::NameIdentityAccess& names, PrivateStreamingDefinition& converted,
         const char** rejectionReason)
     {
-        if (!converted.SetStreamingRegion(definition.StreamingBounds))
+        if (!converted.RequiresSpatialResolution && !converted.SetStreamingRegion(definition.StreamingBounds))
         {
             if (rejectionReason) *rejectionReason = "invalid-streaming-bounds";
             return false;

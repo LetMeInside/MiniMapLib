@@ -1,10 +1,10 @@
 // Retains one private GamePreview residency set and serializes fresh captures through its native lifecycle.
 #pragma once
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingDefinition.h>
+#include <MiniMapLib/Services/Map/Terrain/Capture/CaptureResidency.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingLevels.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateWorldNative.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateWorldNiagara.h>
-#include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionHook.h>
 #include "TerrainImageCapture.h"
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeHandles.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
@@ -32,7 +32,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         using CaptureResultStatus = Native::CaptureResultStatus;
         /** Creates inert ownership; neither loads a package nor installs a hook. */
         PrivateStreamingSession();
-        /** Requires acknowledged retirement and stopped hook before releasing owners. */
+        /** Requires acknowledged admission and native resource retirement before releasing owners. */
         ~PrivateStreamingSession();
         /** Keeps callbacks, fences and hook ownership stationary. */
         PrivateStreamingSession(const PrivateStreamingSession&) = delete;
@@ -45,6 +45,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Admits one fresh image over ready residency; reports a stable rejection and transient deferral when supplied. */
         bool RequestCapture(const ITerrainDataProvider::CaptureDefinition& definition,
             std::uint64_t generation, const char** rejectionReason = nullptr, bool* deferred = nullptr);
+        /** Copies this session's resolved native spatial values into a capture-local page definition. */
+        bool ApplyResolvedSpatialConfiguration(ITerrainDataProvider::CaptureDefinition& definition) const;
         /** Moves completed retired RGBA16F pixels out of the capture owner once. */
         std::unique_ptr<std::uint16_t[]> TakeProcessingPixels(std::size_t& elementCount) noexcept;
         /** Moves matching depth samples out of the same retired capture operation. */
@@ -160,7 +162,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Waits for owned package and visibility transitions before private world cleanup. */
         bool DrainStreamingRequests();
         /** Validates external values before any hook/load/ownership is admitted. */
-        static bool IsDefinitionValid(const PrivateStreamingDefinition& definition);
+        static bool IsDefinitionValid(const PrivateStreamingDefinition& definition,
+            bool allowUnresolvedSpatial = false);
         /** Acquires a native object reference before any operation that may progress teardown. */
         /** Retains one opaque native object before any operation may progress teardown. */
         void Retain(Native::ObjectHandleBase object);
@@ -172,6 +175,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         bool InspectRootObjects(RootObjects& objects) const;
         /** Initializes the original cooked graph once under exact-world selective admission. */
         bool InitializeWorld();
+        /** Resolves native grids and cell bounds after initialization and before source setup. */
+        bool ResolveSpatialConfiguration();
         /** Revalidates the initialized world and persistent-level ownership graph through host queries. */
         bool ValidateInitializedWorldGraph() const;
         /** Resolves, validates and retains the private World Partition subsystem. */
@@ -224,6 +229,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Advances one registered level and reports whether its native routing is complete. */
         bool AdvanceLevelActorInitialization(Native::ObjectHandleBase level);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        /** Reports copied native grid settings and derived bounds once after successful resolution. */
+        void LogSpatialResolution(const PrivateWorldNative::ResolvedSpatialConfiguration& result) const;
         /** Logs provider bounds, native query totals, exclusion counts and observational duration. */
         void LogCellDiscovery(const PrivateWorldNative::CellDiscoveryResult& result,
             std::chrono::steady_clock::duration duration) const;
@@ -311,11 +318,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         void Fail(const char* reason);
 
         PrivateStreamingDefinition definition_;
-        std::string originalWorldPackage_;
-        std::vector<std::string> targetGridNames_;
-        std::vector<std::string> activatedDataLayerAssets_;
-        std::vector<Native::ClassHandle> additionalPrivateWorldSubsystemClasses_;
-        ITerrainDataProvider::Bounds streamingBounds_;
+        CaptureResidency residency_;
+        /** Retains the original consumer residency for exact later request matching. */
+        CaptureResidency _inputResidency;
+        /** Retains the admitted page or batch XY envelope used for native cell selection. */
+        ITerrainDataProvider::Bounds _resolutionFootprintBounds;
+        /** Owns copied native grid and bounds facts resolved before streaming setup. */
+        PrivateWorldNative::ResolvedSpatialConfiguration _resolvedSpatialConfiguration;
         float _atmosphericSunlightIntensityMultiplier = 1.0f;
         float _originalAtmosphericSunlightIntensity = 0.0f;
         float _configuredAtmosphericSunlightIntensity = 0.0f;
@@ -330,7 +339,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         std::size_t processingDepthPixelCount_ = 0;
         CaptureResultStatus captureResultStatus_ = CaptureResultStatus::None;
         std::string captureResultReason_;
-        WorldPartitionAdmissionHook hook_;
+        bool admissionNeedsRetirement_ = false;
         PrivateStreamingLevels levels_;
         PrivateWorldNative native_;
         PrivateWorldNiagara niagara_;

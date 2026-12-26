@@ -836,6 +836,12 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
     {
         if (!result.Image)
             return;
+        if (job.Definition.Persistence ==
+            ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
+        {
+            result.Cache.Status = TerrainService::CacheStatus::Unavailable;
+            return;
+        }
         try
         {
             if (!job.CacheIdentity.IsValid() || !job.FileCache)

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -65,11 +66,81 @@ namespace MiniMapLib::Services::Map::Terrain
             }
         };
 
-        /** Associates one stable region/output identifier with physical selection bounds. */
+        /** Describes a finite horizontal selection footprint without inventing vertical coordinates. */
+        struct HorizontalBounds
+        {
+            double MinimumX = 0.0;
+            double MinimumY = 0.0;
+            double MaximumX = 0.0;
+            double MaximumY = 0.0;
+
+            /** Requires finite coordinates and positive horizontal area. */
+            bool IsValid() const noexcept
+            {
+                return std::isfinite(MinimumX) && std::isfinite(MinimumY) &&
+                    std::isfinite(MaximumX) && std::isfinite(MaximumY) &&
+                    MinimumX < MaximumX && MinimumY < MaximumY;
+            }
+
+            /** Selects half-open horizontal coordinates and ignores player elevation. */
+            bool Contains(Position position) const noexcept
+            {
+                return IsValid() && std::isfinite(position.X) && std::isfinite(position.Y) &&
+                    MinimumX <= position.X && position.X < MaximumX &&
+                    MinimumY <= position.Y && position.Y < MaximumY;
+            }
+
+            /** Reports positive horizontal area intersection; touching edges do not overlap. */
+            bool Overlaps(const HorizontalBounds& other) const noexcept
+            {
+                return IsValid() && other.IsValid() && MinimumX < other.MaximumX &&
+                    other.MinimumX < MaximumX && MinimumY < other.MaximumY &&
+                    other.MinimumY < MaximumY;
+            }
+        };
+
+        /** Associates one stable region/output identifier with XYZ or horizontal-only selection bounds. */
         struct Region
         {
             std::string Id;
             Bounds SelectionBounds;
+            std::optional<HorizontalBounds> HorizontalSelectionBounds;
+            /** Keeps a registered alternate out of automatic priority selection when false. */
+            bool SelectionEnabled = true;
+
+            /** Requires a valid selected geometry; horizontal bounds take precedence when supplied. */
+            bool IsValid() const noexcept
+            {
+                return HorizontalSelectionBounds
+                    ? HorizontalSelectionBounds->IsValid()
+                    : SelectionBounds.IsValid();
+            }
+
+            /** Tests this region's half-open geometry; horizontal selection ignores position Z. */
+            bool Contains(Position position) const noexcept
+            {
+                return HorizontalSelectionBounds
+                    ? HorizontalSelectionBounds->Contains(position)
+                    : SelectionBounds.Contains(position);
+            }
+
+            /** Tests overlap with the selection semantics of both regions. */
+            bool Overlaps(const Region& other) const noexcept
+            {
+                if (!IsValid() || !other.IsValid())
+                    return false;
+                if (HorizontalSelectionBounds || other.HorizontalSelectionBounds)
+                {
+                    const HorizontalBounds left = HorizontalSelectionBounds.value_or(HorizontalBounds{
+                        SelectionBounds.Minimum.X, SelectionBounds.Minimum.Y,
+                        SelectionBounds.Maximum.X, SelectionBounds.Maximum.Y});
+                    const HorizontalBounds right = other.HorizontalSelectionBounds.value_or(HorizontalBounds{
+                        other.SelectionBounds.Minimum.X, other.SelectionBounds.Minimum.Y,
+                        other.SelectionBounds.Maximum.X, other.SelectionBounds.Maximum.Y});
+                    return left.Overlaps(right);
+                }
+                return SelectionBounds.Overlaps(other.SelectionBounds);
+            }
         };
 
         /** Distinguishes one world default from explicitly bounded alternate regions. */
@@ -96,11 +167,12 @@ namespace MiniMapLib::Services::Map::Terrain
                 for (std::size_t regionIndex = 0; regionIndex < Regions.size(); ++regionIndex)
                 {
                     const auto& region = Regions[regionIndex];
-                    if (region.Id.empty() || !region.SelectionBounds.IsValid()) return false;
+                    if (region.Id.empty() || !region.IsValid()) return false;
                     for (std::size_t earlierIndex = 0; earlierIndex < regionIndex; ++earlierIndex)
                     {
                         const auto& earlier = Regions[earlierIndex];
-                        if (region.Id == earlier.Id || region.SelectionBounds.Overlaps(earlier.SelectionBounds))
+                        if (region.Id == earlier.Id ||
+                            (region.SelectionEnabled && earlier.SelectionEnabled && region.Overlaps(earlier)))
                             return false;
                     }
                 }
@@ -136,6 +208,20 @@ namespace MiniMapLib::Services::Map::Terrain
          */
         struct CaptureDefinition
         {
+            /** Separates delivery storage from all pixel-affecting capture configuration. */
+            enum class PersistencePolicy
+            {
+                Persistent,
+                Transient
+            };
+
+            /** Selects complete explicit residency inputs or native grid discovery over the output footprint. */
+            enum class SpatialResolutionMode
+            {
+                Explicit,
+                IntersectingCaptureFootprint
+            };
+
             /** Defines one oriented world-XY rectangle included in a captured image. */
             struct InclusionBox
             {
@@ -191,8 +277,12 @@ namespace MiniMapLib::Services::Map::Terrain
             // Revision must change with cooked content or any capture/output configuration affecting pixels.
             TerrainImage::Identity Source;
             TerrainPageIdentity Page;
+            /** Selects page storage lifetime without changing pixel identity; existing users remain persistent. */
+            PersistencePolicy Persistence = PersistencePolicy::Persistent;
             // Original world package path and stable grid/layer names only; never FName indices.
             std::string OriginalWorldPackage;
+            /** Explicit grids are retained as supplied; discovery selects grids with cells intersecting CaptureBounds XY. */
+            SpatialResolutionMode SpatialResolution = SpatialResolutionMode::Explicit;
             std::vector<std::string> TargetGrids;
             // Original cooked object paths (package.asset), resolved in the private world's own layer manager.
             std::vector<std::string> ActivatedDataLayerAssets;
@@ -219,10 +309,32 @@ namespace MiniMapLib::Services::Map::Terrain
             float AtmosphericSunlightIntensityMultiplier = 1.0f;
             /** Keeps the original Z slab as the floor selector while extending native orthographic rendering depth. */
             bool IsolateFloorBySceneDepth = false;
+            /** Controls Niagara draw relevance only for this private capture view. */
+            bool EnableNiagaraParticles = false;
             // Empty preserves the current unmasked capture; otherwise pixels use the boxes' world-space union.
             std::vector<InclusionBox> InclusionBoxes;
             /** Later passes inherit shared settings and contribute only outside earlier passes' coverage. */
             std::vector<CapturePass> AdditionalPasses;
+
+            /** Adds the selected native grid-resolution policy to the existing persistent content identity. */
+            void ApplySpatialResolutionIdentity()
+            {
+                if (SpatialResolution != SpatialResolutionMode::IntersectingCaptureFootprint)
+                    return;
+                constexpr const char* policyIdentity = "|SpatialGridSelection=IntersectingCaptureFootprint|";
+                constexpr const char* identityEnd = "|SpatialResolutionIdentityEnd|";
+                const std::size_t identityEndLength = std::char_traits<char>::length(identityEnd);
+                if (Source.ContentRevision.size() >= identityEndLength &&
+                    Source.ContentRevision.compare(Source.ContentRevision.size() - identityEndLength,
+                        identityEndLength, identityEnd) == 0)
+                    return;
+                Source.ContentRevision += policyIdentity;
+                Source.ContentRevision += std::to_string(OriginalWorldPackage.size()) + ":" + OriginalWorldPackage;
+                Source.ContentRevision += "|DataLayerPolicy=";
+                for (const auto& layer : ActivatedDataLayerAssets)
+                    Source.ContentRevision += std::to_string(layer.size()) + ":" + layer;
+                Source.ContentRevision += identityEnd;
+            }
         };
 
         /** Owns copied source metadata and exactly one acquisition kind; monostate means unavailable. */

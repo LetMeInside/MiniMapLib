@@ -1,9 +1,67 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.14.37906.3 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "MiniMapLib", "Src\MiniMapLib.vcxproj", "{6D913B61-34F5-444E-9B83-1341D884A020}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Unreal Adapters", "Unreal Adapters", "{3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Renderer", "Renderer", "{1949E374-889A-4C66-97A6-202EA6246C0C}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\Renderer\NativeOrthographicRenderer.cpp = Adapters\Unreal\Renderer\NativeOrthographicRenderer.cpp
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Building", "Building", "{7517B6DC-1140-472D-A0BC-1F2D477B41B3}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\Building\UnrealBuildingCaptureAdapter.cpp = Adapters\Unreal\Building\UnrealBuildingCaptureAdapter.cpp
+		Adapters\Unreal\Building\UnrealBuildingCaptureAdapter.h = Adapters\Unreal\Building\UnrealBuildingCaptureAdapter.h
+		Adapters\Unreal\Building\UnrealBuildingSplineAdapter.cpp = Adapters\Unreal\Building\UnrealBuildingSplineAdapter.cpp
+		Adapters\Unreal\Building\UnrealBuildingSplineAdapter.h = Adapters\Unreal\Building\UnrealBuildingSplineAdapter.h
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "GPU Readback", "GPU Readback", "{599CA014-428B-443D-B121-74D71A05D501}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\GpuReadback\ReadbackFenceAccessor.h = Adapters\Unreal\GpuReadback\ReadbackFenceAccessor.h
+		Adapters\Unreal\GpuReadback\UnrealGpuReadbackAdapter.cpp = Adapters\Unreal\GpuReadback\UnrealGpuReadbackAdapter.cpp
+		Adapters\Unreal\GpuReadback\UnrealGpuReadbackAdapter.h = Adapters\Unreal\GpuReadback\UnrealGpuReadbackAdapter.h
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Texture Reference", "Texture Reference", "{0CF40BF0-8157-4DBB-A330-084AF8D14C10}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\TextureReference\UnrealTextureReferenceAdapter.cpp = Adapters\Unreal\TextureReference\UnrealTextureReferenceAdapter.cpp
+		Adapters\Unreal\TextureReference\UnrealTextureReferenceAdapter.h = Adapters\Unreal\TextureReference\UnrealTextureReferenceAdapter.h
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Private World", "Private World", "{2912BD0E-8D43-47A9-A85E-A624792C77D6}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\PrivateWorld\UnrealPrivateWorldAdapter.cpp = Adapters\Unreal\PrivateWorld\UnrealPrivateWorldAdapter.cpp
+		Adapters\Unreal\PrivateWorld\UnrealPrivateWorldAdapter.h = Adapters\Unreal\PrivateWorld\UnrealPrivateWorldAdapter.h
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Package Loading", "Package Loading", "{28B9F5A7-B242-4272-9A2A-2E90E84AFB63}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Native UBT", "Native UBT", "{303A1C9D-99C0-4239-8EF3-42DEDD8355C2}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\PackageLoading\NativeUbt\UnrealPackageLoadRequest.cpp = Adapters\Unreal\PackageLoading\NativeUbt\UnrealPackageLoadRequest.cpp
+		Adapters\Unreal\PackageLoading\NativeUbt\UnrealPackageLoadRequest.h = Adapters\Unreal\PackageLoading\NativeUbt\UnrealPackageLoadRequest.h
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "External", "External", "{ED0729D6-1B38-44C7-B2C4-16AEAB516D73}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\PackageLoading\External\UnrealExternalPackageLoadRequest.cpp = Adapters\Unreal\PackageLoading\External\UnrealExternalPackageLoadRequest.cpp
+		Adapters\Unreal\PackageLoading\External\UnrealExternalPackageLoadRequest.h = Adapters\Unreal\PackageLoading\External\UnrealExternalPackageLoadRequest.h
+		Adapters\Unreal\PackageLoading\External\UnrealExternalPreloadWorldTypeAssociation.cpp = Adapters\Unreal\PackageLoading\External\UnrealExternalPreloadWorldTypeAssociation.cpp
+		Adapters\Unreal\PackageLoading\External\UnrealExternalPreloadWorldTypeAssociation.h = Adapters\Unreal\PackageLoading\External\UnrealExternalPreloadWorldTypeAssociation.h
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Compatibility", "Compatibility", "{2A1567CB-ED31-4A3F-A06E-B3D43A906E9E}"
+	ProjectSection(SolutionItems) = preProject
+		Adapters\Unreal\Compatibility\PackageLoadUEConfiguration.h = Adapters\Unreal\Compatibility\PackageLoadUEConfiguration.h
+		Adapters\Unreal\Compatibility\PrivateStreamingUEConfiguration.h = Adapters\Unreal\Compatibility\PrivateStreamingUEConfiguration.h
+		Adapters\Unreal\Compatibility\ReadbackUEConfiguration.h = Adapters\Unreal\Compatibility\ReadbackUEConfiguration.h
+		Adapters\Unreal\Compatibility\UnrealAdapterIntegration.h = Adapters\Unreal\Compatibility\UnrealAdapterIntegration.h
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -21,5 +79,16 @@ Global
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {ACD682BA-67F5-4226-8C7B-7E551A2E29DE}
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{1949E374-889A-4C66-97A6-202EA6246C0C} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
+		{7517B6DC-1140-472D-A0BC-1F2D477B41B3} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
+		{599CA014-428B-443D-B121-74D71A05D501} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
+		{0CF40BF0-8157-4DBB-A330-084AF8D14C10} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
+		{2912BD0E-8D43-47A9-A85E-A624792C77D6} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
+		{28B9F5A7-B242-4272-9A2A-2E90E84AFB63} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
+		{303A1C9D-99C0-4239-8EF3-42DEDD8355C2} = {28B9F5A7-B242-4272-9A2A-2E90E84AFB63}
+		{ED0729D6-1B38-44C7-B2C4-16AEAB516D73} = {28B9F5A7-B242-4272-9A2A-2E90E84AFB63}
+		{2A1567CB-ED31-4A3F-A06E-B3D43A906E9E} = {3AA2E048-6BF8-4F44-8F83-81DBE4CC2C08}
 	EndGlobalSection
 EndGlobal

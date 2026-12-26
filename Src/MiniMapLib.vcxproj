@@ -221,6 +221,7 @@
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Cache\TerrainFileCache.cpp">
     </ClCompile>
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingDefinition.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\CaptureResidency.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateStreamingSession.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\TerrainImageCapture.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainProfile.h" />
@@ -234,10 +235,9 @@
     <ClInclude Include="MiniMapLib\Services\Map\Native\NativeTextureReference.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Native\NativeGpuReadbackBindings.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Native\NativeOrthographicRenderer.h" />
-    <ClInclude Include="MiniMapLib\Services\Map\Native\ReadbackFenceAccessor.h" />
-    <ClInclude Include="MiniMapLib\Services\Map\Native\ReadbackUEConfiguration.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Native\TerrainNativeHandles.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Native\TerrainNativeBindings.h" />
+    <ClInclude Include="MiniMapLib\Services\Map\Terrain\Native\RetainedPackageObjectAdopter.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\ITerrainDataProvider.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainCellImageProvider.h" />
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\TerrainService.h" />
@@ -260,8 +260,6 @@
     <ClInclude Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNiagara.h" />
     <ClCompile Include="MiniMapLib\Services\Map\Terrain\Capture\PrivateWorldNiagara.cpp">
     </ClCompile>
-    <ClInclude Include="MiniMapLib\Services\Map\Native\PackageLoadUEConfiguration.h" />
-    <ClInclude Include="MiniMapLib\Services\Map\Native\PrivateStreamingUEConfiguration.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

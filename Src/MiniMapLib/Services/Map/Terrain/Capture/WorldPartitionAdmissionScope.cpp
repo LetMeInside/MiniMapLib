@@ -170,8 +170,15 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     bool WorldPartitionAdmissionScope::Dispatch(Native::ObjectHandleBase subsystemDefault,
         Native::ObjectHandleBase outer, Native::SubsystemAdmissionOriginal original, void* originalContext)
     {
-        if (_current && _current->CanAdmit(subsystemDefault, outer))
+        if (ShouldAdmit(subsystemDefault, outer))
             return true;
         return original(originalContext, subsystemDefault, outer);
+    }
+
+    /** Reports the admission override without invoking a host-specific original-call mechanism. */
+    bool WorldPartitionAdmissionScope::ShouldAdmit(Native::ObjectHandleBase subsystemDefault,
+        Native::ObjectHandleBase outer)
+    {
+        return _current && _current->CanAdmit(subsystemDefault, outer);
     }
 }

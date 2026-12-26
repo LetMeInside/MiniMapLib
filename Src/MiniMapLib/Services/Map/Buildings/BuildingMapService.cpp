@@ -125,7 +125,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			return false;
 		}
-	#if defined(_DEBUG)
+	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		if (spriteSourceManager_ != nullptr)
 		{
 			spriteSourceManager_->BeginAtlasExportSession();

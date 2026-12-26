@@ -1,6 +1,7 @@
 // Defines typed Unreal texture reference operations shared by capture consumers.
 #pragma once
 
+#include <Unreal/Compatibility/UnrealAdapterIntegration.h>
 #include <MiniMapLib/Services/Map/Native/NativeTextureReference.h>
 
 namespace MiniMapLib::Services::Map::Native

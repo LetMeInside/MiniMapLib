@@ -20,7 +20,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     }
 
     /** Stores the existing host binding group without altering a preparation pass. */
-    void PrivateWorldNiagara::SetAccess(Native::PrivateWorldAccess access) noexcept
+    void PrivateWorldNiagara::SetAccess(Access access) noexcept
     {
         _access = access;
     }

@@ -119,7 +119,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		try
 		{
 			bindings.Readback.SubmitRenderCommand(
-				bindings.Readback.Context,
+				bindings.Readback.SubmissionContext
+					? bindings.Readback.SubmissionContext
+					: bindings.Readback.Context,
 				L"BuildingMapReadback",
 				state_->CommandSpec,
 				callbackState,

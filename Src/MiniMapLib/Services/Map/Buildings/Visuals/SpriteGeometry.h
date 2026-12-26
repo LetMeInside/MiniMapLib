@@ -14,6 +14,10 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 	/** Calculates world-space corners for a projected sprite image. */
 	class SpriteGeometry final
 	{
+		using ProjectionCorners = std::array<std::array<double, 2>, 4>;
+		static_assert(sizeof(ProjectionCorners) > 0,
+			"Projection corner storage must be complete before use as a return type.");
+
 	public:
 		/**
 		 * Maps projected image edges through capture bounds, signed scale, and quaternion rotation.
@@ -256,7 +260,7 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 		 * @param projection Half-open projected image rectangle whose corners are returned.
 		 * @return The four projected corners in sprite drawing order.
 		 */
-		static std::array<std::array<double, 2>, 4> GetProjectionCorners(
+		static ProjectionCorners GetProjectionCorners(
 			const SpriteProjectionRectangle& projection) noexcept
 		{
 			return {{

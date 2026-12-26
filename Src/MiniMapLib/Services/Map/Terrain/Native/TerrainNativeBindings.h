@@ -1,5 +1,5 @@
 // Defines SDK-independent host capabilities used by the Terrain native pipeline.
-// Contracts describe borrowed bindings and native hook ownership without assuming an engine ABI.
+// Contracts describe borrowed Terrain capabilities and admission lifecycle without assuming an engine ABI.
 #pragma once
 
 #include <MiniMapLib/Services/Map/Native/NativeGpuReadbackBindings.h>
@@ -180,6 +180,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         WorldPredicate HasOwningGameInstance = nullptr;
         WorldObjectQuery GetPersistentLevel = nullptr;
         LevelWorldQuery GetLevelOwningWorld = nullptr;
+        /** Receives the persistent-level handle and returns its owning world's settings object. */
         ObjectQuery GetWorldSettings = nullptr;
         PartitionQuery GetWorldPartition = nullptr;
         SubsystemQuery GetWorldSubsystem = nullptr;
@@ -199,22 +200,27 @@ namespace MiniMapLib::Services::Map::Terrain::Native
     using SubsystemAdmissionOriginal = bool (*)(void* context,
         ObjectHandleBase subsystemDefault, ObjectHandleBase outer);
 
-    /** Supplies SDK-independent subsystem admission queries, hook entry points, and classes from the host. */
+    struct RuntimeStateAccess;
+
+    /** Supplies shared admission identities plus host-specific preparation and retirement operations. */
     struct WorldPartitionAdmissionAccess final
     {
         using AvailabilityQuery = bool (*)(void* context);
+        using PreparationOperation = bool (*)(void* context,
+            const RuntimeStateAccess& runtime, const WorldPartitionAdmissionAccess& admission,
+            const char** rejectionReason);
+        using RetirementOperation = bool (*)(void* context, const RuntimeStateAccess& runtime,
+            const WorldPartitionAdmissionAccess& admission);
         using ClassQuery = ClassHandle (*)(void* context, ObjectHandleBase object);
         using DefaultObjectQuery = ObjectHandleBase (*)(void* context, ClassHandle subsystemClass);
         using ObjectPredicate = bool (*)(void* context, ObjectHandleBase object);
         using IsAQuery = bool (*)(void* context, ObjectHandleBase object, ClassHandle baseClass);
 
         void* Context = nullptr;
-        using HookTargetQuery = std::uintptr_t (*)(void* context);
-        HookTargetQuery GetHookTarget = nullptr;
-        void* HookEntry = nullptr;
-        SubsystemAdmissionOriginal InvokeOriginal = nullptr;
         AvailabilityQuery IsCurrent = nullptr;
         AvailabilityQuery IsCurrentAndComplete = nullptr;
+        PreparationOperation Prepare = nullptr;
+        RetirementOperation Retire = nullptr;
         ClassHandle WorldPartitionSubsystemClass{};
         ClassHandle WorldPartitionHlodRuntimeSubsystemClass{};
         ClassHandle WorldSubsystemClass{};
@@ -416,6 +422,16 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         std::array<double, 3> Maximum{};
     };
 
+    /** Copies only runtime grid identity, authored grid settings, and one cell's native bounds. */
+    struct RuntimeGridCellMetadata final
+    {
+        NativeNameIdentity GridName{};
+        double CellSize = 0.0;
+        double LoadingRange = 0.0;
+        RuntimeCellBounds CellBounds{};
+        RuntimeCellBounds StreamingBounds{};
+    };
+
     /** Represents effective state categories without exposing Unreal's enum representation. */
     enum class RuntimeCellEffectiveState : std::uint8_t
     {
@@ -533,6 +549,11 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         using RuntimeCellPredicate = bool (*)(void* context, ObjectHandleBase cell);
         using RuntimeCellBoundsQuery = bool (*)(void* context,
             ObjectHandleBase cell, RuntimeCellBounds& bounds);
+        /** Visits copied runtime grid and cell facts synchronously without retaining native cell pointers. */
+        using RuntimeGridCellVisitor = bool (*)(void* visitorContext,
+            const RuntimeGridCellMetadata& metadata);
+        using RuntimeGridCellEnumeration = bool (*)(void* context, ObjectHandleBase runtimeHash,
+            RuntimeGridCellVisitor visitor, void* visitorContext, std::size_t& cellCount);
         using RuntimeCellFieldVisitor = bool (*)(void* visitorContext,
             NativeNameIdentity fieldName, void* field);
         using RuntimeCellFieldEnumeration = bool (*)(void* context, ObjectHandleBase cell,
@@ -623,6 +644,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         RuntimeCellHlodQuery IsHlodEnabled = nullptr;
         RuntimeCellPredicate IsRuntimeCellHlod = nullptr;
         RuntimeCellBoundsQuery ReadRuntimeCellBounds = nullptr;
+        RuntimeGridCellEnumeration EnumerateRuntimeGridCells = nullptr;
         RuntimeCellFieldEnumeration EnumerateRuntimeCellFields = nullptr;
         RuntimeCellPropertyFactsQuery ReadRuntimeCellPropertyFacts = nullptr;
         RuntimeCellPropertyObjectQuery GetRuntimeCellPropertyObject = nullptr;
@@ -692,8 +714,12 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         /** Borrows the retained world while this carrier owns it. */
         virtual WorldHandle GetRetainedWorld() const noexcept = 0;
 
-        /** Transfers retained object references after retirement, without releasing them. */
-        virtual bool TransferRetainedObjects(RetainedPackageObjects& objects) = 0;
+        /** Transfers one retained reference per non-null output slot after retirement. The carrier either moves its
+         * existing reference or calls ownership.Retain before releasing its wrapper-owned reference. A failed transfer
+         * leaves objects unchanged and retains all carrier-owned references. On success, carrier getters return null.
+         */
+        virtual bool TransferRetainedObjects(RetainedPackageObjects& objects,
+            const ObjectOwnershipAccess& ownership) = 0;
 
         /** Reports logical request outcome without implying callback retirement. */
         virtual PackageLoadResult GetResult() const noexcept = 0;
@@ -715,7 +741,6 @@ namespace MiniMapLib::Services::Map::Terrain::Native
      */
     struct TerrainBindings final
     {
-        HookBackend Hooks{};
         PackageLoadFactory CreatePackageLoadRequest = nullptr;
         using DiagnosticLogFunction = void (*)(void* context,
             DiagnosticSeverity severity, const char* message);

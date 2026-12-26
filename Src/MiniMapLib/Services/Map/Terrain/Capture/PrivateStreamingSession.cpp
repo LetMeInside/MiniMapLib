@@ -1,6 +1,7 @@
 // Orchestrates one retained private region using neutral native handles and isolated host SDK bridges.
 // Submission is internal and explicit; this file adds no automatic request, scheduler or capture work.
 #include "PrivateStreamingSession.h"
+#include <MiniMapLib/Services/Map/Terrain/Native/RetainedPackageObjectAdopter.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionScope.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionUnregistration.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
@@ -24,7 +25,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Never converts failure to successful retirement by dropping pointers. */
     PrivateStreamingSession::~PrivateStreamingSession()
     {
-        if ((status_ != Status::Inactive && status_ != Status::Retired) || hook_.HasRetirementDebt())
+        if ((status_ != Status::Inactive && status_ != Status::Retired) || admissionNeedsRetirement_)
             std::terminate();
     }
 
@@ -100,21 +101,27 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     }
 
     /** Rejects vacuous evidence, reused private package identities and invalid regional requirements. */
-    bool PrivateStreamingSession::IsDefinitionValid(const PrivateStreamingDefinition& definition)
+    bool PrivateStreamingSession::IsDefinitionValid(const PrivateStreamingDefinition& definition,
+        bool allowUnresolvedSpatial)
     {
         if (!definition.SourcePackage.IsValid() || !definition.DestinationPackage.IsValid() ||
             definition.SourcePackage == definition.DestinationPackage ||
-            definition.TargetGrids.empty() || !std::isfinite(definition.Radius) || definition.Radius <= 0)
+            (allowUnresolvedSpatial && !definition.RequiresSpatialResolution) ||
+            (!allowUnresolvedSpatial && (definition.RequiresSpatialResolution || definition.TargetGrids.empty() ||
+                !std::isfinite(definition.Radius) || definition.Radius <= 0)))
             return false;
-        for (double position : definition.SourcePosition)
+        if (!allowUnresolvedSpatial)
         {
-            if (!std::isfinite(position))
-                return false;
-        }
-        for (const auto& grid : definition.TargetGrids)
-        {
-            if (!grid.IsValid())
-                return false;
+            for (double position : definition.SourcePosition)
+            {
+                if (!std::isfinite(position))
+                    return false;
+            }
+            for (const auto& grid : definition.TargetGrids)
+            {
+                if (!grid.IsValid())
+                    return false;
+            }
         }
         for (std::size_t index = 0; index < definition.DataLayers.size(); ++index)
         {
@@ -165,7 +172,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.WorldStreaming, _bindings.LevelStreaming);
     }
 
-    /** Checks admission invariants, installs the scoped hook and submits the genuine asynchronous root request. */
+    /** Checks admission invariants, prepares host interception and submits the asynchronous root request. */
     bool PrivateStreamingSession::Submit(PrivateStreamingDefinition definition, Native::WorldHandle gameplayWorldHandle,
         std::uint64_t generation, const ITerrainDataProvider::CaptureDefinition& residencyDefinition,
         Native::TerrainBindings bindings, const char** rejectionReason)
@@ -216,7 +223,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             !bindings.Worlds.EnumerateLevels || !bindings.Worlds.CleanupWorld ||
             !bindings.Worlds.GetComponentOwner)
             return RejectAdmission(rejectionReason, "world-access-binding-unavailable");
-        if (!bindings.Admission.GetHookTarget || !bindings.Admission.IsCurrent || !bindings.Admission.IsCurrentAndComplete ||
+        if (!bindings.Admission.Prepare || !bindings.Admission.Retire ||
+            !bindings.Admission.IsCurrent || !bindings.Admission.IsCurrentAndComplete ||
             !bindings.Admission.WorldPartitionSubsystemClass ||
             !bindings.Admission.WorldPartitionHlodRuntimeSubsystemClass ||
             !bindings.Admission.WorldSubsystemClass || !bindings.Admission.GetClass ||
@@ -280,48 +288,56 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             residencyDefinition.AtmosphericSunlightIntensityMultiplier;
         if (!std::isfinite(atmosphericSunlightIntensityMultiplier) || atmosphericSunlightIntensityMultiplier < 0.0f)
             return RejectAdmission(rejectionReason, "private-atmospheric-sunlight-multiplier-invalid");
-        if (!IsDefinitionValid(definition))
+        if (definition.RequiresSpatialResolution && !privateWorld.EnumerateRuntimeGridCells)
+            return RejectAdmission(rejectionReason, "runtime-grid-metadata-binding-unavailable");
+        if (!IsDefinitionValid(definition, definition.RequiresSpatialResolution))
             return RejectAdmission(rejectionReason, "converted-streaming-definition-invalid");
-        auto originalWorldPackage = residencyDefinition.OriginalWorldPackage;
-        auto targetGridNames = residencyDefinition.TargetGrids;
-        auto activatedDataLayerAssets = residencyDefinition.ActivatedDataLayerAssets;
-        auto additionalPrivateWorldSubsystemClasses = residencyDefinition.AdditionalPrivateWorldSubsystemClasses;
-        const auto streamingBounds = residencyDefinition.StreamingBounds;
+        CaptureResidency residency(residencyDefinition);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        const auto hookInstallStart = std::chrono::steady_clock::now();
+        const auto admissionSetupStart = std::chrono::steady_clock::now();
 #endif
-        const auto hookTarget = bindings.Admission.GetHookTarget(bindings.Admission.Context);
-        const bool hookInstalled = hook_.Install(bindings.Hooks, hookTarget,
-            bindings.Admission.HookEntry, bindings.Admission.InvokeOriginal,
+        _bindings = bindings;
+        admissionNeedsRetirement_ = true;
+        const bool prepared = bindings.Admission.Prepare(bindings.Admission.Context,
             bindings.Runtime, bindings.Admission, rejectionReason);
+        const bool admissionReady = prepared && bindings.Admission.IsCurrentAndComplete(
+            bindings.Admission.Context);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        const double hookInstallMs = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - hookInstallStart).count();
+        const double admissionSetupMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - admissionSetupStart).count();
 #endif
-        if (!hookInstalled)
+        if (!admissionReady)
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             if (bindings.LogDiagnostic)
             {
                 char message[192]{};
                 std::snprintf(message, sizeof(message),
-                    "MiniMap: private streaming admission hookInstallMs=%.2f accepted=0 rejection=%s",
-                    hookInstallMs, rejectionReason && *rejectionReason ? *rejectionReason : "unknown");
+                "MiniMap: private streaming admission setupMs=%.2f accepted=0 rejection=%s",
+                    admissionSetupMs, rejectionReason && *rejectionReason ? *rejectionReason : "unknown");
                 bindings.LogDiagnostic(bindings.DiagnosticContext,
                     Native::DiagnosticSeverity::Warning, message);
             }
 #endif
             return false;
         }
-        _bindings = bindings;
         native_.SetAccess(_bindings.PrivateWorld);
-        niagara_.SetAccess(_bindings.PrivateWorld);
+        niagara_.SetAccess({
+            _bindings.PrivateWorld.Context,
+            _bindings.PrivateWorld.IsNiagaraComponentActive,
+            _bindings.PrivateWorld.GetNiagaraComponentAsset,
+            _bindings.PrivateWorld.AdvanceNiagaraComponent,
+            _bindings.PrivateWorld.HasNiagaraSystemScripts,
+            _bindings.PrivateWorld.GetNiagaraEmitterCount,
+            _bindings.PrivateWorld.ReadNiagaraEmitterHandle,
+            _bindings.PrivateWorld.GetNiagaraVersionDataCount,
+            _bindings.PrivateWorld.ReadNiagaraVersionData,
+            _bindings.PrivateWorld.ReadNiagaraTickSettings});
         definition_ = std::move(definition);
-        originalWorldPackage_ = std::move(originalWorldPackage);
-        targetGridNames_ = std::move(targetGridNames);
-        activatedDataLayerAssets_ = std::move(activatedDataLayerAssets);
-        additionalPrivateWorldSubsystemClasses_ = std::move(additionalPrivateWorldSubsystemClasses);
-        streamingBounds_ = streamingBounds;
+        residency_ = std::move(residency);
+        _inputResidency = CaptureResidency(residencyDefinition);
+        _resolutionFootprintBounds = residencyDefinition.CaptureBounds;
+        _resolvedSpatialConfiguration = {};
         _atmosphericSunlightIntensityMultiplier = atmosphericSunlightIntensityMultiplier;
         _atmosphericSunlightConfigured = _atmosphericSunlightIntensityMultiplier == 1.0f;
         gameplayWorld_ = gameplayWorld;
@@ -341,8 +357,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         {
             char message[192]{};
             std::snprintf(message, sizeof(message),
-                "MiniMap: private streaming root submission hookInstallMs=%.2f rootSubmitCallMs=%.2f accepted=%u",
-                hookInstallMs, rootSubmitCallMs, accepted ? 1u : 0u);
+                "MiniMap: private streaming root submission admissionSetupMs=%.2f rootSubmitCallMs=%.2f accepted=%u",
+                admissionSetupMs, rootSubmitCallMs, accepted ? 1u : 0u);
             bindings.LogDiagnostic(bindings.DiagnosticContext,
                 Native::DiagnosticSeverity::Info, message);
         }
@@ -356,15 +372,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     bool PrivateStreamingSession::HasCompatibleResidency(
         const ITerrainDataProvider::CaptureDefinition& definition) const noexcept
     {
-        const auto& left = streamingBounds_;
-        const auto& right = definition.StreamingBounds;
-        return originalWorldPackage_ == definition.OriginalWorldPackage &&
-            targetGridNames_ == definition.TargetGrids &&
-            activatedDataLayerAssets_ == definition.ActivatedDataLayerAssets &&
-            _atmosphericSunlightIntensityMultiplier == definition.AtmosphericSunlightIntensityMultiplier &&
-            left.Minimum.X == right.Minimum.X && left.Minimum.Y == right.Minimum.Y &&
-            left.Minimum.Z == right.Minimum.Z && left.Maximum.X == right.Maximum.X &&
-            left.Maximum.Y == right.Maximum.Y && left.Maximum.Z == right.Maximum.Z;
+        return _inputResidency.Matches(definition);
     }
 
     /** Requires current ready residency and a debt-free slot before creating a fresh native capture owner. */
@@ -378,7 +386,37 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             *deferred = false;
         if (!CheckCaptureRequest(definition, generation, rejectionReason, deferred))
             return false;
-        return SubmitCapture(definition, rejectionReason, deferred);
+        auto resolvedDefinition = definition;
+        if (!ApplyResolvedSpatialConfiguration(resolvedDefinition))
+            return RejectAdmission(rejectionReason, "runtime-spatial-configuration-unavailable");
+        return SubmitCapture(resolvedDefinition, rejectionReason, deferred);
+    }
+
+    /** Applies page-derived capture Z while retaining shared batch residency requirements. */
+    bool PrivateStreamingSession::ApplyResolvedSpatialConfiguration(
+        ITerrainDataProvider::CaptureDefinition& definition) const
+    {
+        if (definition.SpatialResolution !=
+            ITerrainDataProvider::CaptureDefinition::SpatialResolutionMode::IntersectingCaptureFootprint)
+            return true;
+        if (_resolvedSpatialConfiguration.TargetGrids.empty() || !residency_.StreamingBounds.IsValid())
+            return false;
+        PrivateWorldNative::ResolvedSpatialConfiguration pageConfiguration;
+        if (!native_.ResolvePageSpatialConfiguration(_resolvedSpatialConfiguration,
+                definition.CaptureBounds, pageConfiguration))
+            return false;
+        definition.TargetGrids.clear();
+        for (const auto grid : pageConfiguration.TargetGrids)
+        {
+            const auto gridName = PrivateStreamingDefinition::ResolvePackagePath(grid, _bindings.Names);
+            if (!gridName)
+                return false;
+            definition.TargetGrids.push_back(*gridName);
+        }
+        definition.CaptureBounds.Minimum.Z = pageConfiguration.CaptureBounds.Minimum.Z;
+        definition.CaptureBounds.Maximum.Z = pageConfiguration.CaptureBounds.Maximum.Z;
+        definition.StreamingBounds = residency_.StreamingBounds;
+        return true;
     }
 
     /** Reports the first stable identity mismatch or temporary guard without creating native ownership. */
@@ -716,22 +754,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return false;
         owners_.reserve(owners_.size() + 7);
         Native::RetainedPackageObjects transferred{};
-        if (!rootLoad_->TransferRetainedObjects(transferred))
+        if (!rootLoad_->TransferRetainedObjects(transferred, _bindings.Objects))
             return false;
         package_ = transferred.Package;
         world_ = rootObjects.World;
         partition_ = rootObjects.Partition;
-        const auto retainTransferred = [this](Native::ObjectHandleBase object)
-        {
-            if (!object)
-                return;
-            if (std::find(owners_.begin(), owners_.end(), object) == owners_.end())
-                owners_.push_back(object);
-            else
-                _bindings.Objects.Release(_bindings.Objects.Context, object);
-        };
-        retainTransferred(Native::ObjectHandleBase::FromOpaque(transferred.Package.GetOpaque()));
-        retainTransferred(Native::ObjectHandleBase::FromOpaque(transferred.World.GetOpaque()));
+        Native::RetainedPackageObjectAdopter::Adopt(transferred, _bindings.Objects, owners_);
         Retain(Native::ObjectHandleBase::FromOpaque(rootObjects.World.GetOpaque()));
         Retain(rootObjects.Level);
         Retain(rootObjects.Settings);
@@ -758,7 +786,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.WorldPartitions.Context, partition_);
         {
             WorldPartitionAdmissionScope scope(world_, package_, generation_, gameplayWorld_,
-                additionalPrivateWorldSubsystemClasses_, _bindings.Objects, _bindings.Worlds,
+                residency_.AdditionalPrivateWorldSubsystemClasses, _bindings.Objects, _bindings.Worlds,
                 _bindings.Admission, _bindings.Runtime);
             if (!scope.IsOpen())
                 return false;
@@ -788,6 +816,43 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.PrivateWorld.UpdateWorldComponents(nativeContext, world_, false, false, nullptr);
         }
         return ConfigureDataLayers();
+    }
+
+    /** Resolves private runtime grid facts before cell discovery and streaming-source creation. */
+    bool PrivateStreamingSession::ResolveSpatialConfiguration()
+    {
+        if (!definition_.RequiresSpatialResolution)
+            return true;
+        const auto runtimeHash = _bindings.WorldPartitions.GetRuntimeHash(
+            _bindings.WorldPartitions.Context, partition_);
+        const auto partitionObject = Native::ObjectHandleBase::FromOpaque(partition_.GetOpaque());
+        if (!runtimeHash || _bindings.Worlds.GetOuter(_bindings.Worlds.Context, runtimeHash) != partitionObject)
+            return false;
+        Retain(runtimeHash);
+        PrivateWorldNative::ResolvedSpatialConfiguration resolved;
+        if (!native_.ResolveSpatialConfiguration(runtimeHash, _resolutionFootprintBounds, resolved))
+            return false;
+        std::vector<std::string> targetGridNames;
+        targetGridNames.reserve(resolved.TargetGrids.size());
+        for (const auto grid : resolved.TargetGrids)
+        {
+            const auto gridName = PrivateStreamingDefinition::ResolvePackagePath(grid, _bindings.Names);
+            if (!gridName)
+                return false;
+            targetGridNames.push_back(*gridName);
+        }
+        definition_.TargetGrids = resolved.TargetGrids;
+        definition_.RequiresSpatialResolution = false;
+        if (!definition_.SetStreamingRegion(resolved.StreamingBounds) ||
+            !IsDefinitionValid(definition_))
+            return false;
+        residency_.TargetGrids = std::move(targetGridNames);
+        residency_.StreamingBounds = resolved.StreamingBounds;
+        _resolvedSpatialConfiguration = std::move(resolved);
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        LogSpatialResolution(_resolvedSpatialConfiguration);
+#endif
+        return true;
     }
 
     /** Revalidates world classification, package identity and persistent-level ownership after native initialization. */
@@ -874,7 +939,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!streamingPolicy)
             return false;
         PrivateWorldNative::CellDiscoveryResult result;
-        if (!native_.DiscoverRequiredCells(world_, streamingPolicy, streamingBounds_, definition_,
+        if (!native_.DiscoverRequiredCells(world_, streamingPolicy, residency_.StreamingBounds, definition_,
                 effectiveDataLayers, *levelStreamingPropertyName, *levelStreamingClassName, result))
             return false;
         for (const auto& cell : result.RequiredCells)
@@ -889,12 +954,31 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     }
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+    /** Logs only copied grid facts and derived bounds after native resolution succeeds. */
+    void PrivateStreamingSession::LogSpatialResolution(
+        const PrivateWorldNative::ResolvedSpatialConfiguration& result) const
+    {
+        if (!_bindings.LogDiagnostic)
+            return;
+        char message[512]{};
+        std::snprintf(message, sizeof(message),
+            "MiniMap: native spatial configuration resolved gridCount = %zu, intersectingCellCount = %zu, "
+            "minimumCellSizeCm = %.0f, maximumLoadingRangeCm = %.0f, "
+            "captureZMinimumCm = %.0f, captureZMaximumCm = %.0f, "
+            "streamingZMinimumCm = %.0f, streamingZMaximumCm = %.0f",
+            result.TargetGrids.size(), result.IntersectingCellCount,
+            result.MinimumCellSize, result.MaximumLoadingRange,
+            result.CaptureBounds.Minimum.Z, result.CaptureBounds.Maximum.Z,
+            result.StreamingBounds.Minimum.Z, result.StreamingBounds.Maximum.Z);
+        _bindings.LogDiagnostic(_bindings.DiagnosticContext, Native::DiagnosticSeverity::Info, message);
+    }
+
     /** Emits one bounded summary of the successful, session-owned native discovery result. */
     void PrivateStreamingSession::LogCellDiscovery(const PrivateWorldNative::CellDiscoveryResult& result,
         std::chrono::steady_clock::duration duration) const
     {
         std::string grids;
-        for (const auto& grid : targetGridNames_)
+        for (const auto& grid : residency_.TargetGrids)
         {
             if (!grids.empty())
                 grids += ",";
@@ -905,8 +989,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             char message[768]{};
             std::snprintf(message, sizeof(message),
                 "MiniMap: runtime cell discovery bounds=[%.0f,%.0f,%.0f]-[%.0f,%.0f,%.0f] grids=[%s] candidates=%zu required=%zu excluded_data_layer=%zu excluded_bounds=%zu excluded_hlod=%zu durationMs=%.2f",
-                streamingBounds_.Minimum.X, streamingBounds_.Minimum.Y, streamingBounds_.Minimum.Z,
-                streamingBounds_.Maximum.X, streamingBounds_.Maximum.Y, streamingBounds_.Maximum.Z,
+                residency_.StreamingBounds.Minimum.X, residency_.StreamingBounds.Minimum.Y, residency_.StreamingBounds.Minimum.Z,
+                residency_.StreamingBounds.Maximum.X, residency_.StreamingBounds.Maximum.Y, residency_.StreamingBounds.Maximum.Z,
                 grids.c_str(), result.CandidateCount, definition_.RequiredCells.size(),
                 result.DataLayerExcluded, result.BoundsExcluded, result.HLODExcluded,
                 std::chrono::duration<double, std::milli>(duration).count());
@@ -1143,6 +1227,11 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!initialized)
         {
             Fail("Private initialization, effective modes or Data Layer validation failed.");
+            return;
+        }
+        if (!ResolveSpatialConfiguration())
+        {
+            Fail("Native runtime grid metadata did not resolve a valid page residency region.");
             return;
         }
         const auto hlodClass = _bindings.PrivateWorld.ResolveWorldPartitionHlodRuntimeSubsystemClass(
@@ -2137,8 +2226,15 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             capture_ ? std::string_view(capture_->definition_.Page.CollectionKey) : std::string_view{},
             GetDiagnosticPhaseName(), "");
 #endif
-        if (status_ == Status::Inactive || status_ == Status::Retired || advancing_ ||
-            !CanAdvance(_bindings.Runtime))
+        if (advancing_)
+            return;
+        if (status_ == Status::Inactive || status_ == Status::Retired)
+        {
+            if (admissionNeedsRetirement_)
+                TryShutdown();
+            return;
+        }
+        if (!CanAdvance(_bindings.Runtime))
             return;
         advancing_ = true;
         try
@@ -2411,18 +2507,19 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
     }
 
-    /** Stops the admission hook before releasing owners after all native requests and cleanup have retired. */
+    /** Acknowledges admission retirement before releasing owners after native requests and cleanup retire. */
     void PrivateStreamingSession::FinishRetirement()
     {
         if (capture_ || native_.HasFence() || !unregistered_ || (rootLoad_ && !rootLoad_->IsNativeRetired()))
             return;
-        if (!hook_.Stop())
+        if (!_bindings.Admission.Retire(_bindings.Admission.Context, _bindings.Runtime, _bindings.Admission))
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            ReportProgress("waiting_for_admission_hook_retirement");
+            ReportProgress("waiting_for_admission_retirement");
 #endif
             return;
         }
+        admissionNeedsRetirement_ = false;
         if (initialized_)
             levels_.ClearAfterRetirement(_bindings.Runtime, _bindings.LevelStreaming);
         rootLoad_.reset();
@@ -2458,7 +2555,17 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return false;
         }
         if ((status_ == Status::Inactive || status_ == Status::Retired) && !capture_)
-            return hook_.Stop();
+        {
+            if (!admissionNeedsRetirement_)
+                return true;
+            if (!_bindings.Admission.Retire(_bindings.Admission.Context,
+                    _bindings.Runtime, _bindings.Admission))
+                return false;
+            admissionNeedsRetirement_ = false;
+            _bindings = {};
+            status_ = Status::Retired;
+            return true;
+        }
         if (!CanAdvance(_bindings.Runtime))
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -2482,7 +2589,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 return false;
             Advance();
         }
-        return (status_ == Status::Inactive || status_ == Status::Retired) && hook_.Stop();
+        return (status_ == Status::Inactive || status_ == Status::Retired) &&
+            !admissionNeedsRetirement_;
     }
 
     /** Waits only at explicit shutdown and leaves every native owner alive when completion is not acknowledged. */

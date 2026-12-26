@@ -1,7 +1,13 @@
 // Provides member-pointer access to the protected Unreal GPU readback fence.
 #pragma once
 
+#include <Unreal/Compatibility/UnrealAdapterIntegration.h>
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
+#include <Unreal/Compatibility/ReadbackUEConfiguration.h>
 #include <Generated/Unreal/RHIGPUReadbackCompat.h>
+#else
+#include <RHIGPUReadback.h>
+#endif
 
 namespace MiniMapLib::Services::Map::Native
 {

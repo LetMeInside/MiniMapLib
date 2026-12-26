@@ -65,7 +65,7 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 	{
 		friend class SplineOcclusionGeometry;
 		friend class SplineOcclusionPlanner;
-#if defined(_DEBUG) && defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#if defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		friend class BuildingGeometryPreparation;
 #endif
 
@@ -129,7 +129,7 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 #if defined(MINIMAP_GEOMETRY_TESTS)
 		friend class SplineOcclusionGeometryTestAccess;
 #endif
-#if defined(_DEBUG) && defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#if defined(MINIMAP_BUILDING_PIPELINE) && MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		friend class BuildingGeometryPreparation;
 #endif
 

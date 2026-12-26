@@ -1,0 +1,68 @@
+name: Notify Discord of MiniMapLib releases
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  notify-discord:
+    name: Notify Discord
+    if: ${{ github.event.action == 'published' && github.event.release.draft == false && github.event.repository.private != true && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send release notification
+        continue-on-error: true
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:DISCORD_WEBHOOK_URL)) {
+            Write-Host '::warning title=Discord notification skipped::DISCORD_WEBHOOK_URL is not configured.'
+            return
+          }
+          try {
+            $event = [System.IO.File]::ReadAllText($env:GITHUB_EVENT_PATH) | ConvertFrom-Json
+            $release = $event.release
+            if ($release.draft -or [string]::IsNullOrWhiteSpace([string]$release.published_at) -or
+                [string]::IsNullOrWhiteSpace([string]$release.tag_name) -or
+                [string]::IsNullOrWhiteSpace([string]$release.html_url)) {
+              throw 'The release event does not contain a confirmed public release.'
+            }
+            $tag = [string]$release.tag_name
+            $version = $tag -replace '^v', ''
+            $publishedAt = [DateTimeOffset]::Parse([string]$release.published_at).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+            $releaseUrl = [string]$release.html_url
+            $summary = ([string]$release.body).Trim()
+            if ([string]::IsNullOrWhiteSpace($summary)) { $summary = 'Release notes are available on the published release page.' }
+            if ($summary.Length -gt 3500) {
+              $excerpt = $summary.Substring(0, 3500)
+              $breakAt = $excerpt.LastIndexOf(' ')
+              if ($breakAt -gt 0) { $excerpt = $excerpt.Substring(0, $breakAt) }
+              $summary = $excerpt.TrimEnd() + "…`n`n[Complete release notes]($releaseUrl)"
+            }
+            $payload = @{
+              embeds = @(@{
+                title = "MiniMapLib v$version released"
+                description = $summary
+                color = 3525096
+                fields = @(@{ name = 'GitHub Release'; value = "[Open release]($releaseUrl)"; inline = $true })
+                timestamp = $publishedAt
+                footer = @{ text = 'MiniMapLib & Mods' }
+              })
+              allowed_mentions = @{ parse = @() }
+            }
+            $jsonBody = $payload | ConvertTo-Json -Depth 8 -Compress
+            $response = Invoke-WebRequest -Method Post -Uri $env:DISCORD_WEBHOOK_URL -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes($jsonBody)) -TimeoutSec 15 -SkipHttpErrorCheck
+            if ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300) {
+              Write-Host '::warning title=Discord notification failed::Discord returned a non-success response; the release remains published.'
+              return
+            }
+            Write-Host 'Discord release notification sent.'
+          } catch {
+            Write-Host '::warning title=Discord notification failed::Discord notification could not be confirmed; the release remains published. No automatic retry was attempted.'
+          }

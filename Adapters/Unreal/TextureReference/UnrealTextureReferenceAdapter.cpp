@@ -1,10 +1,8 @@
 // Implements shared typed Unreal render target and RHI texture ownership operations.
-#include <MiniMapLib/Services/Map/Native/ReadbackUEConfiguration.h>
-
-#define WITH_MGPU 1
-#define WITH_RHI_BREADCRUMBS 0
-
-#include <MiniMapLib/Services/Map/Native/UnrealTextureReferenceAdapter.h>
+#include <Unreal/TextureReference/UnrealTextureReferenceAdapter.h>
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
+#include <Unreal/Compatibility/ReadbackUEConfiguration.h>
+#endif
 #include <RHIResources.h>
 #include <RenderResource.h>
 #include <TextureResource.h>

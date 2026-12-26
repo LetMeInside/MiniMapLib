@@ -29,6 +29,17 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             std::size_t BoundsExcluded = 0;
             std::size_t HLODExcluded = 0;
         };
+        /** Owns copied native cell facts plus batch residency bounds and grid settings. */
+        struct ResolvedSpatialConfiguration final
+        {
+            ITerrainDataProvider::Bounds CaptureBounds;
+            ITerrainDataProvider::Bounds StreamingBounds;
+            std::vector<StreamingName> TargetGrids;
+            std::vector<Native::RuntimeGridCellMetadata> IntersectingCells;
+            double MinimumCellSize = 0.0;
+            double MaximumLoadingRange = 0.0;
+            std::size_t IntersectingCellCount = 0;
+        };
         /** Carries a borrowed unique private atmospheric sun identity from one resident-level census. */
         struct AtmosphericSunDiscovery final
         {
@@ -101,6 +112,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             const ITerrainDataProvider::Bounds& bounds, const PrivateStreamingDefinition& definition,
             const std::vector<StreamingName>& effectiveDataLayers, StreamingName levelStreamingPropertyName,
             StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
+        /** Derives operational Z and residency bounds from the submitted page or batch footprint. */
+        bool ResolveSpatialConfiguration(Native::ObjectHandleBase runtimeHash,
+            const ITerrainDataProvider::Bounds& resolutionFootprintBounds,
+            ResolvedSpatialConfiguration& result) const;
+        /** Derives one page's capture Z and selected grids from the session's copied native facts. */
+        bool ResolvePageSpatialConfiguration(const ResolvedSpatialConfiguration& sessionConfiguration,
+            const ITerrainDataProvider::Bounds& pageBounds, ResolvedSpatialConfiguration& pageConfiguration) const;
         /** Starts an RHI-thread fence covering preceding native cleanup submissions. */
         void BeginFence();
         /** Reports completion only after native fence acknowledgement and destruction. */
@@ -157,6 +175,14 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             StreamingName LevelStreamingClassName{};
             CellDiscoveryResult* Result = nullptr;
         };
+        /** Carries the batch footprint and owned resolution output across native grid visitation. */
+        struct SpatialResolutionTraversalContext final
+        {
+            const ITerrainDataProvider::Bounds* ResolutionFootprintBounds = nullptr;
+            ResolvedSpatialConfiguration* Result = nullptr;
+            bool HasCellBounds = false;
+            bool HasStreamingBounds = false;
+        };
         /** Carries shared reflection validation while a native field-chain visitor is active. */
         struct RuntimeCellPropertyTraversalContext final
         {
@@ -189,6 +215,15 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Visits query candidates in native order while MiniMapLib applies all eligibility policy. */
         static bool VisitRuntimeCellCandidate(void* context, Native::ObjectHandleBase candidate,
             void* streamingContext);
+        /** Copies runtime grid and cell metadata intersecting the submitted batch envelope. */
+        static bool VisitRuntimeGridCellMetadata(void* context,
+            const Native::RuntimeGridCellMetadata& metadata);
+        /** Adds validated intersecting cell facts to the session-owned spatial result. */
+        static void AccumulateRuntimeGridCellMetadata(SpatialResolutionTraversalContext& traversal,
+            const Native::RuntimeGridCellMetadata& metadata,
+            const ITerrainDataProvider::Bounds& resolutionFootprintBounds,
+            const ITerrainDataProvider::Bounds& cellBounds,
+            const ITerrainDataProvider::Bounds& streamingBounds);
         /** Applies effective-state, HLOD, bounds and package-identity policy to one borrowed candidate. */
         bool CopyRequiredCell(void* streamingContext, Native::ObjectHandleBase candidate,
             const ITerrainDataProvider::Bounds& bounds, StreamingName levelStreamingPropertyName,

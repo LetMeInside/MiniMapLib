@@ -140,7 +140,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         try
         {
-            state_->Access.GpuReadback.SubmitRenderCommand(state_->Access.GpuReadback.Context, L"TerrainImageReadback",
+            const auto submissionContext = state_->Access.GpuReadback.SubmissionContext
+                ? state_->Access.GpuReadback.SubmissionContext
+                : state_->Access.GpuReadback.Context;
+            state_->Access.GpuReadback.SubmitRenderCommand(submissionContext, L"TerrainImageReadback",
                 state_->CommandSpec, std::static_pointer_cast<void>(state_), &ExecuteSubmittedCommand);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             submissionCallMs_ += std::chrono::duration<double, std::milli>(

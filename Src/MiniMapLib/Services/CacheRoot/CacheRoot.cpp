@@ -24,7 +24,7 @@ namespace MiniMapLib::Services::CacheRoot
     /** Normalizes and admits the application root only after cache owners invalidate as required. */
     bool CacheRoot::Initialize(const std::filesystem::path& applicationRoot,
         const std::filesystem::path& executablePath, bool forceClear,
-        ClearCaches clearCaches, const char*& failure)
+        void* clearContext, ClearCaches clearCaches, const char*& failure)
     {
         std::filesystem::path normalizedApplicationRoot;
         _admitted.store(false, std::memory_order_release);
@@ -40,7 +40,8 @@ namespace MiniMapLib::Services::CacheRoot
         Digest digest{};
         if (!CalculateExecutableFingerprint(executablePath, digest))
         {
-            const bool admitted = HandleFingerprintFailure(normalizedApplicationRoot, clearCaches, failure);
+            const bool admitted = HandleFingerprintFailure(normalizedApplicationRoot, clearContext,
+                clearCaches, failure);
             _admitted.store(admitted, std::memory_order_release);
             return admitted;
         }
@@ -54,7 +55,7 @@ namespace MiniMapLib::Services::CacheRoot
             stored.GraphicsRevision != GraphicsRevision;
         if (incompatible || graphicsChanged)
         {
-            if (!ReplaceIncompatibleCaches(normalizedApplicationRoot, current, clearCaches,
+            if (!ReplaceIncompatibleCaches(normalizedApplicationRoot, current, clearContext, clearCaches,
                 incompatible, failure))
             {
                 return false;
@@ -67,7 +68,7 @@ namespace MiniMapLib::Services::CacheRoot
 
     /** Closes shared admission and performs one configured clear after plugin owners drain their work. */
     bool CacheRoot::ClearOnExit(bool clearOnExit, bool fileOperationsDrained,
-        ClearCaches clearCaches, bool& clearAttempted)
+        void* clearContext, ClearCaches clearCaches, bool& clearAttempted)
     {
         clearAttempted = false;
         _admitted.store(false, std::memory_order_release);
@@ -86,7 +87,7 @@ namespace MiniMapLib::Services::CacheRoot
 
         _exitClearAttempted = true;
         clearAttempted = true;
-        _exitClearSucceeded = clearCaches != nullptr && clearCaches();
+        _exitClearSucceeded = clearCaches != nullptr && clearCaches(clearContext);
         return _exitClearSucceeded;
     }
 
@@ -752,10 +753,11 @@ namespace MiniMapLib::Services::CacheRoot
     }
 
     /** Clears both service-owned cache subtrees and retains the caller's established error text. */
-    bool CacheRoot::ClearOwnedCaches(ClearCaches clearCaches, const char* failureDescription,
+    bool CacheRoot::ClearOwnedCaches(void* clearContext, ClearCaches clearCaches,
+        const char* failureDescription,
         const char*& failure)
     {
-        if (clearCaches != nullptr && clearCaches())
+        if (clearCaches != nullptr && clearCaches(clearContext))
         {
             return true;
         }
@@ -765,9 +767,9 @@ namespace MiniMapLib::Services::CacheRoot
 
     /** Preserves startup behavior when executable identity cannot be calculated. */
     bool CacheRoot::HandleFingerprintFailure(const std::filesystem::path& applicationRoot,
-        ClearCaches clearCaches, const char*& failure)
+        void* clearContext, ClearCaches clearCaches, const char*& failure)
     {
-        if (!ClearOwnedCaches(clearCaches, "terrain cache invalidation failed", failure))
+        if (!ClearOwnedCaches(clearContext, clearCaches, "owned cache invalidation failed", failure))
         {
             return false;
         }
@@ -783,13 +785,13 @@ namespace MiniMapLib::Services::CacheRoot
 
     /** Clears owner subtrees before replacing root metadata after an identity/revision mismatch. */
     bool CacheRoot::ReplaceIncompatibleCaches(const std::filesystem::path& applicationRoot,
-        const CacheInfo& current, ClearCaches clearCaches, bool executableChanged,
+        const CacheInfo& current, void* clearContext, ClearCaches clearCaches, bool executableChanged,
         const char*& failure)
     {
         const char* invalidationFailure = executableChanged
-            ? "terrain cache invalidation failed"
+            ? "owned cache invalidation failed"
             : "graphics cache invalidation failed";
-        if (!ClearOwnedCaches(clearCaches, invalidationFailure, failure))
+        if (!ClearOwnedCaches(clearContext, clearCaches, invalidationFailure, failure))
         {
             return false;
         }

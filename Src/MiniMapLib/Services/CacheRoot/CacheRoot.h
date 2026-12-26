@@ -22,28 +22,30 @@ namespace MiniMapLib::Services::CacheRoot
     {
     public:
         using Digest = std::array<std::uint8_t, 32>;
-        using ClearCaches = bool (*)();
+        using ClearCaches = bool (*)(void* context);
 
         /** Validates compatibility, invalidates owned subtrees when needed, and admits later cache use.
          * @param applicationRoot Absolute shared MiniMap/Cache directory supplied by the plugin.
          * @param executablePath Absolute host application executable path supplied by the plugin.
          * @param forceClear Existing plugin configuration requesting startup invalidation.
-         * @param clearCaches Callback that asks each service owner to clear its own subtree.
+         * @param clearContext Borrowed Library context used only for the synchronous clear callback.
+         * @param clearCaches Internal synchronous callback that asks Library-owned services to clear their subtrees.
          * @param failure Receives a static failure description when initialization is rejected.
          * @return True only after cache owners have cleared when required and compatible metadata is ready.
          */
         bool Initialize(const std::filesystem::path& applicationRoot,
             const std::filesystem::path& executablePath, bool forceClear,
-            ClearCaches clearCaches, const char*& failure);
+            void* clearContext, ClearCaches clearCaches, const char*& failure);
 
         /** Closes cache admission and optionally clears owner subtrees after shutdown drains operations.
          * @param clearOnExit Existing plugin configuration requesting exit invalidation.
          * @param fileOperationsDrained Confirms plugin callbacks and service-owned file work have quiesced.
-         * @param clearCaches Callback that asks each service owner to clear its own subtree.
+         * @param clearContext Borrowed Library context used only for the synchronous clear callback.
+         * @param clearCaches Internal synchronous callback that asks Library-owned services to clear their subtrees.
          * @param clearAttempted Receives true only when this call invokes the owner clear callback.
          * @return The stored result after an earlier attempt, otherwise true for a no-op or a successful clear.
          */
-        bool ClearOnExit(bool clearOnExit, bool fileOperationsDrained, ClearCaches clearCaches,
+        bool ClearOnExit(bool clearOnExit, bool fileOperationsDrained, void* clearContext, ClearCaches clearCaches,
             bool& clearAttempted);
 
         /** Reports whether startup compatibility/invalidation succeeded for this plugin lifetime. */
@@ -201,16 +203,16 @@ namespace MiniMapLib::Services::CacheRoot
         static bool WriteInfo(const std::filesystem::path& path, const CacheInfo& info);
 
         /** Clears both service-owned cache subtrees and reports the caller-specific failure reason. */
-        static bool ClearOwnedCaches(ClearCaches clearCaches, const char* failureDescription,
+        static bool ClearOwnedCaches(void* clearContext, ClearCaches clearCaches, const char* failureDescription,
             const char*& failure);
 
         /** Applies the prior fingerprint-failure behavior and removes stale root metadata. */
         static bool HandleFingerprintFailure(const std::filesystem::path& applicationRoot,
-            ClearCaches clearCaches, const char*& failure);
+            void* clearContext, ClearCaches clearCaches, const char*& failure);
 
         /** Clears owned subtrees before atomically publishing compatible root metadata. */
         static bool ReplaceIncompatibleCaches(const std::filesystem::path& applicationRoot,
-            const CacheInfo& current, ClearCaches clearCaches, bool executableChanged,
+            const CacheInfo& current, void* clearContext, ClearCaches clearCaches, bool executableChanged,
             const char*& failure);
 
         std::atomic_bool _admitted{false};

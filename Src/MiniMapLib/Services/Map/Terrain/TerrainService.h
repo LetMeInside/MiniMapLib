@@ -94,13 +94,20 @@ namespace MiniMapLib::Services::Map::Terrain
 
         /** Passive, call-scoped observation of the service's frozen registered coverage.
          * Callers serialize capture/consumption against selection mutation and reject stale Context.
-         * SelectedBounds is present only for Alternate selection; no image readiness is implied.
+         * SelectedRegion preserves either geometry; legacy bounds fields expose XYZ regions only.
+         * No image readiness is implied.
          */
         struct SelectionCoverage
         {
             Selection Current;
+            /** Preserves the legacy selected XYZ bounds field when one is selected. */
             std::optional<ITerrainDataProvider::Bounds> SelectedBounds;
+            /** Preserves the legacy list of selection-enabled XYZ alternate regions. */
             std::vector<ITerrainDataProvider::Bounds> AlternateBounds;
+            /** Copies the selected region with its complete XYZ or horizontal geometry. */
+            std::optional<ITerrainDataProvider::Region> SelectedRegion;
+            /** Copies all selection-enabled alternate geometries for marker filtering. */
+            std::vector<ITerrainDataProvider::Region> AlternateRegions;
 
             /** Tests retained finite XYZ against the selected Alternate, or excludes all Alternates
              * for Default. Uses only copied coverage, without querying/reselecting a provider.
@@ -157,6 +164,12 @@ namespace MiniMapLib::Services::Map::Terrain
             Native::TerrainBindings bindings, std::string* rejectionReason = nullptr);
         /** Transfers completed immutable output after one cache attempt; cache failure does not discard the image. */
         std::shared_ptr<const TerrainImage> TakePrivateCaptureImage();
+        /** Returns a bounded same-session transient page matching stable page identity.
+         * @param definition The exact transient page requested by an admitted provider.
+         * @return Immutable image data when retained for this current session.
+         */
+        std::shared_ptr<const TerrainImage> GetTransientCaptureImage(
+            const ITerrainDataProvider::CaptureDefinition& definition) const noexcept;
         /** Reports the last capture outcome independently of private native retirement progress. */
         Native::CaptureResultStatus GetPrivateCaptureResultStatus() const noexcept;
         /** Returns the retained terminal failure explanation for the last capture operation. */
@@ -167,7 +180,7 @@ namespace MiniMapLib::Services::Map::Terrain
         void RetirePrivateStreaming();
         /** Synchronously retires the matching private session before gameplay world cleanup. */
         bool BeforeGameplayWorldEnd(Native::WorldHandle world);
-        /** Refuses shutdown while native resources, callbacks, fences or the admission hook retain ownership. */
+        /** Refuses shutdown while native resources, callbacks, fences or admission retirement remain outstanding. */
         bool ShutdownPrivateStreaming();
         /** Exposes positive session state only; Ready does not claim final image/visual readiness. */
         Native::PrivateStreamingStatus GetPrivateStreamingStatus() const noexcept;
@@ -183,9 +196,9 @@ namespace MiniMapLib::Services::Map::Terrain
 
         /** Reports logical capture-batch progress separately from private-world retirement status. */
         enum class CaptureBatchStatus { Idle, Running, Completed, Failed, Cancelled };
-        /** Describes whether one exact capture output may become readable through the active batch. */
+        /** Describes whether one exact output can be read from persistent cache, transient memory or active batch. */
         enum class CaptureOutputState { AwaitingBatchAdmission, Generating, CacheReady, Unavailable };
-        /** Copies batch progress; a completed image remains available if its persistence did not complete. */
+        /** Copies batch progress; MissingCacheImages counts persistent misses or transient pages needing capture. */
         struct CaptureBatchDelivery
         {
             CaptureBatchStatus Status = CaptureBatchStatus::Idle;
@@ -197,7 +210,7 @@ namespace MiniMapLib::Services::Map::Terrain
             std::string Error;
             std::shared_ptr<const TerrainImage> UnpersistedImage;
         };
-        /** Admits a finite cache-first collection. The hook context must outlive the batch and hook retirement. */
+        /** Admits a finite cache-first collection. Admission bindings must outlive the batch and retirement. */
         bool RequestPrivateCaptureBatch(
             const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
             Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings);
@@ -420,8 +433,10 @@ namespace MiniMapLib::Services::Map::Terrain
 #endif
         /** Tracks the single finite cache-first capture collection through the existing session owner. */
         enum class CaptureBatchPhase;
-/** Owns queued definitions and indices, borrows native context, and retains at most one unpersisted image. */
+        /** Owns queued definitions, native context and the bounded current-session transient page set. */
         struct CaptureBatchState;
+        /** Retains the exact finite transient delivery set without exposing another cache service. */
+        struct TransientCapturePage;
         /** Borrows the current logical page while its batch remains active. */
         const ITerrainDataProvider::CaptureDefinition* GetCurrentBatchPage() const noexcept;
         /** Applies one additional slab and mask, leaving inherited page settings intact. */
@@ -442,6 +457,44 @@ namespace MiniMapLib::Services::Map::Terrain
         bool ValidatePrivateCaptureBatch(
             const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
             std::string& error) const;
+        /** Requires one bounded persistence policy for every definition in the batch.
+         * @param definitions The page outputs admitted as one batch.
+         * @param error Receives the bounded-policy rejection reason.
+         * @return True when every definition uses one supported batch policy.
+         */
+        bool ValidateCaptureBatchPersistencePolicy(
+            const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
+            std::string& error) const;
+        /** Initializes one batch after validating its storage policy and page definitions.
+         * @param definitions The copied definitions that will own this batch.
+         * @param bindings Native operations retained only for current work and retirement.
+         * @param retainedPages Receives same-session page images from the previous batch.
+         * @param sameSession Receives whether the previous batch belongs to this session.
+         * @return True when this batch passed admission validation.
+         */
+        bool InitializePrivateCaptureBatch(
+            const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
+            Native::TerrainBindings bindings, std::vector<TransientCapturePage>& retainedPages,
+            bool& sameSession);
+        /** Carries forward only same-session transient pages named by the new finite demand.
+         * @param retainedPages Candidate pages from the preceding batch.
+         * @param definitions Current demand used to select stable page identities.
+         * @param sameSession Whether the previous and current batch share the application session.
+         */
+        void CarryRequestedTransientCapturePages(
+            std::vector<TransientCapturePage>& retainedPages,
+            const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, bool sameSession);
+        /** Checks retained pages or persistent records, then submits misses through the existing session.
+         * @param definitions The validated outputs to admit.
+         * @param gameplayWorld The active gameplay world required for native capture misses.
+         * @param bindings The current capture adapter operations.
+         * @param sameSession Whether retained images can be reused.
+         * @param retainedPages Candidate page images from the preceding batch.
+         * @return True when the batch is admitted or all outputs are already available.
+         */
+        bool AdmitPrivateCaptureBatch(const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
+            Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings, bool sameSession,
+            std::vector<TransientCapturePage>& retainedPages);
         /** Validates one capture's supported geometry, cache identity and existing filename contract. */
         bool ValidatePrivateCaptureDefinition(
             const ITerrainDataProvider::CaptureDefinition& definition,
@@ -461,8 +514,24 @@ namespace MiniMapLib::Services::Map::Terrain
         /** Checks each cache tile and classifies missing/corrupt records separately from IO failures. */
         CacheResult CheckPrivateCapturePage(const Cache::TerrainCacheIdentity& identity,
             bool& complete, bool& invalidRecord, double& cacheLockWaitMs) const;
+        /** Returns the stable diagnostic name for a Terrain cache operation result. */
+        static const char* CacheStatusName(CacheStatus status) noexcept;
         /** Checks every validated output page before permitting any private-world submission. */
         bool CheckPrivateCaptureBatchCache();
+        /** Admits one completed page into the bounded in-memory delivery set.
+         * @param definition The source/page identity accepted for this capture.
+         * @param image The validated immutable image to retain.
+         * @return True when the page is retained or replaces an existing identity.
+         */
+        bool RetainTransientCapturePage(const ITerrainDataProvider::CaptureDefinition& definition,
+            std::shared_ptr<const TerrainImage> image);
+        /** Compares stable page identity without including storage policy.
+         * @param left The retained page identity.
+         * @param right The requested page identity.
+         * @return True when source, page, placement and output encoding match.
+         */
+        static bool HasSameCaptureCacheIdentity(const Cache::TerrainCacheIdentity& left,
+            const Cache::TerrainCacheIdentity& right) noexcept;
         /** Logs the completed cache-first admission counts after every page was inspected. */
         void LogPrivateCaptureBatchCacheSummary() const;
         /** Completes the finite request without constructing or loading a private world. */
@@ -477,6 +546,13 @@ namespace MiniMapLib::Services::Map::Terrain
         void AdvanceCaptureBatchResidency();
         /** Consumes a ready immutable image or records the existing capture failure. */
         void AdvanceCaptureBatchImage();
+        /** Validates persistence policy and retains one accepted immutable page for delivery.
+         * @param definition The exact page that produced the immutable image.
+         * @param image The completed image returned by the existing worker.
+         * @param cache The worker's persistent storage result, unavailable for transient delivery.
+         */
+        void CompletePrivateCaptureBatchImage(const ITerrainDataProvider::CaptureDefinition& definition,
+            std::shared_ptr<const TerrainImage> image, CacheResult cache);
         /** Transfers readback pixels into the sole worker using copied definition/cache/export values. */
         void SubmitPendingImageProcessing();
         /** Admits owned color and optional scene-depth buffers to the sole CPU worker. */
@@ -520,9 +596,6 @@ namespace MiniMapLib::Services::Map::Terrain
             std::shared_ptr<const TerrainImage> unpersistedImage = nullptr);
         /** Withdraws batch progression while leaving native retirement to the existing session owner. */
         void CancelPrivateCaptureBatch(std::string reason);
-        /** Compares only stable inputs that determine retained residency, excluding output metadata. */
-        static bool HasSameCaptureResidency(const ITerrainDataProvider::CaptureDefinition& left,
-            const ITerrainDataProvider::CaptureDefinition& right) noexcept;
         /** Compares the complete pixel-affecting output and shared residency definitions. */
         static bool HasSameCaptureOutput(const ITerrainDataProvider::CaptureDefinition& left,
             const ITerrainDataProvider::CaptureDefinition& right) noexcept;

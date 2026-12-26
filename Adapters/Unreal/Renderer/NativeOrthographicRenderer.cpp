@@ -1,21 +1,19 @@
 // Builds a game-quality normal UE view for the private Terrain Service scene and submits it off-screen.
-#include <MiniMapLib/Services/Map/Native/ReadbackUEConfiguration.h>
-#include "NativeOrthographicRenderer.h"
-#if defined(WITH_MGPU) && WITH_MGPU != 1
-#error The Win64 desktop renderer requires WITH_MGPU=1.
-#endif
-#ifndef WITH_MGPU
-#define WITH_MGPU 1
-#endif
+#include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
+#include <Unreal/Compatibility/UnrealAdapterIntegration.h>
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
+#include <Unreal/Compatibility/ReadbackUEConfiguration.h>
 // Keep UE's shader-parameter API annotations intact during its first transitive inclusion.
 #undef ENGINE_API
 #define ENGINE_API __declspec(dllimport)
+#endif
 #include <Components/ActorComponent.h>
 #include <Components/SceneComponent.h>
 #include <CanvasTypes.h>
 #include <Engine/Engine.h>
 #include <Engine/World.h>
 #include <EngineModule.h>
+#include <CoreGlobals.h>
 #include <LegacyScreenPercentageDriver.h>
 #include <GameFramework/WorldSettings.h>
 #include <RendererInterface.h>
@@ -33,8 +31,10 @@
 #include <RenderTargetPool.h>
 #include <Math/RotationMatrix.h>
 #include <TextureResource.h>
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
 #undef ENGINE_API
 #define ENGINE_API
+#endif
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -140,8 +140,10 @@ namespace MiniMapLib::Native
         using RegisterExternalTextureFn = FRDGTextureRef (*)(FRDGBuilder*,
             const TRefCountPtr<IPooledRenderTarget>&, const TCHAR*, ERDGTextureFlags);
         using GCObjectRegistrationFn = void (*)(FGCObject*);
+        using EngineExitObservationFn = bool (*)();
         struct Functions
         {
+            bool NativeUbt = false;
             RendererAbiLayout Abi;
             NativeRendererMemoryAllocateFunction MemoryMalloc = nullptr;
             GetRendererModuleFn GetRendererModule = nullptr;
@@ -161,21 +163,30 @@ namespace MiniMapLib::Native
             ViewInitOptionsConstructFn ConstructViewInitOptions = nullptr;
             ViewInitOptionsDestroyFn DestroyViewInitOptions = nullptr;
             ShowFlagsConstructFn ConstructShowFlags = nullptr;
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
             WideNameConstructFn ConstructWideName = nullptr;
+#endif
             AddDrawTexturePassFn AddDepthDrawPass = nullptr;
             CreateRenderTargetFn CreatePooledRenderTarget = nullptr;
             RegisterExternalTextureFn RegisterExternalTexture = nullptr;
             UEngine** EngineGlobal = nullptr;
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
             GCObjectRegistrationFn RegisterGCObject = nullptr;
             GCObjectRegistrationFn UnregisterGCObject = nullptr;
+#endif
             const bool* EngineExitRequested = nullptr;
+            EngineExitObservationFn ReadEngineExitRequested = nullptr;
         };
 
         /** Publishes the complete function set atomically so no partial renderer call is possible. */
         static bool Initialize(const NativeOrthographicRendererBindings& bindings,
             const char** failureReason) noexcept;
+        /** Publishes typed CSS operations without consumer-provided addresses or ABI offsets. */
+        static bool InitializeNativeUbt(const char** failureReason) noexcept;
         /** Reports whether the complete native renderer table is currently published. */
         static bool IsInitialized() noexcept;
+        /** Reads exit state through the integration's preserved observation mechanism. */
+        static bool IsExitRequested(const Functions& functions) noexcept;
         /** Validates borrowed objects and submits one orthographic view to the supplied capture scene. */
         static bool Submit(void* worldAddress, void* sceneComponentAddress, void* targetAddress,
             const NativeOrthographicRenderRequest& request) noexcept;
@@ -184,12 +195,16 @@ namespace MiniMapLib::Native
         /** Unregisters and detaches the owner before requesting deferred native view-state destruction. */
         static void DestroyViewState(void* viewStateAddress) noexcept;
         /** Forwards the FGCObject member calls to the fingerprint-resolved engine methods. */
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
         static void RegisterGCObject(FGCObject* owner) noexcept;
         static void UnregisterGCObject(FGCObject* owner) noexcept;
+#endif
         /** Clears function pointers only after the native API shutdown lifecycle begins. */
         static void Shutdown() noexcept;
         /** Constructs storage with UE semantics using the validated wide name and find policy. */
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
         static void ConstructWideName(FName* storage, const WIDECHAR* name, EFindName findType);
+#endif
 
     private:
         /** Constructs and submits the native view after all input and scene prerequisites pass. */
@@ -240,6 +255,66 @@ namespace MiniMapLib::Native
         static FSceneViewFamily::ConstructionValues* ConstructFamilyValues(
             FSceneViewFamily::ConstructionValues* storage, const FRenderTarget* renderTarget,
             FSceneInterface* scene, const FEngineShowFlags& showFlags);
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        /** Builds native family values using the CSS constructor in native UBT builds. */
+        static void ConstructNativeFamilyValues(FSceneViewFamily::ConstructionValues* storage,
+            const FRenderTarget* renderTarget, FSceneInterface* scene,
+            const FEngineShowFlags& showFlags);
+        /** Constructs the native family with CSS's typed constructor. */
+        static void ConstructNativeFamily(FSceneViewFamilyContext* storage,
+            const FSceneViewFamily::ConstructionValues& values);
+        /** Destroys the native family with CSS's typed destructor. */
+        static void DestroyNativeFamily(FSceneViewFamilyContext* storage);
+        /** Constructs a native view with CSS's typed constructor. */
+        static void ConstructNativeView(FSceneView* storage, const FSceneViewInitOptions& options);
+        /** Constructs a native canvas with CSS's typed constructor. */
+        static void ConstructNativeCanvas(FCanvas* storage, FRenderTarget* renderTarget,
+            FHitProxyConsumer* hitProxyConsumer, UWorld* world, ERHIFeatureLevel::Type featureLevel,
+            FCanvas::ECanvasDrawMode drawMode, float dpiScale);
+        /** Destroys a native canvas after submission. */
+        static void DestroyNativeCanvas(FCanvas* storage);
+        /** Constructs the fixed native screen-percentage driver. */
+        static void ConstructNativeScreenPercentage(FLegacyScreenPercentageDriver* storage,
+            const FSceneViewFamily& family, float primaryFraction, float secondaryFraction);
+        /** Gathers extensions active for the supplied scene context. */
+        static void GatherNativeExtensions(const FSceneViewExtensions* manager,
+            TArray<FSceneViewExtensionRef>* extensions,
+            const FSceneViewExtensionContext& context);
+        /** Returns the scene associated with a native actor component. */
+        static FSceneInterface* GetNativeComponentScene(const UActorComponent* component);
+        /** Reads world settings with the supplied native accessor options. */
+        static AWorldSettings* GetNativeWorldSettings(const UWorld* world,
+            bool checkStreamingPersistent, bool checked);
+        /** Begins final post-process setup on a native view. */
+        static void StartNativePostProcess(FSceneView* view, FVector location);
+        /** Completes final post-process setup on a native view. */
+        static void EndNativePostProcess(FSceneView* view,
+            const FSceneViewInitOptions& options);
+        /** Constructs native view options in caller-owned storage. */
+        static void ConstructNativeViewOptions(FSceneViewInitOptions* storage);
+        /** Destroys native view options in caller-owned storage. */
+        static void DestroyNativeViewOptions(FSceneViewInitOptions* storage);
+        /** Constructs native show flags for the supplied initialization mode. */
+        static void ConstructNativeShowFlags(FEngineShowFlags* storage, EShowFlagInitMode mode);
+        /** Applies native show-flag defaults to local capture flags. */
+        static void OverrideNativeShowFlags(EShowFlagInitMode mode, EViewModeIndex viewMode,
+            FEngineShowFlags& showFlags, bool canDisableTonemapper);
+        /** Adds the native texture draw pass to an RDG graph. */
+        static void AddNativeDepthDrawPass(FRDGBuilder& graphBuilder, FScreenPassViewInfo viewInfo,
+            FRDGTextureRef source, FRDGTextureRef destination, FIntPoint sourcePosition,
+            FIntPoint destinationPosition, FIntPoint size);
+        /** Wraps a texture in a pooled render target through RenderCore. */
+        static TRefCountPtr<IPooledRenderTarget> CreateNativeRenderTarget(
+            FRHITexture* texture, const TCHAR* name);
+        /** Registers a pooled target with the supplied RDG graph. */
+        static FRDGTextureRef RegisterNativeExternalTexture(FRDGBuilder* graphBuilder,
+            const TRefCountPtr<IPooledRenderTarget>& renderTarget, const TCHAR* name,
+            ERDGTextureFlags flags);
+        /** Allocates renderer storage with the engine allocator. */
+        static void* AllocateNativeRendererMemory(std::size_t size, std::uint32_t alignment);
+        /** Reads engine exit state through the supported native UBT API. */
+        static bool ReadNativeEngineExitRequested() noexcept;
+#endif
         /** Adds the component-owned final post-process settings to the resolved scene-volume result. */
         static void ResolvePostProcess(FSceneView* view,
             const FSceneViewInitOptions& options, const NativeOrthographicRenderRequest& request);
@@ -387,15 +462,22 @@ namespace MiniMapLib::Native
             !bindings.rendererGetWorldSettings ||
             !bindings.rendererStartPostProcess || !bindings.rendererEndPostProcess ||
             !bindings.rendererViewInitOptionsConstruct || !bindings.rendererViewInitOptionsDestroy ||
-            !bindings.rendererShowFlagsConstruct || !bindings.rendererWideNameConstruct ||
+            !bindings.rendererShowFlagsConstruct ||
             !bindings.rendererEngineGlobal || !bindings.rendererAddDrawTexturePass ||
             !bindings.rendererCreateRenderTarget || !bindings.rendererRegisterExternalTexture ||
-            !bindings.rendererRegisterGCObject || !bindings.rendererUnregisterGCObject ||
             !bindings.rendererEngineExitRequested)
         {
             if (failureReason) *failureReason = "renderer-native-function-binding-missing";
             return false;
         }
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
+        if (!bindings.rendererWideNameConstruct || !bindings.rendererRegisterGCObject ||
+            !bindings.rendererUnregisterGCObject)
+        {
+            if (failureReason) *failureReason = "renderer-external-engine-function-binding-missing";
+            return false;
+        }
+#endif
         Functions functions{};
         functions.Abi = bindings.rendererAbi;
         functions.MemoryMalloc = bindings.memoryMalloc;
@@ -420,22 +502,223 @@ namespace MiniMapLib::Native
         functions.DestroyViewInitOptions = reinterpret_cast<ViewInitOptionsDestroyFn>(
             bindings.rendererViewInitOptionsDestroy);
         functions.ConstructShowFlags = reinterpret_cast<ShowFlagsConstructFn>(bindings.rendererShowFlagsConstruct);
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
         functions.ConstructWideName = reinterpret_cast<WideNameConstructFn>(bindings.rendererWideNameConstruct);
+#endif
         functions.AddDepthDrawPass = reinterpret_cast<AddDrawTexturePassFn>(bindings.rendererAddDrawTexturePass);
         functions.CreatePooledRenderTarget = reinterpret_cast<CreateRenderTargetFn>(
             bindings.rendererCreateRenderTarget);
         functions.RegisterExternalTexture = reinterpret_cast<RegisterExternalTextureFn>(
             bindings.rendererRegisterExternalTexture);
         functions.EngineGlobal = reinterpret_cast<UEngine**>(bindings.rendererEngineGlobal);
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
         functions.RegisterGCObject = reinterpret_cast<GCObjectRegistrationFn>(
             bindings.rendererRegisterGCObject);
         functions.UnregisterGCObject = reinterpret_cast<GCObjectRegistrationFn>(
             bindings.rendererUnregisterGCObject);
+#endif
         functions.EngineExitRequested = reinterpret_cast<const bool*>(
             bindings.rendererEngineExitRequested);
         GetMutableFunctions() = functions;
         return true;
     }
+
+    /** Publishes typed CSS APIs for native UBT without requiring a consumer address table. */
+    bool NativeOrthographicRendererState::InitializeNativeUbt(const char** failureReason) noexcept
+    {
+        if (failureReason)
+            *failureReason = nullptr;
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        if (GetFunctions().GetRendererModule)
+        {
+            if (!GetFunctions().NativeUbt && failureReason)
+                *failureReason = "renderer-already-initialized-for-another-integration";
+            return GetFunctions().NativeUbt;
+        }
+        Functions functions{};
+        functions.NativeUbt = true;
+        functions.MemoryMalloc = &AllocateNativeRendererMemory;
+        functions.GetRendererModule = &GetRendererModule;
+        functions.ConstructFamilyValues = &ConstructNativeFamilyValues;
+        functions.ConstructFamily = &ConstructNativeFamily;
+        functions.DestroyFamily = &DestroyNativeFamily;
+        functions.ConstructView = &ConstructNativeView;
+        functions.ConstructCanvas = &ConstructNativeCanvas;
+        functions.DestroyCanvas = &DestroyNativeCanvas;
+        functions.ConstructFixedScreenPercentage = &ConstructNativeScreenPercentage;
+        functions.OverrideShowFlags = &OverrideNativeShowFlags;
+        functions.GatherExtensions = &GatherNativeExtensions;
+        functions.GetComponentScene = &GetNativeComponentScene;
+        functions.GetWorldSettings = &GetNativeWorldSettings;
+        functions.StartPostProcess = &StartNativePostProcess;
+        functions.EndPostProcess = &EndNativePostProcess;
+        functions.ConstructViewInitOptions = &ConstructNativeViewOptions;
+        functions.DestroyViewInitOptions = &DestroyNativeViewOptions;
+        functions.ConstructShowFlags = &ConstructNativeShowFlags;
+        functions.AddDepthDrawPass = &AddNativeDepthDrawPass;
+        functions.CreatePooledRenderTarget = &CreateNativeRenderTarget;
+        functions.RegisterExternalTexture = &RegisterNativeExternalTexture;
+        functions.EngineGlobal = &GEngine;
+        functions.ReadEngineExitRequested = &ReadNativeEngineExitRequested;
+        GetMutableFunctions() = functions;
+        return true;
+#else
+        if (failureReason)
+            *failureReason = "native-ubt-renderer-integration-required";
+        return false;
+#endif
+    }
+
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+    /** Constructs CSS family values in caller-owned, correctly aligned storage. */
+    void NativeOrthographicRendererState::ConstructNativeFamilyValues(
+        FSceneViewFamily::ConstructionValues* storage, const FRenderTarget* renderTarget,
+        FSceneInterface* scene, const FEngineShowFlags& showFlags)
+    {
+        new (storage) FSceneViewFamily::ConstructionValues(renderTarget, scene, showFlags);
+    }
+
+    /** Constructs the native family in caller-owned storage. */
+    void NativeOrthographicRendererState::ConstructNativeFamily(
+        FSceneViewFamilyContext* storage, const FSceneViewFamily::ConstructionValues& values)
+    {
+        new (storage) FSceneViewFamilyContext(values);
+    }
+
+    /** Destroys the native family in caller-owned storage. */
+    void NativeOrthographicRendererState::DestroyNativeFamily(FSceneViewFamilyContext* storage)
+    {
+        storage->~FSceneViewFamilyContext();
+    }
+
+    /** Constructs the native view in family-owned storage. */
+    void NativeOrthographicRendererState::ConstructNativeView(
+        FSceneView* storage, const FSceneViewInitOptions& options)
+    {
+        new (storage) FSceneView(options);
+    }
+
+    /** Constructs the native canvas with the existing deferred-drawing policy. */
+    void NativeOrthographicRendererState::ConstructNativeCanvas(FCanvas* storage,
+        FRenderTarget* renderTarget, FHitProxyConsumer* hitProxyConsumer, UWorld* world,
+        ERHIFeatureLevel::Type featureLevel, FCanvas::ECanvasDrawMode drawMode, float dpiScale)
+    {
+        new (storage) FCanvas(renderTarget, hitProxyConsumer, world, featureLevel, drawMode, dpiScale);
+    }
+
+    /** Destroys the native canvas after renderer submission. */
+    void NativeOrthographicRendererState::DestroyNativeCanvas(FCanvas* storage)
+    {
+        storage->~FCanvas();
+    }
+
+    /** Constructs the native fixed screen-percentage driver. */
+    void NativeOrthographicRendererState::ConstructNativeScreenPercentage(
+        FLegacyScreenPercentageDriver* storage, const FSceneViewFamily& family,
+        float primaryFraction, float secondaryFraction)
+    {
+        new (storage) FLegacyScreenPercentageDriver(family, primaryFraction, secondaryFraction);
+    }
+
+    /** Copies extensions active for the supplied scene context into family-owned storage. */
+    void NativeOrthographicRendererState::GatherNativeExtensions(
+        const FSceneViewExtensions* manager, TArray<FSceneViewExtensionRef>* extensions,
+        const FSceneViewExtensionContext& context)
+    {
+        *extensions = manager->GatherActiveExtensions(context);
+    }
+
+    /** Returns the scene owned by the supplied registered scene component. */
+    FSceneInterface* NativeOrthographicRendererState::GetNativeComponentScene(
+        const UActorComponent* component)
+    {
+        return component->GetScene();
+    }
+
+    /** Reads settings from the supplied world using the public CSS accessor. */
+    AWorldSettings* NativeOrthographicRendererState::GetNativeWorldSettings(
+        const UWorld* world, bool checkStreamingPersistent, bool checked)
+    {
+        return world->GetWorldSettings(checkStreamingPersistent, checked);
+    }
+
+    /** Begins native final post-process setup for the supplied view. */
+    void NativeOrthographicRendererState::StartNativePostProcess(FSceneView* view, FVector location)
+    {
+        view->StartFinalPostprocessSettings(location);
+    }
+
+    /** Completes native final post-process setup for the supplied view. */
+    void NativeOrthographicRendererState::EndNativePostProcess(
+        FSceneView* view, const FSceneViewInitOptions& options)
+    {
+        view->EndFinalPostprocessSettings(options);
+    }
+
+    /** Constructs CSS view options in caller-owned storage. */
+    void NativeOrthographicRendererState::ConstructNativeViewOptions(FSceneViewInitOptions* storage)
+    {
+        new (storage) FSceneViewInitOptions();
+    }
+
+    /** Destroys CSS view options in caller-owned storage. */
+    void NativeOrthographicRendererState::DestroyNativeViewOptions(FSceneViewInitOptions* storage)
+    {
+        storage->~FSceneViewInitOptions();
+    }
+
+    /** Constructs CSS engine show flags with the requested initialization mode. */
+    void NativeOrthographicRendererState::ConstructNativeShowFlags(
+        FEngineShowFlags* storage, EShowFlagInitMode mode)
+    {
+        new (storage) FEngineShowFlags(mode);
+    }
+
+    /** Applies CSS native view-mode defaults to capture-local show flags. */
+    void NativeOrthographicRendererState::OverrideNativeShowFlags(
+        EShowFlagInitMode mode, EViewModeIndex viewMode, FEngineShowFlags& showFlags,
+        bool canDisableTonemapper)
+    {
+        EngineShowFlagOverride(mode, viewMode, showFlags, canDisableTonemapper);
+    }
+
+    /** Adds the existing renderer texture-copy pass to the supplied render graph. */
+    void NativeOrthographicRendererState::AddNativeDepthDrawPass(FRDGBuilder& graphBuilder,
+        FScreenPassViewInfo viewInfo, FRDGTextureRef source, FRDGTextureRef destination,
+        FIntPoint sourcePosition, FIntPoint destinationPosition, FIntPoint size)
+    {
+        AddDrawTexturePass(graphBuilder, viewInfo, source, destination,
+            sourcePosition, destinationPosition, size);
+    }
+
+    /** Creates the pooled target wrapper through the CSS RenderCore export. */
+    TRefCountPtr<IPooledRenderTarget> NativeOrthographicRendererState::CreateNativeRenderTarget(
+        FRHITexture* texture, const TCHAR* name)
+    {
+        return CreateRenderTarget(texture, name);
+    }
+
+    /** Registers the retained pooled target in the supplied render graph. */
+    FRDGTextureRef NativeOrthographicRendererState::RegisterNativeExternalTexture(
+        FRDGBuilder* graphBuilder, const TRefCountPtr<IPooledRenderTarget>& renderTarget,
+        const TCHAR* name, ERDGTextureFlags flags)
+    {
+        return graphBuilder->RegisterExternalTexture(renderTarget, name, flags);
+    }
+
+    /** Allocates renderer storage with the engine allocator and required alignment. */
+    void* NativeOrthographicRendererState::AllocateNativeRendererMemory(
+        std::size_t size, std::uint32_t alignment)
+    {
+        return FMemory::Malloc(size, alignment);
+    }
+
+    /** Reports process exit through CSS's nondeprecated native observation API. */
+    bool NativeOrthographicRendererState::ReadNativeEngineExitRequested() noexcept
+    {
+        return ::IsEngineExitRequested();
+    }
+#endif
 
     /** Clears function pointers only after the native API shutdown lifecycle begins. */
     void NativeOrthographicRendererState::Shutdown() noexcept
@@ -449,6 +732,15 @@ namespace MiniMapLib::Native
         return GetFunctions().GetRendererModule != nullptr;
     }
 
+    /** Reads exit state through native UBT's function or the external ABI pointer. */
+    bool NativeOrthographicRendererState::IsExitRequested(const Functions& functions) noexcept
+    {
+        if (functions.ReadEngineExitRequested)
+            return functions.ReadEngineExitRequested();
+        return functions.EngineExitRequested && *functions.EngineExitRequested;
+    }
+
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
     /** Constructs storage from the supplied name and policy, aborting if capture binding lifetime ended. */
     void NativeOrthographicRendererState::ConstructWideName(
         FName* storage, const WIDECHAR* name, EFindName findType)
@@ -458,6 +750,7 @@ namespace MiniMapLib::Native
             std::abort();
         construct(storage, name, findType);
     }
+#endif
 
     /** Validates borrowed objects and submits one orthographic view to the supplied capture scene. */
     bool NativeOrthographicRendererState::Submit(void* worldAddress, void* sceneComponentAddress,
@@ -483,10 +776,9 @@ namespace MiniMapLib::Native
     void* NativeOrthographicRendererState::AllocateViewState(void* sceneComponentAddress) noexcept
     {
         const auto& functions = GetFunctions();
-        if (!functions.EngineExitRequested || !functions.RegisterGCObject ||
-            !functions.UnregisterGCObject)
+        if (!functions.EngineExitRequested && !functions.ReadEngineExitRequested)
             return nullptr;
-        if (*functions.EngineExitRequested)
+        if (IsExitRequested(functions))
             return nullptr;
         auto* component = static_cast<USceneComponent*>(sceneComponentAddress);
         if (!component || !component->IsRegistered() || !functions.GetComponentScene ||
@@ -506,13 +798,13 @@ namespace MiniMapLib::Native
             return nullptr;
         }
         owner->AttachViewState(viewState);
-        if (*functions.EngineExitRequested)
+        if (IsExitRequested(functions))
         {
             DestroyViewState(owner);
             return nullptr;
         }
         owner->RegisterGCObject();
-        if (*functions.EngineExitRequested)
+        if (IsExitRequested(functions))
         {
             DestroyViewState(owner);
             return nullptr;
@@ -533,6 +825,7 @@ namespace MiniMapLib::Native
         delete owner;
     }
 
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
     /** Calls the fingerprint-resolved engine registration method through the approved Win64 ABI. */
     void NativeOrthographicRendererState::RegisterGCObject(FGCObject* owner) noexcept
     {
@@ -541,7 +834,9 @@ namespace MiniMapLib::Native
             std::abort();
         function(owner);
     }
+#endif
 
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
     /** Calls the fingerprint-resolved engine unregistration method through the approved Win64 ABI. */
     void NativeOrthographicRendererState::UnregisterGCObject(FGCObject* owner) noexcept
     {
@@ -550,6 +845,7 @@ namespace MiniMapLib::Native
             std::abort();
         function(owner);
     }
+#endif
 
     /** Constructs and submits the native view after all input and scene prerequisites pass. */
     bool NativeOrthographicRendererState::SubmitView(UWorld* world, USceneComponent* sceneComponent,
@@ -615,6 +911,7 @@ namespace MiniMapLib::Native
         viewFamily.bRealtimeUpdate = true;
         GatherAndSetupExtensions(engine, scene, viewFamily);
         functions.OverrideShowFlags(ESFIM_Game, viewFamily.ViewMode, viewFamily.EngineShowFlags, false);
+        viewFamily.EngineShowFlags.SetNiagara(request.EnableNiagaraParticles);
         if (request.EnableEyeAdaptation)
             viewFamily.EngineShowFlags.SetEyeAdaptation(true);
         if (!InstallFixedScreenPercentage(viewFamily))
@@ -820,6 +1117,10 @@ namespace MiniMapLib::Native
     {
         if (!engine)
             return nullptr;
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        if (GetFunctions().NativeUbt)
+            return engine->ViewExtensions.Get();
+#endif
         const auto& layout = GetFunctions().Abi;
         const auto* engineBytes = reinterpret_cast<const std::byte*>(engine);
         const auto* pointerBytes = engineBytes + layout.EngineViewExtensions.Offset +
@@ -854,8 +1155,26 @@ namespace MiniMapLib::Native
         options.ViewOrigin = viewOrigin;
         options.ViewRotationMatrix = CreateViewRotationMatrix(viewRotation);
         options.ProjectionMatrix = CreateProjectionMatrix(request);
-        if (!viewState ||
-            !WriteNativeMember(&options, sizeof(options), layout.OptionsViewFamily,
+        if (!viewState)
+            return nullptr;
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        if (functions.NativeUbt)
+        {
+            options.ViewFamily = familyPointer;
+            options.SceneViewStateInterface = viewState;
+            options.ExposureSceneViewStateInterface = viewState;
+            options.BackgroundColor = backgroundColor;
+            options.WorldToMetersScale = worldToMetersScale;
+            options.ViewLocation = viewOrigin;
+            options.ViewRotation = viewRotation;
+            options.LODDistanceFactor = lodDistanceFactor;
+            options.OverrideFarClippingPlaneDistance = farClippingDistance;
+            options.bIsSceneCapture = isSceneCapture;
+            options.OverridePrimaryResolutionFraction = primaryResolutionFraction;
+        }
+        else
+#endif
+        if (!WriteNativeMember(&options, sizeof(options), layout.OptionsViewFamily,
                 &familyPointer, sizeof(familyPointer)) ||
             !WriteNativeMember(&options, sizeof(options), layout.OptionsSceneViewState,
                 &viewState, sizeof(viewState)) ||
@@ -930,6 +1249,14 @@ namespace MiniMapLib::Native
     {
         family.EngineShowFlags.SetScreenPercentage(false);
         family.SecondaryViewFraction = 1.0f;
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        if (GetFunctions().NativeUbt)
+        {
+            view.SceneViewInitOptions.OverridePrimaryResolutionFraction = 1.0f;
+            view.SceneViewInitOptions.OverscanResolutionFraction = 1.0f;
+            return true;
+        }
+#endif
         const auto& layout = GetFunctions().Abi;
         auto* options = reinterpret_cast<std::byte*>(&view) + layout.SceneViewOptions.Offset;
         const float primaryResolutionFraction = 1.0f;
@@ -1050,6 +1377,12 @@ namespace MiniMapLib::Native
         return NativeOrthographicRendererState::Initialize(bindings, failureReason);
     }
 
+    /** Adapts native UBT builds to the shared renderer using ordinary typed CSS operations. */
+    bool NativeOrthographicRenderer::InitializeNativeUbt(const char** failureReason) noexcept
+    {
+        return NativeOrthographicRendererState::InitializeNativeUbt(failureReason);
+    }
+
     /** Reports whether the complete native renderer table is currently published. */
     bool NativeOrthographicRenderer::IsInitialized() noexcept
     {
@@ -1082,6 +1415,7 @@ namespace MiniMapLib::Native
     }
 }
 
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
 /** Supplies the engine constructor symbol through its capture-admission-validated Shipping binding. */
 FName::FName(const WIDECHAR* name, EFindName findType)
 {
@@ -1099,3 +1433,4 @@ void FGCObject::UnregisterGCObject()
 {
     MiniMapLib::Native::NativeOrthographicRendererState::UnregisterGCObject(this);
 }
+#endif

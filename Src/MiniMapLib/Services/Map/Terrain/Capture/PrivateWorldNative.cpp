@@ -7,6 +7,7 @@
 #include <exception>
 #include <algorithm>
 #include <cstddef>
+#include <cmath>
 #include <limits>
 
 namespace MiniMapLib::Services::Map::Terrain::Capture
@@ -374,6 +375,161 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             levelStreamingClassName, &result};
         return _access.QueryRuntimeCellCandidates(_access.Context, world, streamingPolicy, query,
             &VisitRuntimeCellCandidate, &traversal, result.CandidateCount) && !result.RequiredCells.empty();
+    }
+
+    /** Derives operational bounds from native cells intersecting the submitted page or batch footprint. */
+    bool PrivateWorldNative::ResolveSpatialConfiguration(Native::ObjectHandleBase runtimeHash,
+        const ITerrainDataProvider::Bounds& resolutionFootprintBounds,
+        ResolvedSpatialConfiguration& result) const
+    {
+        result = {};
+        if (!runtimeHash || !resolutionFootprintBounds.Minimum.IsFinite() ||
+            !resolutionFootprintBounds.Maximum.IsFinite() ||
+            resolutionFootprintBounds.Minimum.X >= resolutionFootprintBounds.Maximum.X ||
+            resolutionFootprintBounds.Minimum.Y >= resolutionFootprintBounds.Maximum.Y ||
+            !_access.EnumerateRuntimeGridCells)
+            return false;
+        SpatialResolutionTraversalContext traversal{&resolutionFootprintBounds, &result};
+        std::size_t nativeCellCount = 0;
+        if (!_access.EnumerateRuntimeGridCells(_access.Context, runtimeHash,
+                &VisitRuntimeGridCellMetadata, &traversal, nativeCellCount) ||
+            !traversal.HasCellBounds || !traversal.HasStreamingBounds || result.TargetGrids.empty() ||
+            nativeCellCount == 0)
+            return false;
+        result.StreamingBounds.Minimum.X = (std::min)(result.StreamingBounds.Minimum.X,
+            result.CaptureBounds.Minimum.X);
+        result.StreamingBounds.Minimum.Y = (std::min)(result.StreamingBounds.Minimum.Y,
+            result.CaptureBounds.Minimum.Y);
+        result.StreamingBounds.Minimum.Z = (std::min)(result.StreamingBounds.Minimum.Z,
+            result.CaptureBounds.Minimum.Z);
+        result.StreamingBounds.Maximum.X = (std::max)(result.StreamingBounds.Maximum.X,
+            result.CaptureBounds.Maximum.X);
+        result.StreamingBounds.Maximum.Y = (std::max)(result.StreamingBounds.Maximum.Y,
+            result.CaptureBounds.Maximum.Y);
+        result.StreamingBounds.Maximum.Z = (std::max)(result.StreamingBounds.Maximum.Z,
+            result.CaptureBounds.Maximum.Z);
+        return result.CaptureBounds.IsValid() && result.StreamingBounds.IsValid();
+    }
+
+    /** Derives one page's capture and grid facts from the session's single copied metadata census. */
+    bool PrivateWorldNative::ResolvePageSpatialConfiguration(
+        const ResolvedSpatialConfiguration& sessionConfiguration,
+        const ITerrainDataProvider::Bounds& pageBounds,
+        ResolvedSpatialConfiguration& pageConfiguration) const
+    {
+        pageConfiguration = {};
+        if (!pageBounds.Minimum.IsFinite() || !pageBounds.Maximum.IsFinite() ||
+            pageBounds.Minimum.X >= pageBounds.Maximum.X || pageBounds.Minimum.Y >= pageBounds.Maximum.Y ||
+            sessionConfiguration.IntersectingCells.empty())
+            return false;
+        SpatialResolutionTraversalContext traversal{&pageBounds, &pageConfiguration};
+        for (const auto& metadata : sessionConfiguration.IntersectingCells)
+        {
+            const ITerrainDataProvider::Bounds cellBounds{
+                {metadata.CellBounds.Minimum[0], metadata.CellBounds.Minimum[1], metadata.CellBounds.Minimum[2]},
+                {metadata.CellBounds.Maximum[0], metadata.CellBounds.Maximum[1], metadata.CellBounds.Maximum[2]}};
+            if (cellBounds.Minimum.X >= pageBounds.Maximum.X || pageBounds.Minimum.X >= cellBounds.Maximum.X ||
+                cellBounds.Minimum.Y >= pageBounds.Maximum.Y || pageBounds.Minimum.Y >= cellBounds.Maximum.Y)
+                continue;
+            const ITerrainDataProvider::Bounds streamingBounds{
+                {metadata.StreamingBounds.Minimum[0], metadata.StreamingBounds.Minimum[1],
+                    metadata.StreamingBounds.Minimum[2]},
+                {metadata.StreamingBounds.Maximum[0], metadata.StreamingBounds.Maximum[1],
+                    metadata.StreamingBounds.Maximum[2]}};
+            AccumulateRuntimeGridCellMetadata(
+                traversal, metadata, pageBounds, cellBounds, streamingBounds);
+        }
+        if (!traversal.HasCellBounds || !traversal.HasStreamingBounds)
+            return false;
+        pageConfiguration.StreamingBounds.Minimum.X = (std::min)(pageConfiguration.StreamingBounds.Minimum.X,
+            pageConfiguration.CaptureBounds.Minimum.X);
+        pageConfiguration.StreamingBounds.Minimum.Y = (std::min)(pageConfiguration.StreamingBounds.Minimum.Y,
+            pageConfiguration.CaptureBounds.Minimum.Y);
+        pageConfiguration.StreamingBounds.Minimum.Z = (std::min)(pageConfiguration.StreamingBounds.Minimum.Z,
+            pageConfiguration.CaptureBounds.Minimum.Z);
+        pageConfiguration.StreamingBounds.Maximum.X = (std::max)(pageConfiguration.StreamingBounds.Maximum.X,
+            pageConfiguration.CaptureBounds.Maximum.X);
+        pageConfiguration.StreamingBounds.Maximum.Y = (std::max)(pageConfiguration.StreamingBounds.Maximum.Y,
+            pageConfiguration.CaptureBounds.Maximum.Y);
+        pageConfiguration.StreamingBounds.Maximum.Z = (std::max)(pageConfiguration.StreamingBounds.Maximum.Z,
+            pageConfiguration.CaptureBounds.Maximum.Z);
+        return pageConfiguration.CaptureBounds.IsValid() && pageConfiguration.StreamingBounds.IsValid();
+    }
+
+    /** Copies facts only for cells intersecting the submitted page or batch XY envelope. */
+    bool PrivateWorldNative::VisitRuntimeGridCellMetadata(void* context,
+        const Native::RuntimeGridCellMetadata& metadata)
+    {
+        auto& traversal = *static_cast<SpatialResolutionTraversalContext*>(context);
+        if (!metadata.GridName.IsValid() || !metadata.CellBounds.Valid || !metadata.StreamingBounds.Valid ||
+            !std::isfinite(metadata.CellSize) || metadata.CellSize <= 0.0 ||
+            !std::isfinite(metadata.LoadingRange) || metadata.LoadingRange < 0.0)
+            return false;
+        const ITerrainDataProvider::Bounds cellBounds{
+            {metadata.CellBounds.Minimum[0], metadata.CellBounds.Minimum[1], metadata.CellBounds.Minimum[2]},
+            {metadata.CellBounds.Maximum[0], metadata.CellBounds.Maximum[1], metadata.CellBounds.Maximum[2]}};
+        const ITerrainDataProvider::Bounds streamingBounds{
+            {metadata.StreamingBounds.Minimum[0], metadata.StreamingBounds.Minimum[1],
+                metadata.StreamingBounds.Minimum[2]},
+            {metadata.StreamingBounds.Maximum[0], metadata.StreamingBounds.Maximum[1],
+                metadata.StreamingBounds.Maximum[2]}};
+        if (!cellBounds.IsValid() || !streamingBounds.IsValid())
+            return false;
+        const auto& resolutionFootprintBounds = *traversal.ResolutionFootprintBounds;
+        if (cellBounds.Minimum.X >= resolutionFootprintBounds.Maximum.X ||
+            resolutionFootprintBounds.Minimum.X >= cellBounds.Maximum.X ||
+            cellBounds.Minimum.Y >= resolutionFootprintBounds.Maximum.Y ||
+            resolutionFootprintBounds.Minimum.Y >= cellBounds.Maximum.Y)
+            return true;
+        traversal.Result->IntersectingCells.push_back(metadata);
+        AccumulateRuntimeGridCellMetadata(
+            traversal, metadata, resolutionFootprintBounds, cellBounds, streamingBounds);
+        return true;
+    }
+
+    /** Aggregates one validated native cell without retaining its callback lifetime. */
+    void PrivateWorldNative::AccumulateRuntimeGridCellMetadata(
+        SpatialResolutionTraversalContext& traversal, const Native::RuntimeGridCellMetadata& metadata,
+        const ITerrainDataProvider::Bounds& resolutionFootprintBounds,
+        const ITerrainDataProvider::Bounds& cellBounds,
+        const ITerrainDataProvider::Bounds& streamingBounds)
+    {
+        auto& result = *traversal.Result;
+        ++result.IntersectingCellCount;
+        const auto grid = std::find(result.TargetGrids.begin(), result.TargetGrids.end(), metadata.GridName);
+        if (grid == result.TargetGrids.end())
+            result.TargetGrids.push_back(metadata.GridName);
+        if (!traversal.HasCellBounds)
+        {
+            result.CaptureBounds = {{resolutionFootprintBounds.Minimum.X,
+                resolutionFootprintBounds.Minimum.Y, cellBounds.Minimum.Z},
+                {resolutionFootprintBounds.Maximum.X,
+                    resolutionFootprintBounds.Maximum.Y, cellBounds.Maximum.Z}};
+            result.MinimumCellSize = metadata.CellSize;
+            traversal.HasCellBounds = true;
+        }
+        else
+        {
+            result.CaptureBounds.Minimum.Z = (std::min)(result.CaptureBounds.Minimum.Z, cellBounds.Minimum.Z);
+            result.CaptureBounds.Maximum.Z = (std::max)(result.CaptureBounds.Maximum.Z, cellBounds.Maximum.Z);
+            result.MinimumCellSize = (std::min)(result.MinimumCellSize, metadata.CellSize);
+        }
+        result.MaximumLoadingRange = (std::max)(result.MaximumLoadingRange, metadata.LoadingRange);
+        if (!traversal.HasStreamingBounds)
+        {
+            result.StreamingBounds = streamingBounds;
+            traversal.HasStreamingBounds = true;
+        }
+        else
+        {
+            auto& current = result.StreamingBounds;
+            current.Minimum.X = (std::min)(current.Minimum.X, streamingBounds.Minimum.X);
+            current.Minimum.Y = (std::min)(current.Minimum.Y, streamingBounds.Minimum.Y);
+            current.Minimum.Z = (std::min)(current.Minimum.Z, streamingBounds.Minimum.Z);
+            current.Maximum.X = (std::max)(current.Maximum.X, streamingBounds.Maximum.X);
+            current.Maximum.Y = (std::max)(current.Maximum.Y, streamingBounds.Maximum.Y);
+            current.Maximum.Z = (std::max)(current.Maximum.Z, streamingBounds.Maximum.Z);
+        }
     }
 
     /** Applies library-owned state and HLOD decisions to one synchronously borrowed candidate. */

@@ -6,10 +6,6 @@
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapPerformanceDiagnostics.h>
 #endif
-#if defined(_DEBUG)
-
-#endif
-
 #include <chrono>
 #include <algorithm>
 #include <cstring>
@@ -64,7 +60,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 	}
 #endif
 
-#if defined(_DEBUG)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Resets atlas publication numbering independently of optional performance counters. */
 	void SpriteSourceManager::BeginAtlasExportSession() noexcept
 	{
@@ -468,7 +464,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		admittedSourcesSincePublication_ = 0;
 		firstUnpublishedChange_ = {};
 		DrainRetiredTextures();
-	#if defined(_DEBUG)
+	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		RecordPublishedAtlasDiagnostics();
 	#endif
 		return MiniMapLib::Services::UploadState::Complete;
@@ -541,7 +537,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 			: upload;
 	}
 
-#if defined(_DEBUG)
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Numbers and exports the committed atlas in Debug without affecting its GPU publication. */
 	void SpriteSourceManager::RecordPublishedAtlasDiagnostics()
 	{

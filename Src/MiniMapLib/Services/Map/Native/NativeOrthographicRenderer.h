@@ -106,6 +106,7 @@ namespace MiniMapLib::Native
         bool EnableEyeAdaptation = false;
         bool OverrideManualExposure = false;
         bool ApplyPhysicalCameraExposure = false;
+        bool EnableNiagaraParticles = false;
         float AutoExposureBias = 0.0f;
         void* ViewState = nullptr;
         void* DepthTargetResource = nullptr;
@@ -134,6 +135,8 @@ namespace MiniMapLib::Native
         /** Resolves typed renderer calls inside the UE-only translation unit from startup bindings. */
         static bool Initialize(const NativeOrthographicRendererBindings& bindings,
             const char** failureReason = nullptr) noexcept;
+        /** Initializes the same shared renderer through typed APIs in native UBT builds. */
+        static bool InitializeNativeUbt(const char** failureReason = nullptr) noexcept;
         /** Reports whether the complete native renderer table is currently published. */
         static bool IsInitialized() noexcept;
         /** Allocates a registered capture-local owner and returns it as an opaque handle. */

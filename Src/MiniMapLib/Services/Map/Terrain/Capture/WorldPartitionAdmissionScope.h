@@ -50,6 +50,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         static bool Dispatch(Native::ObjectHandleBase subsystemDefault, Native::ObjectHandleBase outer,
             Native::SubsystemAdmissionOriginal original, void* originalContext);
 
+        /** Checks the current scope against the borrowed subsystem CDO and candidate outer world.
+         * Returns true only for the exact admitted identity; it never invokes the native original.
+         * subsystemDefault is the CDO passed to ShouldCreateSubsystem; outer is that call's world argument.
+         */
+        static bool ShouldAdmit(Native::ObjectHandleBase subsystemDefault,
+            Native::ObjectHandleBase outer);
+
     private:
         /** Checks game-thread/native GC conditions without raw-memory validation. */
         bool CanAccessNativeObjects() const noexcept;

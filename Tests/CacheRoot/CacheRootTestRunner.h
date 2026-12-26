@@ -5,6 +5,7 @@
 #include "CacheRoot.h"
 #else
 #include <MiniMapLib/Services/CacheRoot/CacheRoot.h>
+#include <MiniMapLib/Library.h>
 #endif
 
 #include <filesystem>
@@ -68,7 +69,7 @@ private:
     std::string MetadataHex(const std::vector<unsigned char>& bytes) const;
 
     /** Instruments owner callback count, order, metadata visibility, admission and result. */
-    static bool ClearOwnerCaches();
+    static bool ClearOwnerCaches(void* context);
 
     /** Performs the two mocked owner clears in the host's established order. */
     bool ClearOwnerCachesForCase();
@@ -121,6 +122,17 @@ private:
     /** Tests replacement of an existing CacheInfo.tmp file during publication. */
     bool TestExistingTemporaryMetadata();
 
+#if !defined(CACHE_ROOT_REFERENCE_BUILD)
+    /** Exercises Library clearing of an absent Building owner's persisted subtree. */
+    bool TestLibraryTerrainOnlyClearsAbsentBuildingCache();
+
+    /** Exercises Library clearing when no cache root or Building owner has been installed. */
+    bool TestLibraryClearWithoutConfiguredOwners();
+
+    /** Verifies failed Library-owned filesystem removal keeps admission closed. */
+    bool TestLibraryClearFailureKeepsAdmissionClosed();
+#endif
+
     /** Tests rejection of a relative cache root before callback invocation. */
     bool TestRelativeCacheRoot();
 
@@ -162,5 +174,4 @@ private:
     bool _callbackInfoExisted = false;
     bool _callbackAdmission = false;
     bool _callbackResult = false;
-    static CacheRootTestRunner* _activeRunner;
 };

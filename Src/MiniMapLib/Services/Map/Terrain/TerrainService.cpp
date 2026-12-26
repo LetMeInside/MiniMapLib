@@ -2,6 +2,7 @@
 // Native capture and residency operations remain owned by the existing capture session_ classes.
 #include "TerrainService.h"
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingDefinition.h>
+#include <MiniMapLib/Services/Map/Terrain/Capture/CaptureResidency.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingSession.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainProfile.h>
 #include "Acquisition/TerrainImageAcquisition.h"
@@ -45,8 +46,16 @@ namespace MiniMapLib::Services::Map::Terrain
         Idle, PendingResidencyAdmission, AwaitingResidency, Capturing, Processing, AwaitingCaptureRetirement
     };
 
+    /** Owns one stable transient page identity and immutable image for the current Library session. */
+    struct TerrainService::TransientCapturePage
+    {
+        Cache::TerrainCacheIdentity Identity;
+        std::shared_ptr<const TerrainImage> Image;
+    };
+
     struct TerrainService::CaptureBatchState
     {
+        static constexpr std::size_t MaximumRetainedTransientPages = 16;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         std::chrono::steady_clock::time_point AdmissionStart{};
         double CacheLockWaitMs = 0.0;
@@ -66,6 +75,7 @@ namespace MiniMapLib::Services::Map::Terrain
         CacheResult Cache;
         std::string Error;
         std::shared_ptr<const TerrainImage> UnpersistedImage;
+        std::vector<TransientCapturePage> TransientPages;
         Session Context;
         Native::WorldHandle GameplayWorld{};
         Native::TerrainBindings PendingBindings{};
@@ -301,6 +311,12 @@ namespace MiniMapLib::Services::Map::Terrain
             return false;
         if (state_->privateCaptureBatch_.Status != CaptureBatchStatus::Running ||
             !state_->session_ || *state_->session_ != batchContext) return false;
+        if (!state_->privateStreaming_->ApplyResolvedSpatialConfiguration(admittedDefinition))
+        {
+            if (rejectionReason)
+                *rejectionReason = "runtime-spatial-configuration-unavailable";
+            return false;
+        }
         state_->privateCaptureDefinition_ = std::move(admittedDefinition);
         state_->privateCaptureCacheResult_ = {};
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -438,64 +454,25 @@ namespace MiniMapLib::Services::Map::Terrain
         const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
         Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings)
     {
+        auto admittedDefinitions = definitions;
+        for (auto& definition : admittedDefinitions)
+            definition.ApplySpatialResolutionIdentity();
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchRequest,
             definitions.empty() ? std::string_view{} : definitions.front().Page.CollectionKey,
             "batch_admission", "");
-        const auto admissionStart = std::chrono::steady_clock::now();
 #endif
         if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Running) return false;
-        std::string validationError;
-        bool validBatch = false;
-        {
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope validationTiming(
-                MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchValidation);
-#endif
-            validBatch = ValidatePrivateCaptureBatch(definitions, validationError);
-        }
-        if (!validBatch)
-        {
-            state_->privateCaptureBatch_ = {};
-            state_->privateCaptureBatch_.PendingBindings = bindings;
-            state_->privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
-            state_->privateCaptureBatch_.TotalImages = definitions.size();
-            state_->privateCaptureBatch_.Definitions = definitions;
-            if (state_->session_) state_->privateCaptureBatch_.Context = *state_->session_;
-            state_->privateCaptureBatch_.Error = std::move(validationError);
-            if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
-                LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
-                    Native::DiagnosticSeverity::Error,
-                    "MiniMap: private terrain capture batch failed during validation: %s",
-                    state_->privateCaptureBatch_.Error.c_str());
-            state_->privateCaptureBatch_.PendingBindings = {};
-            return false;
-        }
-        state_->privateCaptureBatch_ = {};
-        state_->privateCaptureBatch_.PendingBindings = bindings;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        state_->privateCaptureBatch_.AdmissionStart = admissionStart;
-#endif
-        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Running;
-        state_->privateCaptureBatch_.TotalImages = definitions.size();
+        std::vector<TransientCapturePage> retainedPages;
+        bool sameSession = false;
         try
         {
-            state_->privateCaptureBatch_.Definitions = definitions;
-            state_->privateCaptureBatch_.Context = *state_->session_;
-            state_->privateCaptureBatch_.GameplayWorld = gameplayWorld;
-            bool cacheAccepted = false;
-            {
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope cacheTiming(
-                    MiniMapLib::TerrainProfile::CaptureAdvancement,
-                    MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CacheAdmission);
-#endif
-                cacheAccepted = CheckPrivateCaptureBatchCache();
-            }
-            if (!cacheAccepted) return false;
+            if (!InitializePrivateCaptureBatch(admittedDefinitions, bindings, retainedPages, sameSession))
+                return false;
+            return AdmitPrivateCaptureBatch(
+                admittedDefinitions, gameplayWorld, bindings, sameSession, retainedPages);
         }
         catch (const std::exception& error)
         {
@@ -507,14 +484,103 @@ namespace MiniMapLib::Services::Map::Terrain
             FailPrivateCaptureBatch("Capture batch cache admission threw an unknown exception.");
             throw;
         }
+    }
+
+    /** Validates and starts one exact batch while preserving eligible transient pages for its session. */
+    bool TerrainService::InitializePrivateCaptureBatch(
+        const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
+        Native::TerrainBindings bindings, std::vector<TransientCapturePage>& retainedPages,
+        bool& sameSession)
+    {
+        retainedPages = std::move(state_->privateCaptureBatch_.TransientPages);
+        sameSession = state_->session_ && state_->privateCaptureBatch_.Context == *state_->session_;
+        std::string validationError;
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope validationTiming(
+            MiniMapLib::TerrainProfile::CaptureAdvancement,
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchValidation);
+#endif
+        if (!ValidatePrivateCaptureBatch(definitions, validationError))
+        {
+            state_->privateCaptureBatch_ = {};
+            if (sameSession)
+                state_->privateCaptureBatch_.TransientPages = std::move(retainedPages);
+            state_->privateCaptureBatch_.PendingBindings = bindings;
+            state_->privateCaptureBatch_.Status = CaptureBatchStatus::Failed;
+            state_->privateCaptureBatch_.TotalImages = definitions.size();
+            state_->privateCaptureBatch_.Definitions = definitions;
+            if (state_->session_)
+                state_->privateCaptureBatch_.Context = *state_->session_;
+            state_->privateCaptureBatch_.Error = std::move(validationError);
+            if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+                LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
+                    Native::DiagnosticSeverity::Error,
+                    "MiniMap: private terrain capture batch failed during validation: %s",
+                    state_->privateCaptureBatch_.Error.c_str());
+            state_->privateCaptureBatch_.PendingBindings = {};
+            return false;
+        }
+        state_->privateCaptureBatch_ = {};
+        state_->privateCaptureBatch_.PendingBindings = bindings;
+        state_->privateCaptureBatch_.Status = CaptureBatchStatus::Running;
+        state_->privateCaptureBatch_.TotalImages = definitions.size();
+        state_->privateCaptureBatch_.Definitions = definitions;
+        state_->privateCaptureBatch_.Context = *state_->session_;
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        state_->privateCaptureBatch_.AdmissionStart = std::chrono::steady_clock::now();
+#endif
+        return true;
+    }
+
+    /** Carries only same-session retained pages that exactly match the newly requested transient outputs. */
+    void TerrainService::CarryRequestedTransientCapturePages(
+        std::vector<TransientCapturePage>& retainedPages,
+        const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, bool sameSession)
+    {
+        if (!sameSession || definitions.empty() ||
+            definitions.front().Persistence != ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
+            return;
+        for (auto& retainedPage : retainedPages)
+        {
+            const bool stillRequested = std::any_of(definitions.begin(), definitions.end(),
+                [&](const auto& definition)
+                {
+                    Cache::TerrainCacheIdentity requestedIdentity;
+                    return CreateCaptureCacheIdentity(definition, requestedIdentity) &&
+                        HasSameCaptureCacheIdentity(retainedPage.Identity, requestedIdentity);
+                });
+            if (stillRequested)
+                state_->privateCaptureBatch_.TransientPages.push_back(std::move(retainedPage));
+        }
+    }
+
+    /** Reuses retained transient output or persistent records, then submits misses through the existing owner. */
+    bool TerrainService::AdmitPrivateCaptureBatch(
+        const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
+        Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings, bool sameSession,
+        std::vector<TransientCapturePage>& retainedPages)
+    {
+        state_->privateCaptureBatch_.GameplayWorld = gameplayWorld;
+        CarryRequestedTransientCapturePages(retainedPages, definitions, sameSession);
+        bool cacheAccepted = false;
+        {
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope cacheTiming(
+                MiniMapLib::TerrainProfile::CaptureAdvancement,
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CacheAdmission);
+#endif
+            cacheAccepted = CheckPrivateCaptureBatchCache();
+        }
+        if (!cacheAccepted)
+            return false;
         LogPrivateCaptureBatchCacheSummary();
         if (state_->privateCaptureBatch_.MissingDefinitionIndices.empty())
         {
             CompletePrivateCaptureBatchFromCache();
             return true;
         }
-        if (state_->privateStreaming_ || !gameplayWorld || !bindings.Hooks.Context || !bindings.Hooks.Install ||
-            !bindings.Hooks.Remove || !bindings.CreatePackageLoadRequest)
+        if (state_->privateStreaming_ || !gameplayWorld || !bindings.Admission.Prepare ||
+            !bindings.Admission.Retire || !bindings.CreatePackageLoadRequest)
         {
             FailPrivateCaptureBatch("A current gameplay world and an unused private streaming slot are required.");
             return false;
@@ -538,6 +604,9 @@ namespace MiniMapLib::Services::Map::Terrain
     {
         if (!state_->session_ || !state_->session_->IsValid())
             return CaptureOutputState::Unavailable;
+        if (definition.Persistence == ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient &&
+            GetTransientCaptureImage(definition))
+            return CaptureOutputState::CacheReady;
         if (state_->privateCaptureBatch_.Status == CaptureBatchStatus::Idle ||
             state_->privateCaptureBatch_.Context != *state_->session_)
             return CaptureOutputState::AwaitingBatchAdmission;
@@ -569,6 +638,33 @@ namespace MiniMapLib::Services::Map::Terrain
         return missingPosition < state_->privateCaptureBatch_.NextMissingIndex
             ? CaptureOutputState::CacheReady
             : CaptureOutputState::Generating;
+    }
+
+    /** Returns one immutable transient page only while its application session and stable identity match. */
+    std::shared_ptr<const TerrainImage> TerrainService::GetTransientCaptureImage(
+        const ITerrainDataProvider::CaptureDefinition& definition) const noexcept
+    {
+        if (!state_->session_ || !state_->session_->IsValid() ||
+            state_->privateCaptureBatch_.Context != *state_->session_ ||
+            definition.Persistence != ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
+            return {};
+        try
+        {
+            Cache::TerrainCacheIdentity identity;
+            if (!CreateCaptureCacheIdentity(definition, identity))
+                return {};
+            for (const auto& page : state_->privateCaptureBatch_.TransientPages)
+            {
+                if (HasSameCaptureCacheIdentity(page.Identity, identity) && page.Image &&
+                    MatchesCaptureDefinition(*page.Image, definition))
+                    return page.Image;
+            }
+        }
+        catch (...)
+        {
+            return {};
+        }
+        return {};
     }
 
     /** Marks the current generation terminal while keeping exact definitions available for one cache check. */
@@ -605,23 +701,46 @@ namespace MiniMapLib::Services::Map::Terrain
     /** Logs completed cache probe counts after the full output set was inspected successfully. */
     void TerrainService::LogPrivateCaptureBatchCacheSummary() const
     {
-        if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+        if (!state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
+            return;
+        const bool transient = !state_->privateCaptureBatch_.Definitions.empty() &&
+            state_->privateCaptureBatch_.Definitions.front().Persistence ==
+                ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
+        if (transient)
+        {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu cacheLockWaitMs=%.2f",
+                "MiniMap: private terrain capture batch admitted, transientImages = %zu, retainedPages = %zu, missingPages = %zu",
                 state_->privateCaptureBatch_.TotalImages,
                 state_->privateCaptureBatch_.TotalImages - state_->privateCaptureBatch_.MissingCacheImages,
-                state_->privateCaptureBatch_.MissingCacheImages,
-                state_->privateCaptureBatch_.InvalidCacheRecords, state_->privateCaptureBatch_.CacheLockWaitMs);
+                state_->privateCaptureBatch_.MissingCacheImages);
 #else
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu",
+                "MiniMap: private terrain capture batch admitted, transientImages = %zu, retainedPages = %zu, missingPages = %zu",
                 state_->privateCaptureBatch_.TotalImages,
                 state_->privateCaptureBatch_.TotalImages - state_->privateCaptureBatch_.MissingCacheImages,
-                state_->privateCaptureBatch_.MissingCacheImages,
-                state_->privateCaptureBatch_.InvalidCacheRecords);
+                state_->privateCaptureBatch_.MissingCacheImages);
+#endif
+            return;
+        }
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
+            Native::DiagnosticSeverity::Info,
+            "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu cacheLockWaitMs=%.2f",
+            state_->privateCaptureBatch_.TotalImages,
+            state_->privateCaptureBatch_.TotalImages - state_->privateCaptureBatch_.MissingCacheImages,
+            state_->privateCaptureBatch_.MissingCacheImages,
+            state_->privateCaptureBatch_.InvalidCacheRecords, state_->privateCaptureBatch_.CacheLockWaitMs);
+#else
+        LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
+            Native::DiagnosticSeverity::Info,
+            "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu",
+            state_->privateCaptureBatch_.TotalImages,
+            state_->privateCaptureBatch_.TotalImages - state_->privateCaptureBatch_.MissingCacheImages,
+            state_->privateCaptureBatch_.MissingCacheImages,
+            state_->privateCaptureBatch_.InvalidCacheRecords);
 #endif
     }
 
@@ -630,17 +749,24 @@ namespace MiniMapLib::Services::Map::Terrain
     {
         state_->privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
         state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+        const bool transient = !state_->privateCaptureBatch_.Definitions.empty() &&
+            state_->privateCaptureBatch_.Definitions.front().Persistence ==
+                ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
         if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture batch completed from cache images=%zu totalBatchMs=%.2f",
+                transient
+                    ? "MiniMap: private terrain capture batch completed from retained transient pages, images = %zu, totalBatchMs = %.2f"
+                    : "MiniMap: private terrain capture batch completed from cache images=%zu totalBatchMs=%.2f",
                 state_->privateCaptureBatch_.CompletedImages, std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - state_->privateCaptureBatch_.AdmissionStart).count());
 #else
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture batch completed from cache images=%zu",
+                transient
+                    ? "MiniMap: private terrain capture batch completed from retained transient pages, images = %zu"
+                    : "MiniMap: private terrain capture batch completed from cache images=%zu",
                 state_->privateCaptureBatch_.CompletedImages);
 #endif
         state_->privateCaptureBatch_.PendingBindings = {};
@@ -655,6 +781,8 @@ namespace MiniMapLib::Services::Map::Terrain
             error = "Capture batch requires a current gameplay session_ and at least one definition.";
             return false;
         }
+        if (!ValidateCaptureBatchPersistencePolicy(definitions, error))
+            return false;
         std::vector<std::wstring> filenames;
         filenames.reserve(definitions.size());
         for (std::size_t index = 0; index < definitions.size(); ++index)
@@ -666,7 +794,7 @@ namespace MiniMapLib::Services::Map::Terrain
                 error = "Capture batch contains an unsupported image, identity or cache page.";
                 return false;
             }
-            if (index && !HasSameCaptureResidency(definitions.front(), definitions[index]))
+            if (index && !Capture::CaptureResidency::AreEquivalent(definitions.front(), definitions[index]))
             {
                 error = "Capture batch definitions do not share identical residency requirements.";
                 return false;
@@ -685,6 +813,29 @@ namespace MiniMapLib::Services::Map::Terrain
                 }
             }
             filenames.push_back(std::move(filename));
+        }
+        return true;
+    }
+
+    /** Keeps transient retention within its fixed page bound and rejects mixed batch storage behavior. */
+    bool TerrainService::ValidateCaptureBatchPersistencePolicy(
+        const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, std::string& error) const
+    {
+        const bool transient = definitions.front().Persistence ==
+            ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
+        if (transient && definitions.size() > CaptureBatchState::MaximumRetainedTransientPages)
+        {
+            error = "Transient capture batch exceeds the bounded in-memory page delivery set.";
+            return false;
+        }
+        for (const auto& definition : definitions)
+        {
+            if ((definition.Persistence ==
+                ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient) != transient)
+            {
+                error = "Capture batch definitions must use one persistence policy.";
+                return false;
+            }
         }
         return true;
     }
@@ -716,9 +867,20 @@ namespace MiniMapLib::Services::Map::Terrain
             }
         }
         std::vector<std::uint8_t> metadata;
+        const bool resolvesSpatialMetadata = definition.SpatialResolution ==
+            ITerrainDataProvider::CaptureDefinition::SpatialResolutionMode::IntersectingCaptureFootprint;
+        const bool validSpatialInputs = resolvesSpatialMetadata
+            ? definition.TargetGrids.empty() &&
+                std::isfinite(definition.CaptureBounds.Minimum.X) &&
+                std::isfinite(definition.CaptureBounds.Minimum.Y) &&
+                std::isfinite(definition.CaptureBounds.Maximum.X) &&
+                std::isfinite(definition.CaptureBounds.Maximum.Y) &&
+                definition.CaptureBounds.Minimum.X < definition.CaptureBounds.Maximum.X &&
+                definition.CaptureBounds.Minimum.Y < definition.CaptureBounds.Maximum.Y
+            : !definition.TargetGrids.empty() && definition.StreamingBounds.IsValid();
         return definition.Source.IsValid() &&
             !definition.OriginalWorldPackage.empty() &&
-            !definition.TargetGrids.empty() && definition.StreamingBounds.IsValid() &&
+            validSpatialInputs &&
             Capture::TerrainImageCapture::IsGeometrySupported(definition) &&
             ValidateAdditionalPasses(definition) && CreateCaptureCacheIdentity(definition, identity) &&
             Cache::TerrainCacheRecord::Describe(identity, metadata) &&
@@ -781,13 +943,59 @@ namespace MiniMapLib::Services::Map::Terrain
         return result;
     }
 
+    /** Returns the stable diagnostic name for a Terrain cache operation result. */
+    const char* TerrainService::CacheStatusName(CacheStatus status) noexcept
+    {
+        switch (status)
+        {
+        case CacheStatus::Unavailable:
+            return "Unavailable";
+        case CacheStatus::InvalidInput:
+            return "InvalidInput";
+        case CacheStatus::DirectoryFailure:
+            return "DirectoryFailure";
+        case CacheStatus::Miss:
+            return "Miss";
+        case CacheStatus::ExistenceFailure:
+            return "ExistenceFailure";
+        case CacheStatus::InvalidFileSize:
+            return "InvalidFileSize";
+        case CacheStatus::OpenFailure:
+            return "OpenFailure";
+        case CacheStatus::HeaderMismatch:
+            return "HeaderMismatch";
+        case CacheStatus::ReadFailure:
+            return "ReadFailure";
+        case CacheStatus::WriteFailure:
+            return "WriteFailure";
+        case CacheStatus::Hit:
+            return "Hit";
+        case CacheStatus::Stored:
+            return "Stored";
+        }
+
+        return "Unknown";
+    }
+
     /** Separates genuine misses and invalid records from operational lookup failures for each output. */
     bool TerrainService::CheckPrivateCaptureBatchCache()
     {
         for (std::size_t index = 0; index < state_->privateCaptureBatch_.Definitions.size(); ++index)
         {
+            const auto& definition = state_->privateCaptureBatch_.Definitions[index];
+            if (definition.Persistence == ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
+            {
+                if (GetTransientCaptureImage(definition))
+                {
+                    ++state_->privateCaptureBatch_.CompletedImages;
+                    continue;
+                }
+                ++state_->privateCaptureBatch_.MissingCacheImages;
+                state_->privateCaptureBatch_.MissingDefinitionIndices.push_back(index);
+                continue;
+            }
             Cache::TerrainCacheIdentity identity;
-            CreateCaptureCacheIdentity(state_->privateCaptureBatch_.Definitions[index], identity);
+            CreateCaptureCacheIdentity(definition, identity);
             bool complete = false;
             bool invalidRecord = false;
             double cacheLockWaitMs = 0.0;
@@ -803,8 +1011,11 @@ namespace MiniMapLib::Services::Map::Terrain
             }
             if (result.Status != CacheStatus::Miss && !invalidRecord)
             {
-                FailPrivateCaptureBatch("Capture cache lookup failed; status " +
-                    std::to_string(static_cast<int>(result.Status)) + ".", result);
+                const std::string cacheReason = result.Error
+                    ? result.Error.message()
+                    : "no underlying error reported";
+                FailPrivateCaptureBatch("Capture cache lookup failed, status = " +
+                    std::string(CacheStatusName(result.Status)) + ", reason = " + cacheReason + ".", result);
                 return false;
             }
             ++state_->privateCaptureBatch_.MissingCacheImages;
@@ -814,7 +1025,7 @@ namespace MiniMapLib::Services::Map::Terrain
         return true;
     }
 
-    /** Attempts native admission once and preserves the pending batch only for pre-ownership GC blocks. */
+    /** Resolves only uncached page footprints and preserves pending admission for pre-ownership GC blocks. */
     bool TerrainService::SubmitPrivateCaptureResidency()
     {
         if (state_->privateStreaming_)
@@ -822,8 +1033,24 @@ namespace MiniMapLib::Services::Map::Terrain
             FailPrivateCaptureBatch("An unused private streaming slot is required.");
             return false;
         }
-        const auto submittedDefinition = state_->privateCaptureBatch_.Definitions[
+        auto submittedDefinition = state_->privateCaptureBatch_.Definitions[
             state_->privateCaptureBatch_.MissingDefinitionIndices.front()];
+        if (submittedDefinition.SpatialResolution ==
+            ITerrainDataProvider::CaptureDefinition::SpatialResolutionMode::IntersectingCaptureFootprint)
+        {
+            for (const auto definitionIndex : state_->privateCaptureBatch_.MissingDefinitionIndices)
+            {
+                const auto& definition = state_->privateCaptureBatch_.Definitions[definitionIndex];
+                submittedDefinition.CaptureBounds.Minimum.X = (std::min)(
+                    submittedDefinition.CaptureBounds.Minimum.X, definition.CaptureBounds.Minimum.X);
+                submittedDefinition.CaptureBounds.Minimum.Y = (std::min)(
+                    submittedDefinition.CaptureBounds.Minimum.Y, definition.CaptureBounds.Minimum.Y);
+                submittedDefinition.CaptureBounds.Maximum.X = (std::max)(
+                    submittedDefinition.CaptureBounds.Maximum.X, definition.CaptureBounds.Maximum.X);
+                submittedDefinition.CaptureBounds.Maximum.Y = (std::max)(
+                    submittedDefinition.CaptureBounds.Maximum.Y, definition.CaptureBounds.Maximum.Y);
+            }
+        }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
@@ -1051,7 +1278,17 @@ namespace MiniMapLib::Services::Map::Terrain
                 : reason, cache);
             return;
         }
-        if (cache.Status != CacheStatus::Stored)
+        CompletePrivateCaptureBatchImage(definition, std::move(image), cache);
+    }
+
+    /** Validates persistent storage or retains transient output before advancing the existing batch. */
+    void TerrainService::CompletePrivateCaptureBatchImage(
+        const ITerrainDataProvider::CaptureDefinition& definition,
+        std::shared_ptr<const TerrainImage> image, CacheResult cache)
+    {
+        const bool transient = definition.Persistence ==
+            ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
+        if (!transient && cache.Status != CacheStatus::Stored)
         {
             FailPrivateCaptureBatch("Completed capture persistence failed; cache status " +
                 std::to_string(static_cast<int>(cache.Status)) + ".", cache, image);
@@ -1060,9 +1297,17 @@ namespace MiniMapLib::Services::Map::Terrain
         if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture image persisted source=%s completed=%zu/%zu",
+                transient
+                    ? "MiniMap: private terrain capture image delivered transiently, source = %s, completed = %zu/%zu"
+                    : "MiniMap: private terrain capture image persisted source=%s completed=%zu/%zu",
                 definition.Source.SourceId.c_str(), state_->privateCaptureBatch_.CompletedImages + 1,
                 state_->privateCaptureBatch_.TotalImages);
+        if (transient && !RetainTransientCapturePage(definition, image))
+        {
+            FailPrivateCaptureBatch("Completed transient capture could not enter its bounded delivery set.",
+                cache, image);
+            return;
+        }
         ++state_->privateCaptureBatch_.CompletedImages;
         ++state_->privateCaptureBatch_.NextMissingIndex;
         state_->privateCaptureBatch_.PassIndex = 0;
@@ -1080,18 +1325,25 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         state_->privateCaptureBatch_.Status = CaptureBatchStatus::Completed;
         state_->privateCaptureBatch_.Phase = CaptureBatchPhase::Idle;
+        const bool transient = !state_->privateCaptureBatch_.Definitions.empty() &&
+            state_->privateCaptureBatch_.Definitions.front().Persistence ==
+                ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
         if (state_->privateCaptureBatch_.PendingBindings.LogDiagnostic)
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu totalBatchMs=%.2f",
+                transient
+                    ? "MiniMap: private terrain capture batch completed, images = %zu, transientGenerated = %zu, totalBatchMs = %.2f"
+                    : "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu totalBatchMs=%.2f",
                 state_->privateCaptureBatch_.CompletedImages, state_->privateCaptureBatch_.MissingCacheImages,
                 std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - state_->privateCaptureBatch_.AdmissionStart).count());
 #else
             LogFormattedDiagnostic(state_->privateCaptureBatch_.PendingBindings,
                 Native::DiagnosticSeverity::Info,
-                "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu",
+                transient
+                    ? "MiniMap: private terrain capture batch completed, images = %zu, transientGenerated = %zu"
+                    : "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu",
                 state_->privateCaptureBatch_.CompletedImages, state_->privateCaptureBatch_.MissingCacheImages);
 #endif
         RetirePrivateStreaming();
@@ -1140,22 +1392,6 @@ namespace MiniMapLib::Services::Map::Terrain
     }
 
     /** Compares the exact copied world/cell/grid/layer/streaming-volume evidence used by the session_. */
-    bool TerrainService::HasSameCaptureResidency(
-        const ITerrainDataProvider::CaptureDefinition& left,
-        const ITerrainDataProvider::CaptureDefinition& right) noexcept
-    {
-        const auto& leftBounds = left.StreamingBounds;
-        const auto& rightBounds = right.StreamingBounds;
-        return left.OriginalWorldPackage == right.OriginalWorldPackage &&
-            left.TargetGrids == right.TargetGrids &&
-            left.ActivatedDataLayerAssets == right.ActivatedDataLayerAssets &&
-            left.AdditionalPrivateWorldSubsystemClasses == right.AdditionalPrivateWorldSubsystemClasses &&
-            left.AtmosphericSunlightIntensityMultiplier == right.AtmosphericSunlightIntensityMultiplier &&
-            leftBounds.Minimum.X == rightBounds.Minimum.X && leftBounds.Minimum.Y == rightBounds.Minimum.Y &&
-            leftBounds.Minimum.Z == rightBounds.Minimum.Z && leftBounds.Maximum.X == rightBounds.Maximum.X &&
-            leftBounds.Maximum.Y == rightBounds.Maximum.Y && leftBounds.Maximum.Z == rightBounds.Maximum.Z;
-    }
-
     /** Rejects a matching identity when any residency, clipping, registration or output setting differs. */
     bool TerrainService::HasSameCaptureOutput(
         const ITerrainDataProvider::CaptureDefinition& left,
@@ -1167,7 +1403,8 @@ namespace MiniMapLib::Services::Map::Terrain
         const auto& rightRegistration = right.ImageRegistration;
         return left.Source.SourceId == right.Source.SourceId &&
             left.Source.ContentRevision == right.Source.ContentRevision && left.Page == right.Page &&
-            HasSameCaptureResidency(left, right) &&
+            left.SpatialResolution == right.SpatialResolution &&
+            Capture::CaptureResidency::AreEquivalent(left, right) &&
             left.InclusionBoxes == right.InclusionBoxes && left.AdditionalPasses == right.AdditionalPasses &&
             leftCapture.Minimum.X == rightCapture.Minimum.X && leftCapture.Minimum.Y == rightCapture.Minimum.Y &&
             leftCapture.Minimum.Z == rightCapture.Minimum.Z && leftCapture.Maximum.X == rightCapture.Maximum.X &&
@@ -1185,7 +1422,8 @@ namespace MiniMapLib::Services::Map::Terrain
             left.Exposure.AutoExposureBias == right.Exposure.AutoExposureBias &&
             left.Exposure.ApplyPhysicalCameraExposure == right.Exposure.ApplyPhysicalCameraExposure &&
             left.Exposure.EnableEyeAdaptation == right.Exposure.EnableEyeAdaptation &&
-            left.IsolateFloorBySceneDepth == right.IsolateFloorBySceneDepth;
+            left.IsolateFloorBySceneDepth == right.IsolateFloorBySceneDepth &&
+            left.EnableNiagaraParticles == right.EnableNiagaraParticles;
     }
 
     /** Reads the retained logical capture outcome without advancing native capture retirement. */
@@ -1342,9 +1580,48 @@ namespace MiniMapLib::Services::Map::Terrain
     /** Creates one permit for the logical page and shares it with its worker jobs. */
     std::shared_ptr<std::atomic_bool> TerrainService::GetPageStoreAdmission()
     {
+        const auto* page = GetCurrentBatchPage();
+        if (page && page->Persistence == ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
+            return {};
         if (!state_->privateCaptureBatch_.StoreAdmission)
             state_->privateCaptureBatch_.StoreAdmission = std::make_shared<std::atomic_bool>(true);
         return state_->privateCaptureBatch_.StoreAdmission;
+    }
+
+    /** Retains at most one accepted lattice's worth of transient page payloads, evicting oldest results first. */
+    bool TerrainService::RetainTransientCapturePage(
+        const ITerrainDataProvider::CaptureDefinition& definition, std::shared_ptr<const TerrainImage> image)
+    {
+        Cache::TerrainCacheIdentity identity;
+        if (!image || !CreateCaptureCacheIdentity(definition, identity) || !identity.MatchesImage(*image))
+            return false;
+        for (auto& page : state_->privateCaptureBatch_.TransientPages)
+        {
+            if (HasSameCaptureCacheIdentity(page.Identity, identity))
+            {
+                page.Image = std::move(image);
+                return true;
+            }
+        }
+        if (state_->privateCaptureBatch_.TransientPages.size() ==
+            CaptureBatchState::MaximumRetainedTransientPages)
+            state_->privateCaptureBatch_.TransientPages.erase(
+                state_->privateCaptureBatch_.TransientPages.begin());
+        state_->privateCaptureBatch_.TransientPages.push_back({std::move(identity), std::move(image)});
+        return true;
+    }
+
+    /** Compares every stable page key field while leaving storage policy outside pixel identity. */
+    bool TerrainService::HasSameCaptureCacheIdentity(
+        const Cache::TerrainCacheIdentity& left, const Cache::TerrainCacheIdentity& right) noexcept
+    {
+        return left.Source == right.Source && left.Locator == right.Locator && left.Width == right.Width &&
+            left.Height == right.Height && left.Encoding == right.Encoding && left.SRgb == right.SRgb &&
+            left.Registration.Origin.X == right.Registration.Origin.X &&
+            left.Registration.Origin.Y == right.Registration.Origin.Y &&
+            left.Registration.U.X == right.Registration.U.X && left.Registration.U.Y == right.Registration.U.Y &&
+            left.Registration.V.X == right.Registration.V.X && left.Registration.V.Y == right.Registration.V.Y &&
+            left.Page == right.Page;
     }
 
     /** Revokes a pending write and drops CPU composition at a logical page boundary. */
@@ -1948,6 +2225,13 @@ namespace MiniMapLib::Services::Map::Terrain
     bool TerrainService::SelectionCoverage::ContainsMarker(ITerrainDataProvider::Position position) const noexcept
     {
         if (!Current.Provider.IsRegistered() || !position.IsFinite()) return false;
+        if (SelectedRegion) return SelectedRegion->Contains(position);
+        if (!AlternateRegions.empty())
+        {
+            for (const auto& region : AlternateRegions)
+                if (region.Contains(position)) return false;
+            return true;
+        }
         if (SelectedBounds) return SelectedBounds->Contains(position);
         for (const auto& bounds : AlternateBounds)
             if (bounds.Contains(position)) return false;
@@ -1966,9 +2250,17 @@ namespace MiniMapLib::Services::Map::Terrain
             if (entry.Coverage.Role != ITerrainDataProvider::CoverageRole::Alternate) continue;
             for (const auto& region : entry.Coverage.Regions)
             {
-                observation.AlternateBounds.push_back(region.SelectionBounds);
+                if (!region.SelectionEnabled)
+                    continue;
+                observation.AlternateRegions.push_back(region);
+                if (!region.HorizontalSelectionBounds)
+                    observation.AlternateBounds.push_back(region.SelectionBounds);
                 if (Registration(entry.Identity) == selection->Provider && region.Id == selection->RegionId)
-                    observation.SelectedBounds = region.SelectionBounds;
+                {
+                    observation.SelectedRegion = region;
+                    if (!region.HorizontalSelectionBounds)
+                        observation.SelectedBounds = region.SelectionBounds;
+                }
             }
         }
         return observation;
@@ -2009,7 +2301,8 @@ namespace MiniMapLib::Services::Map::Terrain
             for (const auto& rightRegion : right.Regions)
             {
                 if (leftRegion.Id == rightRegion.Id ||
-                    leftRegion.SelectionBounds.Overlaps(rightRegion.SelectionBounds)) return true;
+                    (leftRegion.SelectionEnabled && rightRegion.SelectionEnabled &&
+                        leftRegion.Overlaps(rightRegion))) return true;
             }
         }
         return false;
@@ -2030,7 +2323,9 @@ namespace MiniMapLib::Services::Map::Terrain
                 defaultEntry = &entry;
             for (const auto& region : entry.Coverage.Regions)
             {
-                if (!region.SelectionBounds.Contains(*state_->physicalPosition_)) continue;
+                if (!region.SelectionEnabled)
+                    continue;
+                if (!region.Contains(*state_->physicalPosition_)) continue;
                 SetSelection(Registration(entry.Identity), region.Id);
                 return;
             }
@@ -2066,6 +2361,7 @@ namespace MiniMapLib::Services::Map::Terrain
         state_->selectedRegionId_.clear();
         state_->physicalPosition_.reset();
         state_->entries_.clear();
+        state_->privateCaptureBatch_.TransientPages.clear();
         state_->session_.reset();
     }
 }

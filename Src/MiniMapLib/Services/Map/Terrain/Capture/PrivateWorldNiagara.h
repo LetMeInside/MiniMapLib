@@ -11,6 +11,21 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     class PrivateWorldNiagara final
     {
     public:
+        /** Borrows only the nine callbacks used for Niagara discovery and simulation. */
+        struct Access final
+        {
+            void* Context = nullptr;
+            Native::PrivateWorldAccess::ObjectPredicate IsNiagaraComponentActive = nullptr;
+            Native::PrivateWorldAccess::NiagaraAssetQuery GetNiagaraComponentAsset = nullptr;
+            Native::PrivateWorldAccess::NiagaraAdvance AdvanceNiagaraComponent = nullptr;
+            Native::PrivateWorldAccess::NiagaraSystemScriptPredicate HasNiagaraSystemScripts = nullptr;
+            Native::PrivateWorldAccess::NiagaraEmitterCountQuery GetNiagaraEmitterCount = nullptr;
+            Native::PrivateWorldAccess::NiagaraEmitterHandleQuery ReadNiagaraEmitterHandle = nullptr;
+            Native::PrivateWorldAccess::NiagaraVersionCountQuery GetNiagaraVersionDataCount = nullptr;
+            Native::PrivateWorldAccess::NiagaraVersionDataQuery ReadNiagaraVersionData = nullptr;
+            Native::PrivateWorldAccess::NiagaraTickSettingsQuery ReadNiagaraTickSettings = nullptr;
+        };
+
         /** Summarizes one private-world preparation pass; counts API calls, not visible particle output. */
         struct Summary final
         {
@@ -50,7 +65,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Starts preparation from borrowed components discovered in the private resident graph. */
         void Begin(std::vector<PrivateWorldNative::NiagaraComponentCandidate> candidates);
         /** Replaces host facts and operations before a preparation pass begins. */
-        void SetAccess(Native::PrivateWorldAccess access) noexcept;
+        void SetAccess(Access access) noexcept;
         /** Returns the next planned CPU component until the CPU-only pass is exhausted. */
         Native::ObjectHandleBase GetNextCpuComponent() noexcept;
         /** Submits one CPU system's complete one-second horizon through one native call. */
@@ -127,7 +142,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Finalizes total preparation duration once. */
         void FinishPreparationTiming();
 
-        Native::PrivateWorldAccess _access{};
+        Access _access{};
         std::vector<SystemProgress> _cpuSystems;
         std::vector<SystemProgress> _gpuSystems;
         std::size_t _nextCpuSystemIndex = 0;

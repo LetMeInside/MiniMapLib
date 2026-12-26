@@ -19,11 +19,6 @@ namespace MiniMapLib::Services::Map::Terrain
 
 
 
-namespace MiniMapLib::Services::CacheRoot
-{
-	class CacheRoot;
-}
-
 namespace MiniMapLib
 {
 	/** Owns integrated mapping services and applies their shared lifecycle policy.
@@ -65,19 +60,14 @@ namespace MiniMapLib
 		/** Releases the named Building service only if initialization was rejected or exit is acknowledged. */
 		bool RemoveBuildingService(MiniMapLib::Services::Map::Buildings::BuildingMapService* expected) noexcept;
 
-		/** Returns the Library-owned shared cache identity and admission coordinator. */
-		MiniMapLib::Services::CacheRoot::CacheRoot& CacheRootService() noexcept;
-
 		/** Validates the shared root, clears service-owned subtrees when required, then opens Terrain IO.
 		 * @param applicationRoot Host-selected shared cache root.
 		 * @param executablePath Host executable used for compatibility identity.
 		 * @param forceClear Existing host startup-clear decision.
-		 * @param clearOwnedCaches Synchronous callback asking Library-owned services to clear their subtrees.
 		 * @param failure Receives the existing static failure description when admission is rejected.
 		 */
 		bool InitializeCaches(const std::filesystem::path& applicationRoot,
-			const std::filesystem::path& executablePath, bool forceClear,
-			bool (*clearOwnedCaches)(), const char*& failure);
+            const std::filesystem::path& executablePath, bool forceClear, const char*& failure);
 
 		/** Resets shared cache admission before a new host initialization attempt. */
 		void ResetCacheAdmission() noexcept;
@@ -85,14 +75,12 @@ namespace MiniMapLib
 		/** Reports whether shared compatibility and startup invalidation admitted cache use. */
 		bool IsCacheAdmitted() const noexcept;
 
-		/** Applies the live host exit-clear decision after callback and owner drainage.
+		/** Applies the live host exit-clear decision after host-confirmed owner drainage.
 		 * @param clearRequested Current host setting requesting exit clearing.
-		 * @param ownersDrained Confirms every owner is quiescent before the shared clear callback runs.
-		 * @param clearOwnedCaches Synchronous callback asking Library-owned services to clear their subtrees.
-		 * @param clearAttempted Receives whether the clear callback was invoked.
+		 * @param ownersDrained Confirms every owner is quiescent before Library clears owned caches.
+		 * @param clearAttempted Receives whether an owner-cache clear was attempted.
 		 */
-		bool ClearCachesOnExit(bool clearRequested, bool ownersDrained,
-			bool (*clearOwnedCaches)(), bool& clearAttempted);
+        bool ClearCachesOnExit(bool clearRequested, bool ownersDrained, bool& clearAttempted);
 
 		/** Requests the installed Building renderer's one-time initialization. */
 		bool RequestBuildingInitialization();
@@ -109,19 +97,6 @@ namespace MiniMapLib
 		/** Records engine shutdown and attempts Library-owned terminal retirement. */
 		bool OnEngineShutdown();
 
-		/** Reports per-owner outcomes from clearing service-owned cache subtrees. */
-		struct OwnedCacheClearResult final
-		{
-			/** Terrain cache subtree clear result. */
-			bool TerrainCleared = false;
-			/** Building cache subtree clear result. */
-			bool BuildingsCleared = false;
-			/** Returns true only when each installed cache owner reported success. */
-			bool Succeeded() const noexcept { return TerrainCleared && BuildingsCleared; }
-		};
-		/** Clears Terrain and then the installed Building cache through their service-owned file owners. */
-		OwnedCacheClearResult ClearOwnedCaches();
-
 		/** Retires only the Terrain session matching this borrowed outgoing native world handle. */
 		bool RetireTerrainWorld(MiniMapLib::Services::Map::Terrain::Native::WorldHandle world);
 
@@ -130,6 +105,20 @@ namespace MiniMapLib
 			MiniMapLib::Services::Map::Buildings::BuildingMapService* expected);
 
 	private:
+        /** Reports whether every configured and persisted owned cache subtree was cleared. */
+        struct OwnedCacheClearResult final
+        {
+            bool TerrainCleared = true;
+            bool BuildingsCleared = true;
+            bool Succeeded() const noexcept { return TerrainCleared && BuildingsCleared; }
+        };
+
+        /** Synchronously clears live owner caches or persisted subtrees for absent services. */
+        OwnedCacheClearResult ClearOwnedCaches();
+
+        /** Adapts the synchronous CacheRoot callback to this stationary Library instance. */
+        static bool ClearOwnedCachesCallback(void* context);
+
 		/** Permanently retires the Building renderer after host consumers have closed. */
 		bool RetireBuildingForShutdown();
 		/** Retires Terrain native streaming and worker work during terminal shutdown. */
