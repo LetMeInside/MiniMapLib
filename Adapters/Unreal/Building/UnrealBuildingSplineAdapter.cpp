@@ -4,6 +4,7 @@
 #include <Buildables/FGBuildable.h>
 #include <Components/SplineComponent.h>
 #include <FGSplineBuildableInterface.h>
+#include <MiniMapLib/Services/Log.h>
 #include <cmath>
 
 namespace MiniMapLib::Adapters::Unreal::Building
@@ -48,6 +49,15 @@ namespace MiniMapLib::Adapters::Unreal::Building
             !std::isfinite(leaveTangent.X) || !std::isfinite(leaveTangent.Y) ||
             !std::isfinite(leaveTangent.Z))
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap building spline point copy failed, component = %p, pointIndex = %d, invalidKey = %s, invalidPosition = %s, invalidArriveTangent = %s, invalidLeaveTangent = %s",
+                static_cast<void*>(spline), pointIndex,
+                std::isfinite(point.Key) ? "false" : "true",
+                std::isfinite(position.X) && std::isfinite(position.Y) && std::isfinite(position.Z) ? "false" : "true",
+                std::isfinite(arriveTangent.X) && std::isfinite(arriveTangent.Y) &&
+                    std::isfinite(arriveTangent.Z) ? "false" : "true",
+                std::isfinite(leaveTangent.X) && std::isfinite(leaveTangent.Y) &&
+                    std::isfinite(leaveTangent.Z) ? "false" : "true");
             return false;
         }
         output.points.push_back(point);

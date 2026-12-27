@@ -1,9 +1,12 @@
 // Implements independent RGBA8 image, solid-triangle, and textured-triangle rasterization for the Building Map library.
 #include "Rgba8ImageDestination.h"
 
+#include <MiniMapLib/Services/Log.h>
+
 #include <algorithm>
 #include <cmath>
 #include <climits>
+#include <exception>
 #include <limits>
 #include <new>
 
@@ -27,10 +30,20 @@ namespace MiniMapLib::Services::Map::Buildings::Rendering
 				initialized_ = true;
 			}
 		}
+		catch (const std::exception& exception)
+		{
+			pixels_.clear();
+			failed_ = true;
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building image destination allocation failed, operation = AllocatePixelBuffer, reason = %s",
+				exception.what());
+		}
 		catch (...)
 		{
 			pixels_.clear();
 			failed_ = true;
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building image destination allocation failed, operation = AllocatePixelBuffer, reason = unknown exception");
 		}
 	}
 
@@ -80,9 +93,19 @@ namespace MiniMapLib::Services::Map::Buildings::Rendering
 				progress = state.get();
 				SetCursorState(cursor, std::move(state));
 			}
+			catch (const std::exception& exception)
+			{
+				output.CompletedOutcome = ImageSubmission::Unavailable;
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building image destination allocation failed, operation = AllocateSubmissionProgress, reason = %s",
+					exception.what());
+				return false;
+			}
 			catch (...)
 			{
 				output.CompletedOutcome = ImageSubmission::Unavailable;
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building image destination allocation failed, operation = AllocateSubmissionProgress, reason = unknown exception");
 				return false;
 			}
 		}

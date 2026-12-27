@@ -1,5 +1,6 @@
 // Implements shared typed Unreal render target and RHI texture ownership operations.
 #include <Unreal/TextureReference/UnrealTextureReferenceAdapter.h>
+#include <MiniMapLib/Services/Log.h>
 #if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
 #include <Unreal/Compatibility/ReadbackUEConfiguration.h>
 #endif
@@ -36,6 +37,9 @@ namespace MiniMapLib::Services::Map::Native
         auto* owner = new (std::nothrow) OwnedTextureReference{std::move(acquiredTexture)};
         if (!owner)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap render thread texture reference allocation failed, operation = AllocateOwnedTextureReference, renderTargetResource = %p",
+                renderTargetResource);
             return false;
         }
 

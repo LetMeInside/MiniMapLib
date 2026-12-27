@@ -2244,10 +2244,17 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const auto* nativeApi = &_bindings;
 		if (!nativeApi || !nativeApi->DestroyActor)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite capture actor destruction failed, operation = ResolveDestroyActorBinding, actorAvailable = %u, bindingTableAvailable = %u, bindingAvailable = %u",
+				actor ? 1u : 0u, nativeApi ? 1u : 0u,
+				nativeApi != nullptr && nativeApi->DestroyActor != nullptr ? 1u : 0u);
 			return false;
 		}
 		if (!Invoke(nativeApi->DestroyActor, actor, false, false))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite capture actor destruction failed, operation = DestroyActor, actorAvailable = %u, nativeResult = false",
+				actor ? 1u : 0u);
 			actorDestroyFailed_ = true;
 			return false;
 		}

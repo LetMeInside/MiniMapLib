@@ -2,8 +2,10 @@
 #pragma once
 
 #include "../Capture/CaptureRequest.h"
+#include <MiniMapLib/Services/Log.h>
 
 #include <deque>
+#include <exception>
 #include <mutex>
 #include <utility>
 
@@ -19,7 +21,23 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		void Enqueue(Capture::CaptureRequest&& request)
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
-			m_items.push_back(std::move(request));
+			try
+			{
+				m_items.push_back(std::move(request));
+			}
+			catch (const std::exception& exception)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite request queue insertion failed, operation = Enqueue, reason = %s",
+					exception.what());
+				throw;
+			}
+			catch (...)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite request queue insertion failed, operation = Enqueue, reason = unknown exception");
+				throw;
+			}
 		}
 
 		/** Moves the oldest queued request into caller-owned output storage.

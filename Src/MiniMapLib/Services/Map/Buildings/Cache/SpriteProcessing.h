@@ -2,12 +2,14 @@
 #pragma once
 
 #include <MiniMapLib/Services/Map/Buildings/Cache/ProcessedSpritePayload.h>
+#include <MiniMapLib/Services/Log.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <span>
 #include <utility>
@@ -76,8 +78,17 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 
 				return CropAndFilter(std::move(displayRgba), metadata);
 			}
+			catch (const std::exception& exception)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite processing failed, operation = ProcessBuildingSprite, reason = %s",
+					exception.what());
+				return {SpriteProcessingResult::Status::ProcessingFailure, {}};
+			}
 			catch (...)
 			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite processing failed, operation = ProcessBuildingSprite, reason = unknown exception");
 				return {SpriteProcessingResult::Status::ProcessingFailure, {}};
 			}
 		}

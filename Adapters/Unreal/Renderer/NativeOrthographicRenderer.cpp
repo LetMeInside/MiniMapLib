@@ -1,5 +1,6 @@
 // Builds a game-quality normal UE view for the private Terrain Service scene and submits it off-screen.
 #include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
+#include <MiniMapLib/Services/Log.h>
 #include <Unreal/Compatibility/UnrealAdapterIntegration.h>
 #if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
 #include <Unreal/Compatibility/ReadbackUEConfiguration.h>
@@ -789,11 +790,20 @@ namespace MiniMapLib::Native
             return nullptr;
         auto* owner = new (std::nothrow) NativeSceneViewStateOwner();
         if (!owner)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture view state allocation failed, operation = AllocateViewStateOwner, sceneComponent = %p",
+                sceneComponentAddress);
             return nullptr;
+        }
         FSceneViewStateInterface* viewState =
             functions.GetRendererModule().AllocateViewState(scene->GetFeatureLevel());
         if (!viewState)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture view state allocation failed, operation = AllocateRendererViewState, sceneComponent = %p, scene = %p, featureLevel = %u",
+                sceneComponentAddress, static_cast<void*>(scene),
+                static_cast<unsigned int>(scene->GetFeatureLevel()));
             delete owner;
             return nullptr;
         }
@@ -940,6 +950,9 @@ namespace MiniMapLib::Native
         }
         if (!ApplyCaptureResolution(viewFamily, *view))
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture view submission failed, operation = ApplyCaptureResolution, width = %u, height = %u",
+                request.Width, request.Height);
             functions.DestroyFamily(family);
             functions.DestroyViewInitOptions(options);
             return false;
@@ -1105,7 +1118,12 @@ namespace MiniMapLib::Native
         if (!object || !value || member.Size != valueSize || !member.Alignment ||
             member.Offset % member.Alignment || member.Offset > objectSize ||
             member.Size > objectSize - member.Offset)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture native layout write failed, operation = WriteNativeMember, object = %p, objectSize = %zu, memberOffset = %zu, memberSize = %zu, memberAlignment = %zu, valueSize = %zu",
+                object, objectSize, member.Offset, member.Size, member.Alignment, valueSize);
             return false;
+        }
         auto* destination = static_cast<std::byte*>(object) + member.Offset;
         std::memcpy(destination, value, valueSize);
         return true;
@@ -1138,7 +1156,12 @@ namespace MiniMapLib::Native
         const auto& functions = GetFunctions();
         AWorldSettings* worldSettings = functions.GetWorldSettings(world, false, true);
         if (!worldSettings)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture view construction failed, operation = GetWorldSettings, world = %p, width = %u, height = %u",
+                static_cast<void*>(world), request.Width, request.Height);
             return nullptr;
+        }
         options.SetViewRectangle(targetRect);
         const FVector viewOrigin(request.ViewOrigin[0], request.ViewOrigin[1], request.ViewOrigin[2]);
         const FRotator viewRotation(request.ViewRotationDegrees[0], request.ViewRotationDegrees[1],
@@ -1196,10 +1219,17 @@ namespace MiniMapLib::Native
                 &isSceneCapture, sizeof(isSceneCapture)) ||
             !WriteNativeMember(&options, sizeof(options), layout.OptionsPrimaryResolutionFraction,
                 &primaryResolutionFraction, sizeof(primaryResolutionFraction)))
+        {
             return nullptr;
+        }
         FSceneView* view = AllocateAndConstructView(options);
         if (!view)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture view construction failed, operation = AllocateAndConstructView, world = %p, width = %u, height = %u",
+                static_cast<void*>(world), request.Width, request.Height);
             return nullptr;
+        }
         family.Views.Add(view);
         for (const FSceneViewExtensionRef& extension : family.ViewExtensions)
             extension->SetupView(family, *view);
@@ -1275,11 +1305,21 @@ namespace MiniMapLib::Native
     {
         const auto memoryMalloc = GetFunctions().MemoryMalloc;
         if (!memoryMalloc)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture screen percentage driver allocation failed, operation = AllocateFixedScreenPercentageDriver, reason = renderer memory allocator is unavailable, requestedBytes = %zu, requestedAlignment = %zu",
+                sizeof(FLegacyScreenPercentageDriver), alignof(FLegacyScreenPercentageDriver));
             return nullptr;
+        }
         void* storage = memoryMalloc(sizeof(FLegacyScreenPercentageDriver),
             alignof(FLegacyScreenPercentageDriver));
         if (!storage)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap capture screen percentage driver allocation failed, operation = AllocateFixedScreenPercentageDriver, reason = renderer memory allocator returned null, requestedBytes = %zu, requestedAlignment = %zu",
+                sizeof(FLegacyScreenPercentageDriver), alignof(FLegacyScreenPercentageDriver));
             return nullptr;
+        }
         auto* fixedDriver = static_cast<FLegacyScreenPercentageDriver*>(storage);
         GetFunctions().ConstructFixedScreenPercentage(fixedDriver, family, 1.0f, 1.0f);
         if (family.GetScreenPercentageInterface())

@@ -7,8 +7,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "Misc/PackagePath.h"
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <MiniMapLib/Services/Log.h>
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <chrono>
 #endif
 #include <Unreal/PackageLoading/External/UnrealExternalPreloadWorldTypeAssociation.h>
@@ -192,6 +192,25 @@ namespace MiniMapLib::Services::Map::Terrain::Native
             Outcome = result == EAsyncLoadingResult::Canceled ? Result::Cancelled :
                 (result == EAsyncLoadingResult::Succeeded && Package && name == Destination
                     ? Result::Succeeded : Result::Failed);
+            if (Outcome == Result::Failed || (result == EAsyncLoadingResult::Succeeded && !World))
+            {
+                const char* nativeResultName = result == EAsyncLoadingResult::Succeeded
+                    ? "Succeeded" : result == EAsyncLoadingResult::Canceled ? "Canceled" : "Other";
+                const char* failureOperation = result != EAsyncLoadingResult::Succeeded
+                    ? "native asynchronous package load" : !Package ? "callback package resolution" :
+                    name != Destination ? "callback package identity validation" :
+                    !World ? "host FindWorld callback" : "package completion validation";
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "MiniMap private world package load completion failed, operation = %s, nativeResult = %s, nativeResultValue = %u, expectedNameIndex = %u, expectedNameNumber = %u, callbackNameIndex = %u, callbackNameNumber = %u, packagePresent = %s, worldPresent = %s",
+                    failureOperation,
+                    nativeResultName,
+                    static_cast<unsigned int>(result),
+                    static_cast<unsigned int>(Destination.GetComparisonIndex().ToUnstableInt()),
+                    static_cast<unsigned int>(Destination.GetNumber()),
+                    static_cast<unsigned int>(name.GetComparisonIndex().ToUnstableInt()),
+                    static_cast<unsigned int>(name.GetNumber()),
+                    Package ? "true" : "false", World ? "true" : "false");
+            }
             Completed = true;
         }
     };
@@ -259,7 +278,13 @@ namespace MiniMapLib::Services::Map::Terrain::Native
             FNameEntryId::FromUnstableInt(instanceComparisonIndex), instanceNumber);
         FPackagePath path;
         if (!bindings.makePath(sourceName, path))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap private world package load submission failed, operation = MakeSourcePackagePath, sourceNameIndex = %u, sourceNameNumber = %u",
+                static_cast<unsigned int>(sourceName.GetComparisonIndex().ToUnstableInt()),
+                static_cast<unsigned int>(sourceName.GetNumber()));
             return false;
+        }
         _state = std::make_shared<State>();
         _state->Destination = destinationName;
         const auto& host = RequireHostAccess();
@@ -285,7 +310,13 @@ namespace MiniMapLib::Services::Map::Terrain::Native
             INDEX_NONE, 0, nullptr, LOAD_None);
         _insideNativeCall = false;
         if (_requestId <= 0 && !_state->Completed)
+        {
             _state->Outcome = Result::Failed;
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap private world package load submission failed, operation = LoadPackageAsync, requestId = %d, destinationNameIndex = %u, destinationNameNumber = %u",
+                _requestId, static_cast<unsigned int>(destinationName.GetComparisonIndex().ToUnstableInt()),
+                static_cast<unsigned int>(destinationName.GetNumber()));
+        }
         return _requestId > 0;
     }
 

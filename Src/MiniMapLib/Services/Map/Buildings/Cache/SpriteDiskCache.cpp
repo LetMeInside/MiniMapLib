@@ -4,6 +4,7 @@
 #include "SpriteDiskCache.h"
 
 #include <MiniMapLib/Utilities/Image/PngCodec.h>
+#include <MiniMapLib/Services/Log.h>
 
 #include <windows.h>
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <new>
@@ -66,7 +68,14 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	bool SpriteDiskCache::ClearCache()
 	{
 		std::error_code error;
-		return ClearCache(error);
+		const bool cleared = ClearCache(error);
+		if (!cleared)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache clear failed, operation = RemoveBuildingsCache, filesystemError = %d, filesystemReason = %s",
+				error.value(), error.message().c_str());
+		}
+		return cleared;
 	}
 
 	/** Removes only the configured Buildings subtree and preserves the filesystem error. */
@@ -87,14 +96,22 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		}
 		catch (const std::bad_alloc&)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, operation = AllocateLoadState, nativeError = %lu",
+				static_cast<unsigned long>(ERROR_NOT_ENOUGH_MEMORY));
 			return {LoadStatus::Unavailable, {}, ERROR_NOT_ENOUGH_MEMORY};
 		}
 		catch (const std::filesystem::filesystem_error& error)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, operation = ResolveOrReadCacheFile, filesystemError = %d, exception = %s",
+				error.code().value(), error.what());
 			return {LoadStatus::IOError, {}, ERROR_SUCCESS, S_OK, error.code()};
 		}
 		catch (...)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, operation = ResolveOrReadCacheFile, reason = unknown exception");
 			return {LoadStatus::IOError, {}, ERROR_UNHANDLED_EXCEPTION};
 		}
 	}
@@ -119,10 +136,22 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		}
 		catch (const std::bad_alloc&)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache write failed, operation = AllocateWriteState, nativeError = %lu",
+				static_cast<unsigned long>(ERROR_NOT_ENOUGH_MEMORY));
 			return WriteStatus::Unavailable;
+		}
+		catch (const std::exception& exception)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache write failed, operation = EncodeOrPersistFile, reason = %s",
+				exception.what());
+			return WriteStatus::IOError;
 		}
 		catch (...)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache write failed, operation = EncodeOrPersistFile, reason = unknown exception");
 			return WriteStatus::IOError;
 		}
 	}
@@ -131,7 +160,19 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	bool SpriteDiskCache::TryGetPath(const OwnedSpriteKey& key, std::filesystem::path& path) const
 	{
 		std::string fileName;
-		if (!m_buildingsRoot.is_absolute() || !key.TryGetFileName(fileName)) return false;
+		if (!m_buildingsRoot.is_absolute())
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache path resolution failed, operation = ValidateCacheRoot, reason = configured root is not absolute");
+			return false;
+		}
+		if (!key.TryGetFileName(fileName))
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache path resolution failed, operation = ValidateSourceKey, sourceKeyBytes = %llu, reason = canonical key validation or encoded filename limit failed",
+				static_cast<unsigned long long>(key.Bytes().size()));
+			return false;
+		}
 		path = m_buildingsRoot / std::filesystem::path(std::wstring(fileName.begin(), fileName.end()));
 		return true;
 	}
@@ -141,10 +182,28 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	{
 		const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
 			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-		if (file == INVALID_HANDLE_VALUE) return ClassifyOpenFailure(GetLastError());
+		if (file == INVALID_HANDLE_VALUE)
+		{
+			const DWORD nativeError = GetLastError();
+			LoadResult result = ClassifyOpenFailure(nativeError);
+			if (result.Status != LoadStatus::Missing)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite cache read failed, operation = CreateFile, nativeError = %lu",
+					static_cast<unsigned long>(nativeError));
+			}
+			return result;
+		}
 		std::unique_ptr<void, decltype(&CloseHandle)> owner(file, &CloseHandle);
 		LARGE_INTEGER length{};
-		if (!GetFileSizeEx(file, &length)) return {LoadStatus::IOError, {}, GetLastError()};
+		if (!GetFileSizeEx(file, &length))
+		{
+			const DWORD nativeError = GetLastError();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, operation = GetFileSizeEx, nativeError = %lu",
+				static_cast<unsigned long>(nativeError));
+			return {LoadStatus::IOError, {}, nativeError};
+		}
 		if (length.QuadPart < LONGLONG(kHeaderBytes) ||
 			std::uint64_t(length.QuadPart) > kHeaderBytes + kMaximumPngBytes)
 		{
@@ -160,7 +219,11 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		DWORD read = 0;
 		if (!ReadFile(file, headerBytes.data(), DWORD(headerBytes.size()), &read, nullptr))
 		{
-			return {LoadStatus::IOError, {}, GetLastError()};
+			const DWORD nativeError = GetLastError();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, operation = ReadHeader, nativeError = %lu",
+				static_cast<unsigned long>(nativeError));
+			return {LoadStatus::IOError, {}, nativeError};
 		}
 		SpriteHeaderFields header;
 		if (read != headerBytes.size() || !DecodeHeader(headerBytes.data(), header) || !ValidateHeader(header) ||
@@ -177,7 +240,14 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	{
 		std::vector<std::uint8_t> png(pngBytes);
 		DWORD read = 0;
-		if (!ReadFile(file, png.data(), pngBytes, &read, nullptr)) return {LoadStatus::IOError, {}, GetLastError()};
+		if (!ReadFile(file, png.data(), pngBytes, &read, nullptr))
+		{
+			const DWORD nativeError = GetLastError();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, operation = ReadPngBytes, nativeError = %lu, expectedBytes = %u, actualBytes = %lu",
+				static_cast<unsigned long>(nativeError), pngBytes, static_cast<unsigned long>(read));
+			return {LoadStatus::IOError, {}, nativeError};
+		}
 		if (read != pngBytes) return {LoadStatus::Invalid, {}, 0};
 		std::vector<std::uint8_t> rgba;
 		const auto decoded = MiniMapLib::Utilities::Image::PngCodec::Decode(png, header.Width, header.Height, rgba);
@@ -349,11 +419,24 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	{
 		std::error_code error;
 		std::filesystem::create_directories(path.parent_path(), error);
-		if (error) return WriteStatus::IOError;
+		if (error)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache write failed, operation = CreateDirectories, filesystemError = %d, filesystemReason = %s",
+				error.value(), error.message().c_str());
+			return WriteStatus::IOError;
+		}
 		const auto temporary = std::filesystem::path(path.wstring() + L".tmp");
 		const HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr,
 			CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-		if (file == INVALID_HANDLE_VALUE) return WriteStatus::IOError;
+		if (file == INVALID_HANDLE_VALUE)
+		{
+			const DWORD nativeError = GetLastError();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache write failed, operation = CreateTemporaryFile, nativeError = %lu",
+				static_cast<unsigned long>(nativeError));
+			return WriteStatus::IOError;
+		}
 		if (!WriteAndClose(file, header, png))
 		{
 			CleanupTemporary(temporary);
@@ -363,6 +446,10 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		{
 			return WriteStatus::Persisted;
 		}
+		const DWORD nativeError = GetLastError();
+		MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+			"Building sprite cache write failed, operation = MoveFileEx, nativeError = %lu",
+			static_cast<unsigned long>(nativeError));
 		CleanupTemporary(temporary);
 		return WriteStatus::IOError;
 	}
@@ -377,12 +464,42 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		bool headerWritten = true;
 		if (header != nullptr)
 		{
-			headerWritten = WriteFile(file, header, DWORD(kHeaderBytes), &written, nullptr) && written == kHeaderBytes;
+			const BOOL writeSucceeded = WriteFile(file, header, DWORD(kHeaderBytes), &written, nullptr);
+			const DWORD nativeError = writeSucceeded ? ERROR_SUCCESS : GetLastError();
+			headerWritten = writeSucceeded && written == kHeaderBytes;
+			if (!headerWritten)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite cache write failed, operation = WriteHeader, nativeError = %lu, expectedBytes = %llu, actualBytes = %lu",
+					static_cast<unsigned long>(nativeError),
+					static_cast<unsigned long long>(kHeaderBytes), static_cast<unsigned long>(written));
+			}
 		}
 		written = 0;
-		const bool pngWritten = headerWritten && png.size() <= (std::numeric_limits<DWORD>::max)() &&
-			WriteFile(file, png.data(), DWORD(png.size()), &written, nullptr) && written == png.size();
-		const bool closed = CloseHandle(file) != FALSE;
+		bool pngWritten = headerWritten && png.size() <= (std::numeric_limits<DWORD>::max)();
+		DWORD pngError = ERROR_SUCCESS;
+		if (pngWritten)
+		{
+			const BOOL writeSucceeded = WriteFile(file, png.data(), DWORD(png.size()), &written, nullptr);
+			pngError = writeSucceeded ? ERROR_SUCCESS : GetLastError();
+			pngWritten = writeSucceeded && written == png.size();
+			if (!pngWritten)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite cache write failed, operation = WritePngBytes, nativeError = %lu, expectedBytes = %llu, actualBytes = %lu",
+					static_cast<unsigned long>(pngError),
+					static_cast<unsigned long long>(png.size()), static_cast<unsigned long>(written));
+			}
+		}
+		const BOOL closeSucceeded = CloseHandle(file);
+		const DWORD closeError = closeSucceeded ? ERROR_SUCCESS : GetLastError();
+		const bool closed = closeSucceeded != FALSE;
+		if (!closed)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache write failed, operation = CloseTemporaryFile, nativeError = %lu",
+				static_cast<unsigned long>(closeError));
+		}
 		return headerWritten && pngWritten && closed;
 	}
 
@@ -391,6 +508,12 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	{
 		std::error_code ignored;
 		std::filesystem::remove(temporary, ignored);
+		if (ignored)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite cache cleanup failed, operation = RemoveTemporaryFile, filesystemError = %d, filesystemReason = %s",
+				ignored.value(), ignored.message().c_str());
+		}
 	}
 
 	/** Encodes an unsigned integer in little-endian order. */

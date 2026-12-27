@@ -2,6 +2,7 @@
 #if defined(MINIMAP_BUILDING_PIPELINE)
 
 #include "BuildingGeometryPreparation.h"
+#include <MiniMapLib/Services/Log.h>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include "../BuildingMapPerformanceDiagnostics.h"
 #endif
@@ -353,6 +354,10 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 		triangleCount = 0;
 		if (!IsValidSectionRegion(sectionRegion))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite section clipping failed, operation = ValidateSectionRegion, x = %.17g, y = %.17g, width = %.17g, height = %.17g",
+				sectionRegion.xMapUnits, sectionRegion.yMapUnits,
+				sectionRegion.widthMapUnits, sectionRegion.heightMapUnits);
 			return false;
 		}
 		std::array<TexturedTriangleVertex, 8> polygon{};
@@ -381,12 +386,21 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 	{
 		if (!IsValidSectionRegion(sectionRegion) || inputCount > input.size())
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite section clipping failed, operation = ValidateClipInput, x = %.17g, y = %.17g, width = %.17g, height = %.17g, inputCount = %llu, inputCapacity = %llu",
+				sectionRegion.xMapUnits, sectionRegion.yMapUnits,
+				sectionRegion.widthMapUnits, sectionRegion.heightMapUnits,
+				static_cast<unsigned long long>(inputCount),
+				static_cast<unsigned long long>(input.size()));
 			return false;
 		}
 		for (std::size_t index = 0; index < inputCount; ++index)
 		{
 			if (!IsFiniteClipVertex(input[index]))
 			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite section clipping failed, operation = ValidateClipVertex, vertexIndex = %llu",
+					static_cast<unsigned long long>(index));
 				return false;
 			}
 		}
@@ -423,6 +437,10 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 		outputCount = 0;
 		if (inputCount > input.size())
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite section clipping failed, operation = ValidateBoundaryClipInput, boundary = %u, inputCount = %llu, inputCapacity = %llu",
+				static_cast<unsigned>(boundary), static_cast<unsigned long long>(inputCount),
+				static_cast<unsigned long long>(input.size()));
 			return false;
 		}
 		if (inputCount == 0)
@@ -441,11 +459,19 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 				if (!TryInterpolateSectionBoundaryVertex(previous, current, sectionRegion, boundary, intersection) ||
 					!TryAppendClipVertex(intersection, output, outputCount))
 				{
+					MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+						"Building sprite section clipping failed, operation = InterpolateOrAppendBoundaryVertex, boundary = %u, vertexIndex = %llu, outputCount = %llu",
+						static_cast<unsigned>(boundary), static_cast<unsigned long long>(index),
+						static_cast<unsigned long long>(outputCount));
 					return false;
 				}
 			}
 			if (currentInside && !TryAppendClipVertex(current, output, outputCount))
 			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building sprite section clipping failed, operation = AppendClipVertex, boundary = %u, vertexIndex = %llu, outputCount = %llu",
+					static_cast<unsigned>(boundary), static_cast<unsigned long long>(index),
+					static_cast<unsigned long long>(outputCount));
 				return false;
 			}
 			previous = current;

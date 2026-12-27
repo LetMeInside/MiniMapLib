@@ -205,12 +205,6 @@ namespace MiniMapLib::Services::Map::Terrain
             const auto now = std::chrono::steady_clock::now();
             std::lock_guard lock(_state->_diagnosticMutex);
             auto [entry, inserted] = _state->_reportedFailures.try_emplace(std::move(key));
-            const bool changed = !inserted && entry->second.Reason != reason;
-            if (!inserted && !changed && now - entry->second.LastReported < std::chrono::seconds(60))
-            {
-                ++entry->second.SuppressedCount;
-                return;
-            }
             const auto suppressed = entry->second.SuppressedCount;
             entry->second.Reason.assign(reason);
             entry->second.LastReported = now;
@@ -1369,8 +1363,17 @@ namespace MiniMapLib::Services::Map::Terrain
             ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
         if (!transient && cache.Status != CacheStatus::Stored)
         {
-            FailPrivateCaptureBatch("Completed capture persistence failed; cache status " +
-                std::to_string(static_cast<int>(cache.Status)) + ".", cache, image);
+            std::string persistenceFailure = "Completed capture persistence failed; cache status = ";
+            persistenceFailure.append(CacheStatusName(cache.Status));
+            if (cache.Error)
+            {
+                persistenceFailure.append(", filesystemError = ");
+                persistenceFailure.append(std::to_string(cache.Error.value()));
+                persistenceFailure.append(", filesystemReason = ");
+                persistenceFailure.append(cache.Error.message());
+            }
+            persistenceFailure.push_back('.');
+            FailPrivateCaptureBatch(std::move(persistenceFailure), cache, image);
             return;
         }
         Services::Logf( Services::Level::Info,

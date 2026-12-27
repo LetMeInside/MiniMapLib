@@ -10,6 +10,7 @@
 #undef max
 #endif
 #include "TerrainImageReadback.h"
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainImage.h>
 #include <MiniMapLib/Services/Map/Native/RHITextureAcquisition.h>
 #include <atomic>
@@ -150,13 +151,24 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 std::chrono::steady_clock::now() - submissionStart).count();
 #endif
         }
-        catch (...)
+        catch (const std::exception& exception)
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             submissionCallMs_ += std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - submissionStart).count();
 #endif
             // The callback may have been accepted: neither retry nor release uncertain native ownership.
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = SubmitRenderCommand, reason = %s, width = %u, height = %u",
+                exception.what(), state_->Width, state_->Height);
+            return Status::Failed;
+        }
+        catch (...)
+        {
+            // The callback may have been accepted: neither retry nor release uncertain native ownership.
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = SubmitRenderCommand, reason = unknown exception, width = %u, height = %u",
+                state_->Width, state_->Height);
             return Status::Failed;
         }
         return Status::Pending;
@@ -188,7 +200,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             {
                 auto& readback = state->Access.GpuReadback;
                 if (!readback.HasReadbackFence(readback.Context, state->Readback))
+                {
+                    MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                        "Terrain image readback failed, operation = HasReadbackFence, width = %u, height = %u",
+                        state->Width, state->Height);
                     state->Current.store(Status::Failed, std::memory_order_release);
+                }
                 else if (readback.IsReadbackReady(readback.Context, state->Readback))
                 {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -202,9 +219,20 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 }
             }
         }
+        catch (const std::exception& exception)
+        {
+            // Completion/unmapping may be uncertain; preserve native owners and report failure.
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = ExecuteRenderCommand, reason = %s, width = %u, height = %u",
+                exception.what(), state->Width, state->Height);
+            state->Current.store(Status::Failed, std::memory_order_release);
+        }
         catch (...)
         {
             // Completion/unmapping may be uncertain; preserve native owners and report failure.
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = ExecuteRenderCommand, reason = unknown exception, width = %u, height = %u",
+                state->Width, state->Height);
             state->Current.store(Status::Failed, std::memory_order_release);
         }
         state->Outstanding.store(false, std::memory_order_release);
@@ -229,14 +257,30 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (state->GpuCompletionAcknowledged.load(std::memory_order_acquire))
             return true;
         if (!state->Readback)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback retirement failed, operation = ValidateReadbackOwner");
             return false;
+        }
         auto& readback = state->Access.GpuReadback;
         if (!readback.HasReadbackFence(readback.Context, state->Readback))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback retirement failed, operation = HasReadbackFence");
             return false;
+        }
         if (!readback.FlushImmediate(readback.Context, commandList, 2, 0))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback retirement failed, operation = FlushImmediate, flushFlags = 2, waitFlags = 0");
             return false;
+        }
         if (!readback.WaitForGpuCopy(readback.Context, commandList, state->Readback))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback retirement failed, operation = WaitForGpuCopy");
             return false;
+        }
         state->GpuCompletionAcknowledged.store(true, std::memory_order_release);
         return true;
     }
@@ -255,6 +299,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription description{};
         if (!readback.GetTextureDescription(readback.Context, state->Texture.Texture, description))
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = GetTextureDescription, width = %u, height = %u",
+                state->Width, state->Height);
             Finish(state, Status::Failed);
             return;
         }
@@ -265,6 +312,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             description.Width != static_cast<std::int32_t>(state->Width) ||
             description.Height != static_cast<std::int32_t>(state->Height))
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = ValidateTextureDescription, observedFormat = %u, expectedFormat = %u, sampleCount = %u, width = %d, height = %d, expectedWidth = %u, expectedHeight = %u",
+                static_cast<unsigned>(description.PixelFormat), static_cast<unsigned>(expectedFormat),
+                description.SampleCount, description.Width, description.Height, state->Width, state->Height);
             Finish(state, Status::Failed);
             return;
         }
@@ -272,12 +323,20 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             readback.ReadbackStorageSize, readback.ReadbackStorageAlignment);
         if (!storage)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = AllocateReadbackStorage, storageSize = %llu, alignment = %llu",
+                static_cast<unsigned long long>(readback.ReadbackStorageSize),
+                static_cast<unsigned long long>(readback.ReadbackStorageAlignment));
             Finish(state, Status::Failed);
             return;
         }
         state->Readback = readback.ConstructReadback(readback.Context, storage);
         if (!state->Readback)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = ConstructReadback, storageSize = %llu, alignment = %llu",
+                static_cast<unsigned long long>(readback.ReadbackStorageSize),
+                static_cast<unsigned long long>(readback.ReadbackStorageAlignment));
             readback.Free(readback.Context, storage);
             Finish(state, Status::Failed);
             return;
@@ -316,6 +375,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         if (!mapped)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = LockReadback, width = %u, height = %u",
+                state->Width, state->Height);
             Finish(state, Status::Failed);
             return;
         }
@@ -323,6 +385,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         callStart = std::chrono::steady_clock::now();
 #endif
         const bool copied = CopyRows(state, mapped, pitch, height);
+        if (!copied)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image readback failed, operation = CopyRows, pitchPixels = %d, bufferHeight = %d, expectedWidth = %u, expectedHeight = %u, elementCount = %llu, floatDepth = %u",
+                pitch, height, state->Width, state->Height,
+                static_cast<unsigned long long>(state->ElementCount), state->FloatDepth ? 1u : 0u);
+        }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         state->RowCopyMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - callStart).count();

@@ -1,6 +1,7 @@
 // Implements shared typed Unreal GPU texture readback operations.
 #include <Unreal/GpuReadback/UnrealGpuReadbackAdapter.h>
 #include <Unreal/GpuReadback/ReadbackFenceAccessor.h>
+#include <MiniMapLib/Services/Log.h>
 #include <Stats/Stats.h>
 #include <Templates/Function.h>
 #include <cstdlib>
@@ -332,7 +333,14 @@ namespace MiniMapLib::Services::Map::Native
         {
             return nullptr;
         }
-        return std::malloc(size);
+        void* allocation = std::malloc(size);
+        if (!allocation)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap GPU readback storage allocation failed, operation = AllocateGpuReadbackStorage, requestedBytes = %zu, requestedAlignment = %u",
+                size, alignment);
+        }
+        return allocation;
     }
 
     /** Releases native readback storage through its paired CRT allocator. */

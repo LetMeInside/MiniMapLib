@@ -1,6 +1,7 @@
 // Implements the general-purpose PNG utility with private WIC and COM dependencies.
 #if defined(MINIMAP_BUILDING_PIPELINE)
 #include <MiniMapLib/Utilities/Image/PngCodec.h>
+#include <MiniMapLib/Services/Log.h>
 
 #include <windows.h>
 #include <objbase.h>
@@ -180,9 +181,22 @@ namespace MiniMapLib::Utilities::Image::Private
 		std::vector<std::uint8_t>& rgba)
 	{
 		const std::size_t bytes = std::size_t(width) * height * 4;
-		if (bytes > 64u * 1024u * 1024u || bytes > (std::numeric_limits<UINT>::max)()) return false;
+		if (bytes > 64u * 1024u * 1024u || bytes > (std::numeric_limits<UINT>::max)())
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"PNG decode failed, operation = ValidateDecodedPixelBuffer, width = %u, height = %u, byteCount = %llu",
+				width, height, static_cast<unsigned long long>(bytes));
+			return false;
+		}
 		std::vector<std::uint8_t> decoded(bytes);
-		if (FAILED(converter->CopyPixels(nullptr, width * 4, UINT(bytes), decoded.data()))) return false;
+		const HRESULT copyResult = converter->CopyPixels(nullptr, width * 4, UINT(bytes), decoded.data());
+		if (FAILED(copyResult))
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"PNG decode failed, operation = IWICFormatConverter::CopyPixels, nativeResult = 0x%08lX, width = %u, height = %u",
+				static_cast<unsigned long>(copyResult), width, height);
+			return false;
+		}
 		rgba.swap(decoded);
 		return true;
 	}
@@ -238,12 +252,40 @@ namespace MiniMapLib::Utilities::Image::Private
 	{
 		STATSTG info{};
 		LARGE_INTEGER start{};
-		if (FAILED(stream->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart ||
-			info.cbSize.QuadPart > 128u * 1024u * 1024u ||
-			FAILED(stream->Seek(start, STREAM_SEEK_SET, nullptr))) return false;
+		const HRESULT statResult = stream->Stat(&info, STATFLAG_NONAME);
+		if (FAILED(statResult))
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"PNG stream extraction failed, operation = IStream::Stat, nativeResult = 0x%08lX",
+				static_cast<unsigned long>(statResult));
+			return false;
+		}
+		if (!info.cbSize.QuadPart || info.cbSize.QuadPart > 128u * 1024u * 1024u)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"PNG stream extraction failed, operation = ValidateEncodedSize, byteCount = %llu",
+				static_cast<unsigned long long>(info.cbSize.QuadPart));
+			return false;
+		}
+		const HRESULT seekResult = stream->Seek(start, STREAM_SEEK_SET, nullptr);
+		if (FAILED(seekResult))
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"PNG stream extraction failed, operation = IStream::Seek, nativeResult = 0x%08lX",
+				static_cast<unsigned long>(seekResult));
+			return false;
+		}
 		std::vector<std::uint8_t> encoded(std::size_t(info.cbSize.QuadPart));
 		ULONG read = 0;
-		if (FAILED(stream->Read(encoded.data(), ULONG(encoded.size()), &read)) || read != encoded.size()) return false;
+		const HRESULT readResult = stream->Read(encoded.data(), ULONG(encoded.size()), &read);
+		if (FAILED(readResult) || read != encoded.size())
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"PNG stream extraction failed, operation = IStream::Read, nativeResult = 0x%08lX, expectedBytes = %llu, actualBytes = %lu",
+				static_cast<unsigned long>(readResult),
+				static_cast<unsigned long long>(encoded.size()), static_cast<unsigned long>(read));
+			return false;
+		}
 		png.swap(encoded);
 		return true;
 	}

@@ -2,6 +2,7 @@
 #if defined(MINIMAP_BUILDING_PIPELINE)
 
 #include "BuildingVisuals.h"
+#include <MiniMapLib/Services/Log.h>
 
 #include "../Cache/ProcessedSpritePayload.h"
 
@@ -138,6 +139,9 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 		BuildingVisualsContributorOutcome outcome;
 		outcome.ContributorIndex = index;
 		outcome.FailureStage = BuildingVisualsFailureStage::SpriteGeometry;
+		MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+			"Building section visual preparation failed, operation = ValidatePreparedSpriteInput, contributorIndex = %llu, failureStage = SpriteGeometry",
+			static_cast<unsigned long long>(index));
 		MarkIncompleteOnFailure(context.result_, outcome);
 		(overlay ? context.result_.OverlayLastSprites : context.result_.OrdinarySprites).push_back(outcome);
 		(overlay ? cursor.OverlaySpriteIndex : cursor.OrdinarySpriteIndex)++;
@@ -224,6 +228,28 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 		{
 			cursor.PendingOutcome.FailureStage = BuildingVisualsFailureStage::DestinationSubmission;
 		}
+		if (cursor.PendingOutcome.FailureStage != BuildingVisualsFailureStage::None ||
+			(cursor.PendingOutcome.Submission != ImageSubmission::Submitted &&
+				cursor.PendingOutcome.Submission != ImageSubmission::Culled))
+		{
+			constexpr const char* submissionNames[] = {
+				"Submitted", "Unavailable", "InvalidInput", "Culled", "Rejected"};
+			constexpr const char* failureStageNames[] = {
+				"None", "SpriteGeometry", "DestinationSubmission", "OccluderGeometry", "SplineSampling",
+				"SurfacePreparation", "Occlusion", "AppearanceValidation", "SurfaceSubmission"};
+			const auto submissionIndex = static_cast<std::size_t>(cursor.PendingOutcome.Submission);
+			const auto failureStageIndex = static_cast<std::size_t>(cursor.PendingOutcome.FailureStage);
+			const char* submissionStatus = submissionIndex < sizeof(submissionNames) / sizeof(submissionNames[0])
+				? submissionNames[submissionIndex]
+				: "Unknown";
+			const char* failureStage = failureStageIndex < sizeof(failureStageNames) / sizeof(failureStageNames[0])
+				? failureStageNames[failureStageIndex]
+				: "Unknown";
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building section visual submission failed, operation = StepSubmitImage, contributorIndex = %llu, submissionStatus = %s, failureStage = %s",
+				static_cast<unsigned long long>(cursor.PendingOutcome.ContributorIndex),
+				submissionStatus, failureStage);
+		}
 		MarkIncompleteOnFailure(context.result_, cursor.PendingOutcome);
 		(overlay ? context.result_.OverlayLastSprites : context.result_.OrdinarySprites).push_back(cursor.PendingOutcome);
 		(overlay ? cursor.OverlaySpriteIndex : cursor.OrdinarySpriteIndex)++;
@@ -292,6 +318,10 @@ namespace MiniMapLib::Services::Map::Buildings::Visuals
 			source = FindPreparedSurfaceSource(prepared, resourceScene, cursor);
 			if (source == nullptr)
 			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building section visual preparation failed, operation = ResolvePreparedSplineSource, contributorIndex = %llu, surfaceIndex = %llu, reason = descriptor correspondence invalid",
+					static_cast<unsigned long long>(prepared.SourceDescriptorIndex),
+					static_cast<unsigned long long>(prepared.SurfaceIndex));
 				return FailPreparedSplineSource(prepared, context, cursor, result);
 			}
 		}

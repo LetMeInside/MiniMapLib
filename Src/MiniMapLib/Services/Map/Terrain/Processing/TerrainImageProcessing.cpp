@@ -1,5 +1,6 @@
 // Runs the existing terrain pixel conversion, encoding, cache persistence and optional export off the game thread.
 #include "TerrainImageProcessing.h"
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Terrain/Processing/TerrainBc1Codec.h>
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainFileCache.h>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -444,13 +445,27 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
             !TerrainImage::CalculateByteCount(width, height, definition.OutputEncoding) ||
             captureWidth < width || captureHeight < height || captureWidth % width || captureHeight % height ||
             captureWidth / width != captureHeight / height)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image processing failed, operation = ValidateCapturePixelLayout, width = %u, height = %u, captureWidth = %u, captureHeight = %u, capturePixelsAvailable = %u",
+                width, height, captureWidth, captureHeight, job.CapturePixels ? 1u : 0u);
             return false;
+        }
         const auto sourcePixels = static_cast<std::size_t>(captureWidth) * captureHeight;
         if (sourcePixels > (std::numeric_limits<std::size_t>::max)() / 4u ||
             job.CapturePixelCount != sourcePixels * 4u ||
             (definition.IsolateFloorBySceneDepth && (!job.SceneDepthPixels ||
                 job.SceneDepthPixelCount != sourcePixels || !definition.CaptureBounds.IsValid())))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image processing failed, operation = ValidateCapturePixelStorage, expectedSourcePixelCount = %llu, actualCaptureElementCount = %llu, sceneDepthRequired = %u, sceneDepthAvailable = %u, sceneDepthPixelCount = %llu",
+                static_cast<unsigned long long>(sourcePixels),
+                static_cast<unsigned long long>(job.CapturePixelCount),
+                definition.IsolateFloorBySceneDepth ? 1u : 0u,
+                job.SceneDepthPixels ? 1u : 0u,
+                static_cast<unsigned long long>(job.SceneDepthPixelCount));
             return false;
+        }
         ratio = captureWidth / width;
         channels = definition.OutputEncoding == TerrainImage::Encoding::Rgba8 ? 4u : 3u;
         return true;
@@ -640,12 +655,21 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
             return true;
         if (!registration.IsValid() || width == 0 || height == 0 ||
             static_cast<std::size_t>(width) > (std::numeric_limits<std::size_t>::max)() / height)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image processing failed, operation = ValidateInclusionRegistration, width = %u, height = %u, registrationValid = %u",
+                width, height, registration.IsValid() ? 1u : 0u);
             return false;
+        }
         spans.clear();
         for (const auto& box : boxes)
         {
             if (!box.IsValid())
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image processing failed, operation = ValidateInclusionBox, reason = invalid box geometry");
                 return false;
+            }
             if (!MarkInclusionBox(box, registration, width, height, spans))
                 return false;
         }
@@ -728,7 +752,12 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
                 box.Center.Y + sine * localX + cosine * localY};
             const auto image = registration.WorldToImage(world);
             if (!image)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image processing failed, operation = ConvertInclusionBoxCorner, cornerIndex = %u, worldX = %.17g, worldY = %.17g, registrationValid = %u",
+                    corner, world.X, world.Y, registration.IsValid() ? 1u : 0u);
                 return false;
+            }
             corners[corner] = *image;
         }
         return true;
@@ -764,7 +793,12 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
             const double fraction = (scanV - first.Y) / (second.Y - first.Y);
             const double intersectionU = (1.0 - fraction) * first.X + fraction * second.X;
             if (!std::isfinite(intersectionU))
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image processing failed, operation = CalculateInclusionScanlineIntersection, row = %u, intersectionU = %.17g, scanV = %.17g",
+                    y, intersectionU, scanV);
                 return false;
+            }
             leftU = (std::min)(leftU, intersectionU);
             rightU = (std::max)(rightU, intersectionU);
             intersects = true;
@@ -845,7 +879,12 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
         {
             constexpr auto dimension = TerrainImage::ChunkDimension;
             if (!TerrainBc1Codec::EncodeRgb(pixels, dimension, dimension, dimension * 3u, chunks.EncodedBc1))
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image processing failed, operation = EncodeBc1Chunk, chunkIndex = %llu, dimension = %u",
+                    static_cast<unsigned long long>(index), dimension);
                 return false;
+            }
             payload = chunks.EncodedBc1;
             if (TerrainBc1Codec::IsOpaqueBlack(payload)) return true;
         }
@@ -902,8 +941,17 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
             result.Cache = job.FileCache->StorePage(job.CacheIdentity, *result.Image, nullptr, job.StoreAdmission.get());
 #endif
         }
+        catch (const std::exception& exception)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image persistence failed, operation = StorePage, reason = %s",
+                exception.what());
+            result.Cache = {TerrainService::CacheStatus::WriteFailure};
+        }
         catch (...)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image persistence failed, operation = StorePage, reason = unknown exception");
             result.Cache = {TerrainService::CacheStatus::WriteFailure};
         }
     }

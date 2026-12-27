@@ -282,9 +282,19 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 return true;
             }
         }
+        catch (const std::exception& exception)
+        {
+            // Native owners stay attached to this operation even when setup is interrupted.
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = PrepareCapture, sourceId = %s, reason = %s",
+                definition_.Source.SourceId.c_str(), exception.what());
+        }
         catch (...)
         {
             // Native owners stay attached to this operation even when setup is interrupted.
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = PrepareCapture, sourceId = %s, reason = unknown exception",
+                definition_.Source.SourceId.c_str());
         }
         reason_ = "Native terrain capture setup failed; retirement is required.";
         RequestRetirement();
@@ -313,6 +323,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!TerrainImageReadback::InitializeNativeCapture(_readbackAccess))
         {
             reason_ = "Native capture GPU configuration is unavailable for Niagara preparation.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = InitializeNiagaraPreparationReadback, sourceId = %s, reason = %s",
+                definition_.Source.SourceId.c_str(), reason_.c_str());
             RequestRetirement();
             return false;
         }
@@ -459,9 +472,20 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             else if (status_ == Status::ReadingBack || status_ == Status::ReadingBackDepth)
                 AdvanceReadback();
         }
+        catch (const std::exception& exception)
+        {
+            reason_ = "Terrain capture/readback/encoding failed; retirement is required.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = Advance, sourceId = %s, reason = %s",
+                definition_.Source.SourceId.c_str(), exception.what());
+            RequestRetirement();
+        }
         catch (...)
         {
             reason_ = "Terrain capture/readback/encoding failed; retirement is required.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = Advance, sourceId = %s, reason = unknown exception",
+                definition_.Source.SourceId.c_str());
             RequestRetirement();
         }
         advancing_ = false;
@@ -518,6 +542,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             if (!TerrainImageReadback::InitializeNativeCapture(_readbackAccess))
             {
                 reason_ = "Native capture GPU configuration is unavailable.";
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image capture failed, operation = InitializeCaptureReadback, sourceId = %s, reason = GPU configuration unavailable",
+                    definition_.Source.SourceId.c_str());
                 RequestRetirement();
                 return;
             }
@@ -554,6 +581,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             definition_.CaptureWidthPixels, definition_.CaptureHeightPixels))
         {
             reason_ = "Native terrain render-target readback could not start.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = StartColorReadback, sourceId = %s, width = %u, height = %u",
+                definition_.Source.SourceId.c_str(), definition_.CaptureWidthPixels,
+                definition_.CaptureHeightPixels);
             RequestRetirement();
             return;
         }
@@ -593,10 +624,20 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     bool TerrainImageCapture::SubmitNormalView(bool includeDepth)
     {
         if (!_readbackAccess.GetTargetResource)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = ValidateGetTargetResourceBinding, sourceId = %s",
+                definition_.Source.SourceId.c_str());
             return false;
+        }
         void* renderTargetResource = _readbackAccess.GetTargetResource(_readbackAccess.Context, target_);
         if (!renderTargetResource)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = AcquireColorRenderTargetResource, sourceId = %s",
+                definition_.Source.SourceId.c_str());
             return false;
+        }
         MiniMapLib::Native::NativeOrthographicRenderRequest request{};
         request.Width = definition_.CaptureWidthPixels;
         request.Height = definition_.CaptureHeightPixels;
@@ -635,11 +676,23 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             request.DepthTargetResource = _readbackAccess.GetTargetResource(
                 _readbackAccess.Context, depthTarget_);
             if (!request.DepthTargetResource)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image capture failed, operation = AcquireDepthRenderTargetResource, sourceId = %s",
+                    definition_.Source.SourceId.c_str());
                 return false;
+            }
             depthConversionReceipt_.store(0, std::memory_order_release);
         }
-        return _bindings.NativeRenderer.Submit(world_.GetOpaque(), component_.GetOpaque(),
-            renderTargetResource, request);
+        if (!_bindings.NativeRenderer.Submit(world_.GetOpaque(), component_.GetOpaque(),
+            renderTargetResource, request))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = NativeOrthographicRendererSubmit, sourceId = %s, includeDepth = %u",
+                definition_.Source.SourceId.c_str(), includeDepth ? 1u : 0u);
+            return false;
+        }
+        return true;
     }
 
     /** Transfers owned pixels only after GPU completion and native readback retirement. */
@@ -676,6 +729,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             if (!depthPixels || processingDepthPixelCount_ == 0)
             {
                 reason_ = "Terrain float-depth readback completed without owned CPU pixels.";
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image capture failed, operation = TakeDepthPixels, sourceId = %s, pixelBufferAvailable = %u, pixelCount = %llu",
+                    definition_.Source.SourceId.c_str(), depthPixels ? 1u : 0u,
+                    static_cast<unsigned long long>(processingDepthPixelCount_));
                 RequestRetirement();
                 return;
             }
@@ -687,6 +744,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             if (!colorPixels || processingPixelCount_ == 0)
             {
                 reason_ = "Terrain HDR readback completed without owned CPU pixels.";
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image capture failed, operation = TakeColorPixels, sourceId = %s, pixelBufferAvailable = %u, pixelCount = %llu",
+                    definition_.Source.SourceId.c_str(), colorPixels ? 1u : 0u,
+                    static_cast<unsigned long long>(processingPixelCount_));
                 RequestRetirement();
                 return;
             }
@@ -703,6 +764,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!readback_.Reset(preserveGpuCompletionAcknowledgement))
         {
             reason_ = "Terrain render-target readback retirement was not acknowledged.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = ResetReadback, sourceId = %s, preserveGpuCompletionAcknowledgement = %u",
+                definition_.Source.SourceId.c_str(), preserveGpuCompletionAcknowledgement ? 1u : 0u);
             RequestRetirement();
             return;
         }
@@ -729,9 +793,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Reads float device depth after the final color submission's renderer fence completed. */
     void TerrainImageCapture::StartDepthReadback()
     {
-        if (depthConversionReceipt_.load(std::memory_order_acquire) != 1)
+        const auto depthConversionReceipt = depthConversionReceipt_.load(std::memory_order_acquire);
+        if (depthConversionReceipt != 1)
         {
             reason_ = "Required same-submission terrain depth conversion is unavailable.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = ValidateDepthConversionReceipt, sourceId = %s, receipt = %u, expectedReceipt = 1",
+                definition_.Source.SourceId.c_str(), static_cast<unsigned>(depthConversionReceipt));
             RequestRetirement();
             return;
         }
@@ -742,6 +810,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             definition_.CaptureWidthPixels, definition_.CaptureHeightPixels, true, false))
         {
             reason_ = "Native same-submission terrain depth readback could not start.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture failed, operation = StartDepthReadback, sourceId = %s, width = %u, height = %u",
+                definition_.Source.SourceId.c_str(), definition_.CaptureWidthPixels,
+                definition_.CaptureHeightPixels);
             RequestRetirement();
             return;
         }
@@ -835,21 +907,41 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             if (!DrainCaptureRenderWork())
             {
                 if (reason_.empty())
+                {
                     reason_ = "Synchronous terrain render/readback completion was not acknowledged.";
+                    MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                        "Terrain image capture retirement failed, operation = DrainCaptureRenderWork, sourceId = %s",
+                        definition_.Source.SourceId.c_str());
+                }
             }
             else if (!FinishSynchronousRetirement())
             {
                 if (reason_.empty())
+                {
                     reason_ = "Synchronous terrain scene cleanup was not acknowledged.";
+                    MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                        "Terrain image capture retirement failed, operation = FinishSynchronousRetirement, sourceId = %s",
+                        definition_.Source.SourceId.c_str());
+                }
             }
             else
             {
                 retired = true;
             }
         }
+        catch (const std::exception& exception)
+        {
+            reason_ = "Synchronous terrain capture retirement failed; native ownership remains retained.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture retirement failed, operation = RetireSynchronously, sourceId = %s, reason = %s",
+                definition_.Source.SourceId.c_str(), exception.what());
+        }
         catch (...)
         {
             reason_ = "Synchronous terrain capture retirement failed; native ownership remains retained.";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain image capture retirement failed, operation = RetireSynchronously, sourceId = %s, reason = unknown exception",
+                definition_.Source.SourceId.c_str());
         }
         advancing_ = false;
         return retired && status_ == Status::Retired;
@@ -944,6 +1036,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             if (!actorDestroyed_)
             {
                 reason_ = "Capture actor destruction failed; native ownership remains retained.";
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain image capture retirement failed, operation = DestroyCaptureActor, sourceId = %s",
+                    definition_.Source.SourceId.c_str());
                 return;
             }
         }

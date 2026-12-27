@@ -402,12 +402,33 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		if (upload != MiniMapLib::Services::UploadState::Complete || !candidate.IsValidated() ||
 			!uploadedSize || uploadedSize->width != size.width || uploadedSize->height != size.height)
 		{
+			const bool configuredFailure = upload == MiniMapLib::Services::UploadState::Rejected ||
+				upload == MiniMapLib::Services::UploadState::OwnershipUncertain ||
+				(upload == MiniMapLib::Services::UploadState::Complete &&
+					(!candidate.IsValidated() || !uploadedSize || uploadedSize->width != size.width ||
+						uploadedSize->height != size.height));
+			if (configuredFailure)
+			{
+			const char* uploadStatus = upload == MiniMapLib::Services::UploadState::OwnershipUncertain
+				? "ownershipUncertain"
+				: upload == MiniMapLib::Services::UploadState::Unavailable ? "unavailable" :
+					upload == MiniMapLib::Services::UploadState::Rejected ? "rejected" : "invalidReceipt";
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building atlas white texture creation failed, operation = UploadRGBA, uploadStatus = %s, expectedWidth = %u, expectedHeight = %u, actualWidth = %u, actualHeight = %u, receiptValidated = %u",
+				uploadStatus, size.width, size.height, uploadedSize ? uploadedSize->width : 0u,
+				uploadedSize ? uploadedSize->height : 0u, candidate.IsValidated() ? 1u : 0u);
+			}
 			bool releaseUncertain = false;
 			if (candidate.HasRecord() && upload != MiniMapLib::Services::UploadState::OwnershipUncertain)
 			{
 				const auto release = textures_->Release(candidate);
 				releaseUncertain = release != MiniMapLib::Services::ReleaseState::Empty &&
 					release != MiniMapLib::Services::ReleaseState::Returned;
+				if (release == MiniMapLib::Services::ReleaseState::OwnershipUncertain)
+				{
+					MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+						"Building atlas white texture cleanup failed, operation = Release, releaseStatus = ownershipUncertain");
+				}
 			}
 			if (upload == MiniMapLib::Services::UploadState::OwnershipUncertain || releaseUncertain)
 			{
@@ -771,19 +792,22 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 					ownershipUncertain_ = true;
 					retired->OwnershipUncertain = true;
 				}
-				if (retired->_reportedFailure != result)
+				if (result == MiniMapLib::Services::ReleaseState::OwnershipUncertain)
 				{
-					const char* releaseStatus = result == MiniMapLib::Services::ReleaseState::OwnershipUncertain
-						? "ownershipUncertain" : "unavailableRetained";
 					const auto size = retired->Owner.Size();
-					if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
-					{
-						MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
-							"Building atlas texture retirement failed, width = %u, height = %u, releaseStatus = %s",
-							size ? size->width : 0u, size ? size->height : 0u, releaseStatus);
-					}
-					retired->_reportedFailure = result;
+					const char* previousReleaseStatus =
+						retired->_reportedFailure == MiniMapLib::Services::ReleaseState::OwnershipUncertain
+							? "ownershipUncertain"
+							: retired->_reportedFailure == MiniMapLib::Services::ReleaseState::UnavailableRetained
+								? "unavailableRetained"
+								: retired->_reportedFailure == MiniMapLib::Services::ReleaseState::Returned
+									? "returned" : "empty";
+					MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
+						"Building atlas texture retirement failed, operation = Release, width = %u, height = %u, releaseStatus = ownershipUncertain, previousReleaseStatus = %s",
+						size ? size->width : 0u, size ? size->height : 0u,
+						previousReleaseStatus);
 				}
+				retired->_reportedFailure = result;
 				++retired;
 			}
 		}

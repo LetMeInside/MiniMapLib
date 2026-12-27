@@ -2,6 +2,7 @@
 #if defined(_WIN32)
 
 #include "CacheRoot.h"
+#include "MiniMapLib/Services/Log.h"
 
 #include <algorithm>
 #include <cstring>
@@ -546,7 +547,16 @@ namespace MiniMapLib::Services::CacheRoot
     /** Adds one raw byte range to BCrypt's current SHA-256 stream. */
     bool CacheRoot::HashBytes(void* hash, const void* data, std::uint32_t size)
     {
-        return BCryptHashData(hash, const_cast<PUCHAR>(static_cast<const std::uint8_t*>(data)), size, 0) >= 0;
+        const NTSTATUS status = BCryptHashData(
+            hash, const_cast<PUCHAR>(static_cast<const std::uint8_t*>(data)), size, 0);
+        if (status < 0)
+        {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = AppendVersionResourceHashData, nativeStatus = 0x%08lX, byteCount = %lu",
+                static_cast<unsigned long>(status), static_cast<unsigned long>(size));
+            return false;
+        }
+        return true;
     }
 
     /** Adds one integer as four little-endian bytes to the historical hash stream. */
@@ -561,8 +571,15 @@ namespace MiniMapLib::Services::CacheRoot
     /** Adds one named/numeric resource identity and exact VERSIONINFO bytes to the hash. */
     bool CacheRoot::HashVersionResource(void* hash, const VersionResource& resource)
     {
-        if (resource.Name.size() > UINT32_MAX / sizeof(wchar_t) ||
-            !HashNumber(hash, resource.Named ? 1 : 0) || !HashNumber(hash, resource.Id) ||
+        if (resource.Name.size() > UINT32_MAX / sizeof(wchar_t))
+        {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = ValidateVersionResourceNameLength, actualNameCharacters = %llu, maximumNameCharacters = %llu, reason = resource name exceeds 32 bit hash framing",
+                static_cast<unsigned long long>(resource.Name.size()),
+                static_cast<unsigned long long>(UINT32_MAX / sizeof(wchar_t)));
+            return false;
+        }
+        if (!HashNumber(hash, resource.Named ? 1 : 0) || !HashNumber(hash, resource.Id) ||
             !HashNumber(hash, static_cast<std::uint32_t>(resource.Name.size())))
         {
             return false;
@@ -603,6 +620,8 @@ namespace MiniMapLib::Services::CacheRoot
             if (previous.Named == current.Named && previous.Id == current.Id &&
                 previous.Name == current.Name && previous.Language == current.Language)
             {
+                Logf(Level::Error,
+                    "MiniMap CacheRoot executable fingerprint failed, operation = ValidateVersionResourceIdentities, reason = duplicate resource name and language identity");
                 return false;
             }
         }
@@ -618,17 +637,38 @@ namespace MiniMapLib::Services::CacheRoot
         }
         BCRYPT_ALG_HANDLE algorithm = nullptr;
         BCRYPT_HASH_HANDLE hash = nullptr;
-        if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0 ||
-            BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) < 0)
+        const NTSTATUS openStatus = BCryptOpenAlgorithmProvider(
+            &algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+        if (openStatus < 0)
         {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = OpenSha256Provider, nativeStatus = 0x%08lX",
+                static_cast<unsigned long>(openStatus));
             if (algorithm != nullptr)
             {
                 BCryptCloseAlgorithmProvider(algorithm, 0);
             }
             return false;
         }
+        const NTSTATUS createStatus = BCryptCreateHash(
+            algorithm, &hash, nullptr, 0, nullptr, 0, 0);
+        if (createStatus < 0)
+        {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = CreateSha256Hash, nativeStatus = 0x%08lX",
+                static_cast<unsigned long>(createStatus));
+            BCryptCloseAlgorithmProvider(algorithm, 0);
+            return false;
+        }
         constexpr char domain[] = "MiniMap VERSIONINFO";
-        bool success = resources.size() <= UINT32_MAX && HashBytes(hash, domain, sizeof(domain)) &&
+        bool success = resources.size() <= UINT32_MAX;
+        if (!success)
+        {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = ValidateVersionResourceCount, actualCount = %llu, reason = count exceeds hash format limit",
+                static_cast<unsigned long long>(resources.size()));
+        }
+        success = success && HashBytes(hash, domain, sizeof(domain)) &&
             HashNumber(hash, static_cast<std::uint32_t>(resources.size()));
         for (const auto& resource : resources)
         {
@@ -640,7 +680,15 @@ namespace MiniMapLib::Services::CacheRoot
         }
         if (success)
         {
-            success = BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) >= 0;
+            const NTSTATUS finishStatus = BCryptFinishHash(
+                hash, digest.data(), static_cast<ULONG>(digest.size()), 0);
+            success = finishStatus >= 0;
+            if (!success)
+            {
+                Logf(Level::Error,
+                    "MiniMap CacheRoot executable fingerprint failed, operation = FinishSha256Hash, nativeStatus = 0x%08lX",
+                    static_cast<unsigned long>(finishStatus));
+            }
         }
         BCryptDestroyHash(hash);
         BCryptCloseAlgorithmProvider(algorithm, 0);
@@ -655,23 +703,57 @@ namespace MiniMapLib::Services::CacheRoot
         std::filesystem::path executable;
         if (!MakeExtendedPath(executablePath, executable))
         {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = NormalizeExecutablePath, reason = extended path normalization failed");
             return false;
         }
         const HANDLE file = CreateFileW(executable.c_str(), GENERIC_READ, FILE_SHARE_READ,
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
         {
+            const DWORD nativeError = GetLastError();
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = OpenExecutable, nativeError = %lu",
+                static_cast<unsigned long>(nativeError));
             return false;
         }
         LARGE_INTEGER length{};
-        const bool sized = GetFileSizeEx(file, &length) && length.QuadPart > 0 &&
+        const BOOL sizeQuerySucceeded = GetFileSizeEx(file, &length);
+        const DWORD sizeQueryError = sizeQuerySucceeded ? ERROR_SUCCESS : GetLastError();
+        const bool sized = sizeQuerySucceeded && length.QuadPart > 0 &&
             static_cast<std::uint64_t>(length.QuadPart) <= SIZE_MAX;
+        if (!sizeQuerySucceeded)
+        {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = QueryExecutableSize, nativeError = %lu",
+                static_cast<unsigned long>(sizeQueryError));
+        }
+        else if (!sized)
+        {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = ValidateExecutableSize, actualBytes = %lld, reason = size must be positive and addressable",
+                static_cast<long long>(length.QuadPart));
+        }
         const HANDLE mapping = sized ? CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr) : nullptr;
+        const DWORD mappingError = sized && mapping == nullptr ? GetLastError() : ERROR_SUCCESS;
         const auto* data = mapping != nullptr
             ? static_cast<const std::uint8_t*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0))
             : nullptr;
+        const DWORD viewError = mapping != nullptr && data == nullptr ? GetLastError() : ERROR_SUCCESS;
         if (data == nullptr)
         {
+            if (sized && mapping == nullptr)
+            {
+                Logf(Level::Error,
+                    "MiniMap CacheRoot executable fingerprint failed, operation = CreateReadOnlyMapping, nativeError = %lu",
+                    static_cast<unsigned long>(mappingError));
+            }
+            else if (mapping != nullptr)
+            {
+                Logf(Level::Error,
+                    "MiniMap CacheRoot executable fingerprint failed, operation = MapExecutableView, nativeError = %lu",
+                    static_cast<unsigned long>(viewError));
+            }
             if (mapping != nullptr)
             {
                 CloseHandle(mapping);
@@ -684,11 +766,21 @@ namespace MiniMapLib::Services::CacheRoot
         try
         {
             std::vector<VersionResource> resources;
-            success = ReadVersionResources(data, static_cast<std::size_t>(length.QuadPart), resources) &&
-                HashVersionResources(resources, output);
+            success = ReadVersionResources(data, static_cast<std::size_t>(length.QuadPart), resources);
+            if (!success)
+            {
+                Logf(Level::Error,
+                    "MiniMap CacheRoot executable fingerprint failed, operation = ReadVersionResources, reason = executable version resources could not be read or validated");
+            }
+            else
+            {
+                success = HashVersionResources(resources, output);
+            }
         }
         catch (...)
         {
+            Logf(Level::Error,
+                "MiniMap CacheRoot executable fingerprint failed, operation = CalculateExecutableFingerprint, reason = unknown exception");
             success = false;
         }
         UnmapViewOfFile(data);

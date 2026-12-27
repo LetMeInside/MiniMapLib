@@ -8,6 +8,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include <MiniMapLib/Services/Log.h>
 #include <limits>
 #include <exception>
 
@@ -55,6 +56,25 @@ struct UnrealPackageLoadRequest::State final
         _result = nativeResult == EAsyncLoadingResult::Canceled
             ? PackageLoadResult::Cancelled
             : (succeeded ? PackageLoadResult::Succeeded : PackageLoadResult::Failed);
+        if (_result == PackageLoadResult::Failed)
+        {
+            const char* nativeResultName = nativeResult == EAsyncLoadingResult::Succeeded
+                ? "Succeeded" : nativeResult == EAsyncLoadingResult::Canceled ? "Canceled" : "Other";
+            const char* failureOperation = nativeResult != EAsyncLoadingResult::Succeeded
+                ? "native asynchronous package load" : !package ? "callback package resolution" :
+                packageName != _destinationName ? "callback package identity validation" :
+                !_world.Get() ? "FindObject<UWorld> in callback package" : "package completion validation";
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap private world package load completion failed, operation = %s, nativeResult = %s, nativeResultValue = %u, expectedNameIndex = %u, expectedNameNumber = %u, callbackNameIndex = %u, callbackNameNumber = %u, packagePresent = %s, worldPresent = %s",
+                failureOperation,
+                nativeResultName,
+                static_cast<unsigned int>(nativeResult),
+                static_cast<unsigned int>(_destinationName.GetComparisonIndex().ToUnstableInt()),
+                static_cast<unsigned int>(_destinationName.GetNumber()),
+                static_cast<unsigned int>(packageName.GetComparisonIndex().ToUnstableInt()),
+                static_cast<unsigned int>(packageName.GetNumber()),
+                package ? "true" : "false", _world.Get() ? "true" : "false");
+        }
         _completed = true;
     }
 };
@@ -90,6 +110,10 @@ bool UnrealPackageLoadRequest::Submit(std::int32_t sourceComparisonIndex, std::u
     FPackagePath sourcePath;
     if (!FPackagePath::TryFromPackageName(sourceName, sourcePath))
     {
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package load submission failed, operation = TryFromPackageName, sourceNameIndex = %u, sourceNameNumber = %u",
+            static_cast<unsigned int>(sourceName.GetComparisonIndex().ToUnstableInt()),
+            static_cast<unsigned int>(sourceName.GetNumber()));
         return false;
     }
 
@@ -107,6 +131,10 @@ bool UnrealPackageLoadRequest::Submit(std::int32_t sourceComparisonIndex, std::u
     {
         _state->_result = PackageLoadResult::Failed;
         _state->_completed = true;
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package load submission failed, operation = LoadPackageAsync, requestId = %d, destinationNameIndex = %u, destinationNameNumber = %u",
+            _requestId, static_cast<unsigned int>(destinationName.GetComparisonIndex().ToUnstableInt()),
+            static_cast<unsigned int>(destinationName.GetNumber()));
     }
     return _requestId > 0;
 }

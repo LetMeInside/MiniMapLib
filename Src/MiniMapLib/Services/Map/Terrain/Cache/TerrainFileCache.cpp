@@ -1,5 +1,6 @@
 // Implements the single terrain cache IO owner; root identity and invalidation policy remain application-owned.
 #include "TerrainFileCache.h"
+#include <MiniMapLib/Services/Log.h>
 #include "TerrainCacheRecord.h"
 #include <windows.h>
 #include <cerrno>
@@ -227,7 +228,25 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
             std::filesystem::path directory;
             std::error_code directoryError;
             const Status status = GetDirectory(directory, directoryError);
-            if (status != Status::Hit) return {status, directoryError};
+            if (status != Status::Hit)
+            {
+                if (status != Status::Unavailable || directoryError)
+                {
+                    if (directoryError)
+                    {
+                        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                            "Terrain cache page persistence failed, operation = ResolveCacheDirectory, status = %u, filesystemError = %d, filesystemErrorAvailable = 1, filesystemReason = %s",
+                            static_cast<unsigned>(status), directoryError.value(), directoryError.message().c_str());
+                    }
+                    else
+                    {
+                        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                            "Terrain cache page persistence failed, operation = ResolveCacheDirectory, status = %u, filesystemError = unavailable, filesystemErrorAvailable = 0, filesystemReason = unavailable",
+                            static_cast<unsigned>(status));
+                    }
+                }
+                return {status, directoryError};
+            }
             std::filesystem::path file;
             if (!GetFilePath(directory, key.Page, file)) return {Status::InvalidInput};
             // The first successful claim starts the complete-page store under file exclusion.
@@ -262,12 +281,49 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         if (!stream)
         {
-            return {Status::OpenFailure, std::error_code(errno, std::generic_category())};
+            const int openErrno = errno;
+            const std::error_code error(openErrno, std::generic_category());
+            if (openErrno != 0)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain cache page persistence failed, operation = OpenTemporaryFile, nativeError = %d, nativeErrorAvailable = 1, filesystemReason = %s",
+                    error.value(), error.message().c_str());
+            }
+            else
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain cache page persistence failed, operation = OpenTemporaryFile, nativeError = unavailable, nativeErrorAvailable = 0, filesystemReason = unavailable");
+            }
+            return {Status::OpenFailure, error};
         }
 
         errno = 0;
         const bool written = TerrainCacheRecord::Write(stream, metadata, image);
+        const int writeErrno = errno;
+        const bool writeStreamGood = static_cast<bool>(stream);
         stream.close();
+        const int resultErrno = errno;
+        DWORD moveError = ERROR_SUCCESS;
+        if (!written)
+        {
+            if (writeErrno != 0)
+            {
+                const std::error_code error(writeErrno, std::generic_category());
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain cache page persistence failed, operation = WriteTemporaryFile, nativeError = %d, nativeErrorAvailable = 1, filesystemReason = %s",
+                    error.value(), error.message().c_str());
+            }
+            else
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain cache page persistence failed, operation = WriteTemporaryFile, nativeError = unavailable, nativeErrorAvailable = 0");
+            }
+        }
+        if (writeStreamGood && !stream)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain cache page persistence failed, operation = CloseTemporaryFile, nativeError = unavailable, nativeErrorAvailable = 0, observedStreamFailure = 1");
+        }
 
         if (written && stream)
         {
@@ -276,16 +332,20 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
             {
                 return {Status::Stored};
             }
+            moveError = GetLastError();
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Terrain cache page persistence failed, operation = MoveFileEx, nativeError = %lu",
+                static_cast<unsigned long>(moveError));
         }
 
         std::error_code writeError;
         if (written && stream)
         {
-            writeError = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+            writeError = std::error_code(static_cast<int>(moveError), std::system_category());
         }
-        else if (errno != 0)
+        else if (resultErrno != 0)
         {
-            writeError = std::error_code(errno, std::generic_category());
+            writeError = std::error_code(resultErrno, std::generic_category());
         }
 
         std::error_code removeError;

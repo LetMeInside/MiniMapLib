@@ -2,6 +2,7 @@
 
 // Implements service-owned Sections and image residency, viewport source selection, image-change routing, and scheduler lifecycle delegation.
 #include "BuildingMapService.h"
+#include <MiniMapLib/Services/Log.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1769,6 +1770,11 @@ namespace MiniMapLib::Services::Map::Buildings
 		const auto viewportEntry = viewportsByHandle_.find(viewportHandle);
 		if (viewportEntry == viewportsByHandle_.end() || viewportEntry->second->buildingCollector_ == nullptr)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building viewport grid update failed, operation = ResolveViewportCollector, viewportHandle = %llu, viewportFound = %u, collectorAvailable = %u",
+				static_cast<unsigned long long>(viewportHandle),
+				viewportEntry != viewportsByHandle_.end() ? 1u : 0u,
+				viewportEntry != viewportsByHandle_.end() && viewportEntry->second->buildingCollector_ != nullptr ? 1u : 0u);
 			return false;
 		}
 		const double sectionSize = sectionSizeMapUnits_;
@@ -1784,6 +1790,11 @@ namespace MiniMapLib::Services::Map::Buildings
 			width <= 0.0 || height <= 0.0 ||
 			left + width != right || top + height != bottom)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building viewport grid update failed, operation = ValidateGridRectangle, viewportHandle = %llu, firstGridX = %lld, firstGridY = %lld, endGridX = %lld, endGridY = %lld, left = %.17g, top = %.17g, right = %.17g, bottom = %.17g",
+				static_cast<unsigned long long>(viewportHandle), static_cast<long long>(firstGridX),
+				static_cast<long long>(firstGridY), static_cast<long long>(endGridX),
+				static_cast<long long>(endGridY), left, top, right, bottom);
 			return false;
 		}
 		const BuildingCollectionRegion collectionRegion{
@@ -1793,6 +1804,10 @@ namespace MiniMapLib::Services::Map::Buildings
 			height};
 		if (acquireBuildings && !viewportEntry->second->buildingCollector_->SetAcquisitionRegion(collectionRegion))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building viewport grid update failed, operation = SetAcquisitionRegion, viewportHandle = %llu, x = %.17g, y = %.17g, width = %.17g, height = %.17g",
+				static_cast<unsigned long long>(viewportHandle), collectionRegion.xMapUnits,
+				collectionRegion.yMapUnits, collectionRegion.widthMapUnits, collectionRegion.heightMapUnits);
 			return false;
 		}
 		const BuildingMapViewport::GridRange previousRange = viewportEntry->second->gridRange_;
@@ -1817,6 +1832,14 @@ namespace MiniMapLib::Services::Map::Buildings
 					endGridY,
 					viewportEntry->second->RenderSectionImages()))
 			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building viewport grid update failed, operation = ChangeViewportDemand, viewportHandle = %llu, previousFirstGridX = %lld, previousFirstGridY = %lld, previousEndGridX = %lld, previousEndGridY = %lld, requestedFirstGridX = %lld, requestedFirstGridY = %lld, requestedEndGridX = %lld, requestedEndGridY = %lld, coordinatorAvailable = %u",
+					static_cast<unsigned long long>(viewportHandle),
+					static_cast<long long>(previousRange.firstX), static_cast<long long>(previousRange.firstY),
+					static_cast<long long>(previousRange.endX), static_cast<long long>(previousRange.endY),
+					static_cast<long long>(firstGridX), static_cast<long long>(firstGridY),
+					static_cast<long long>(endGridX), static_cast<long long>(endGridY),
+					sectionSchedulingCoordinator_ != nullptr ? 1u : 0u);
 				viewportEntry->second->gridRange_ = previousRange;
 				return false;
 			}

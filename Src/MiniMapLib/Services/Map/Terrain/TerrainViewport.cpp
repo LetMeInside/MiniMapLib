@@ -1,6 +1,7 @@
 // Implements generic multi-image BC1/RGBA8 presentation using existing texture receipts and canvas contracts.
 // BC1 decoding is temporary; backend resource retirement remains entirely with the supplied ledger.
 #include "TerrainViewport.h"
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Textures.h>
 #include "Processing/TerrainBc1Codec.h"
 #include <algorithm>
@@ -239,6 +240,10 @@ namespace MiniMapLib::Services::Map::Terrain
 #endif
             if (!Processing::TerrainBc1Codec::Decode(uploadPixels, dimension, dimension, decodedPixels, true))
             {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain viewport upload failed, operation = DecodeBc1Chunk, regionId = %s, generation = %llu, chunkIndex = %llu, imageWidth = %u, imageHeight = %u",
+                    regionId.c_str(), static_cast<unsigned long long>(context.RequestGeneration),
+                    static_cast<unsigned long long>(chunkIndex), image->GetWidthPixels(), image->GetHeightPixels());
                 slot->UploadAttempted = true;
                 RetirePresentations(slot->Staged);
                 return UploadResult::Rejected;
@@ -345,7 +350,13 @@ namespace MiniMapLib::Services::Map::Terrain
             const double x = state_->view_.X + local->X * state_->view_.Width;
             const double y = state_->view_.Y + local->Y * state_->view_.Height;
             if (!std::isfinite(x) || !std::isfinite(y) || std::abs(x) > maximum || std::abs(y) > maximum)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Terrain viewport tile projection failed, operation = ValidateProjectedCoordinate, chunkIndex = %llu, cornerIndex = %llu, x = %.17g, y = %.17g, maximumFloatMagnitude = %.17g",
+                    static_cast<unsigned long long>(presentation.ChunkIndex),
+                    static_cast<unsigned long long>(index), x, y, maximum);
                 return false;
+            }
             positions[index] = {static_cast<float>(x), static_cast<float>(y)};
         }
         return true;

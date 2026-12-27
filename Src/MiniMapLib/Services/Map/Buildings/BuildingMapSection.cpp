@@ -3,6 +3,7 @@
 // Implements Section identity, private completed-image storage, and
 // Section-owned rendering state and context.
 #include "BuildingMapSection.h"
+#include <MiniMapLib/Services/Log.h>
 
 #include <MiniMapLib/Services/Map/Buildings/Visuals/BuildingVisualsContext.h>
 #include <MiniMapLib/Services/Map/Buildings/Visuals/PreparedBuildingGeometry.h>
@@ -144,6 +145,16 @@ namespace MiniMapLib::Services::Map::Buildings
 		if (preparingScene_ == nullptr || preparingScene_->sourceContentHash_ != sourceContentHash ||
 			!preparingScene_->IsComplete())
 		{
+			const bool preparingSceneAvailable = preparingScene_ != nullptr;
+			const bool sourceHashMatches = preparingSceneAvailable &&
+				preparingScene_->sourceContentHash_ == sourceContentHash;
+			const bool geometryComplete = sourceHashMatches && preparingScene_->IsComplete();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building Section scene promotion failed, operation = CompletePreparingScene, gridX = %lld, gridY = %lld, expectedSourceHash = %llu, preparingSceneAvailable = %u, observedSourceHash = %llu, sourceHashMatches = %u, geometryComplete = %u",
+				static_cast<long long>(gridX_), static_cast<long long>(gridY_),
+				static_cast<unsigned long long>(sourceContentHash), preparingSceneAvailable ? 1u : 0u,
+				static_cast<unsigned long long>(preparingSceneAvailable ? preparingScene_->sourceContentHash_ : 0),
+				sourceHashMatches ? 1u : 0u, geometryComplete ? 1u : 0u);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			Visuals::SectionFailureDetails failure{"scene promotion", "PreparingScene absent"};
 			if (preparingScene_ != nullptr)

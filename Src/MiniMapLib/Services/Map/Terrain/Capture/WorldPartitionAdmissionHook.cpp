@@ -2,6 +2,7 @@
 // Its game-thread serialization follows subsystem collection creation, not a general hook-drain abstraction.
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionHook.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/WorldPartitionAdmissionScope.h>
+#include <MiniMapLib/Services/Log.h>
 #include <cstdlib>
 #include <exception>
 
@@ -97,8 +98,18 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         {
             installation = _backend.Install(_backend.Context, detour);
         }
+        catch (const std::exception& exception)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "World Partition admission hook installation failed, operation = BackendInstall, target = %llu, reason = %s",
+                static_cast<unsigned long long>(target), exception.what());
+            return RejectInstall(rejectionReason, "hook-backend-threw-during-installation");
+        }
         catch (...)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "World Partition admission hook installation failed, operation = BackendInstall, target = %llu, reason = unknown exception",
+                static_cast<unsigned long long>(target));
             return RejectInstall(rejectionReason, "hook-backend-threw-during-installation");
         }
         _hookHandle = installation.Handle;
@@ -112,7 +123,14 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _installationActiveOrUncertain = false;
         const auto* installationFailure = FindInstallFailureReason(installation, _hookHandle);
         if (installationFailure)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "World Partition admission hook installation failed, operation = BackendInstall, target = %llu, hookHandle = %llu, installState = %u, statusSucceeded = %u, reason = %s",
+                static_cast<unsigned long long>(target), static_cast<unsigned long long>(_hookHandle),
+                static_cast<unsigned>(installation.State), installation.StatusSucceeded ? 1u : 0u,
+                installationFailure);
             return RejectInstall(rejectionReason, installationFailure);
+        }
         if (!_originalValidated)
         {
             const bool stopped = Stop();
@@ -134,6 +152,10 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const auto removal = _backend.Remove(_backend.Context, _hookHandle);
         if (!removal.StatusSucceeded || !removal.RequestReturned)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "World Partition admission hook removal failed, operation = BackendRemove, hookHandle = %llu, statusSucceeded = %u, requestReturned = %u",
+                static_cast<unsigned long long>(_hookHandle), removal.StatusSucceeded ? 1u : 0u,
+                removal.RequestReturned ? 1u : 0u);
             _ownershipUncertain = true;
             return false;
         }

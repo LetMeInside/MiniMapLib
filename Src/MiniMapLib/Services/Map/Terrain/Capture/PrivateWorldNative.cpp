@@ -1,5 +1,6 @@
 // Owns private-world policy while delegating native observations and traversal to the consumer.
 #include "PrivateWorldNative.h"
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateStreamingDefinition.h>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <utility>
@@ -464,7 +465,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!metadata.GridName.IsValid() || !metadata.CellBounds.Valid || !metadata.StreamingBounds.Valid ||
             !std::isfinite(metadata.CellSize) || metadata.CellSize <= 0.0 ||
             !std::isfinite(metadata.LoadingRange) || metadata.LoadingRange < 0.0)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private World Partition grid metadata rejected, operation = ValidateRuntimeGridCellMetadata, gridNameValid = %u, cellBoundsValid = %u, streamingBoundsValid = %u, cellSize = %.17g, loadingRange = %.17g",
+                metadata.GridName.IsValid() ? 1u : 0u, metadata.CellBounds.Valid ? 1u : 0u,
+                metadata.StreamingBounds.Valid ? 1u : 0u, metadata.CellSize, metadata.LoadingRange);
             return false;
+        }
         const ITerrainDataProvider::Bounds cellBounds{
             {metadata.CellBounds.Minimum[0], metadata.CellBounds.Minimum[1], metadata.CellBounds.Minimum[2]},
             {metadata.CellBounds.Maximum[0], metadata.CellBounds.Maximum[1], metadata.CellBounds.Maximum[2]}};
@@ -474,7 +481,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             {metadata.StreamingBounds.Maximum[0], metadata.StreamingBounds.Maximum[1],
                 metadata.StreamingBounds.Maximum[2]}};
         if (!cellBounds.IsValid() || !streamingBounds.IsValid())
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private World Partition grid metadata rejected, operation = ValidateConvertedGridBounds, cellBoundsValid = %u, streamingBoundsValid = %u",
+                cellBounds.IsValid() ? 1u : 0u, streamingBounds.IsValid() ? 1u : 0u);
             return false;
+        }
         const auto& resolutionFootprintBounds = *traversal.ResolutionFootprintBounds;
         if (cellBounds.Minimum.X >= resolutionFootprintBounds.Maximum.X ||
             resolutionFootprintBounds.Minimum.X >= cellBounds.Maximum.X ||

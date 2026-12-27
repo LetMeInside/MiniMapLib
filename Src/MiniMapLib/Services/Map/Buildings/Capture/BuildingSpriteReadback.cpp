@@ -12,9 +12,11 @@
 
 #include "BuildingSpriteReadback.h"
 #include "BuildingSpriteReadbackPixelRows.h"
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Native/RHITextureAcquisition.h>
 
 #include <atomic>
+#include <exception>
 
 namespace MiniMapLib::Services::Map::Buildings::Capture
 {
@@ -63,6 +65,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		gpuCompletionAcknowledged_ = false;
 		if (!InitializeNativeCapture(bindings))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = InitializeNativeCapture, discardOnly = %u",
+				discardOnly ? 1u : 0u);
 			return false;
 		}
 		try
@@ -76,9 +81,19 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 				state_->PackedPixels.reserve(256u * 256u * 4u);
 			}
 		}
+		catch (const std::exception& exception)
+		{
+			state_.reset();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = AllocateReadbackState, reason = %s",
+				exception.what());
+			return false;
+		}
 		catch (...)
 		{
 			state_.reset();
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = AllocateReadbackState, reason = unknown exception");
 			return false;
 		}
 		return true;
@@ -108,6 +123,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const BuildingSpriteReadbackBindings& bindings = state_->Bindings;
 		if (!bindings.IsComplete())
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = ValidateReadbackBindings");
 			state_->RenderTargetResource = nullptr;
 			state_->CommandOutstanding.store(false, std::memory_order_release);
 			state_->CallbackRetired.store(true, std::memory_order_release);
@@ -127,9 +144,19 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 				callbackState,
 				&BuildingSpriteReadback::ExecuteSubmittedReadbackCommand);
 		}
+		catch (const std::exception& exception)
+		{
+			// Acceptance is uncertain, so keep the outstanding state and every native owner.
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = SubmitRenderCommand, reason = %s",
+				exception.what());
+			return Status::Failed;
+		}
 		catch (...)
 		{
 			// Acceptance is uncertain, so keep the outstanding state and every native owner.
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = SubmitRenderCommand, reason = unknown exception");
 			return Status::Failed;
 		}
 		return Status::Pending;
@@ -150,6 +177,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		if (!state->Bindings.IsComplete())
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = ValidateReadbackBindingsInCallback");
 			state->Current.store(Status::Failed, std::memory_order_release);
 			RetireCallback(state);
 			return;
@@ -171,6 +200,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 					state->Bindings.Readback.Context, state->Readback))
 				{
 					// An absent fence cannot prove copy completion; retain both native owners in failed state.
+					MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+						"Building sprite readback failed, operation = HasReadbackFence, submissionState = Submitted");
 					state->Current.store(Status::Failed, std::memory_order_release);
 				}
 				else if (state->Bindings.Readback.IsReadbackReady(
@@ -190,8 +221,17 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 				}
 			}
 		}
+		catch (const std::exception& exception)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = ExecuteReadbackCommand, reason = %s",
+				exception.what());
+			state->Current.store(Status::Failed, std::memory_order_release);
+		}
 		catch (...)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = ExecuteReadbackCommand, reason = unknown exception");
 			state->Current.store(Status::Failed, std::memory_order_release);
 		}
 		RetireCallback(state);
@@ -243,6 +283,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			description.PixelFormat != MiniMapLib::Services::Map::Native::GpuReadbackTextureDescription::Format::Rgba16Float ||
 			description.SampleCount != 1 || description.Width != 256 || description.Height != 256)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = ValidateTextureDescription, pixelFormat = %u, sampleCount = %u, width = %d, height = %d",
+				static_cast<unsigned>(description.PixelFormat), description.SampleCount,
+				description.Width, description.Height);
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
 			state->Current.store(Status::Failed, std::memory_order_release);
@@ -252,6 +296,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			readback.ReadbackStorageSize, readback.ReadbackStorageAlignment);
 		if (!storage)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = AllocateReadbackStorage, storageSize = %llu, alignment = %llu",
+				static_cast<unsigned long long>(readback.ReadbackStorageSize),
+				static_cast<unsigned long long>(readback.ReadbackStorageAlignment));
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
 			state->Current.store(Status::Failed, std::memory_order_release);
@@ -260,6 +308,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		state->Readback = readback.ConstructReadback(readback.Context, storage);
 		if (!state->Readback)
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = ConstructReadback, storageSize = %llu, alignment = %llu",
+				static_cast<unsigned long long>(readback.ReadbackStorageSize),
+				static_cast<unsigned long long>(readback.ReadbackStorageAlignment));
 			readback.Free(readback.Context, storage);
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
@@ -295,13 +347,24 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		auto& readback = state->Bindings.Readback;
 		if (!state->Readback || !readback.HasReadbackFence(readback.Context, state->Readback))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback retirement failed, operation = ValidateReadbackFence, readbackAvailable = %u",
+				state->Readback ? 1u : 0u);
 			return false;
 		}
 		if (!readback.FlushImmediate(readback.Context, commandList, 2, 0))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback retirement failed, operation = FlushImmediate, flushFlags = 2, waitFlags = 0");
 			return false;
 		}
-		return readback.WaitForGpuCopy(readback.Context, commandList, state->Readback);
+		const bool waitSucceeded = readback.WaitForGpuCopy(readback.Context, commandList, state->Readback);
+		if (!waitSucceeded)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback retirement failed, operation = WaitForGpuCopy");
+		}
+		return waitSucceeded;
 	}
 
 	/** Locks completed staging data, validates row geometry, copies pixels, and unmaps before retirement. */
@@ -315,6 +378,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		if (!mapped)
 		{
 			// IsReady proved GPU copy completion; a null Lock result established that no mapping was acquired.
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = LockReadback, rowPitchPixels = %d, bufferHeight = %d",
+				rowPitchPixels, bufferHeight);
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);
 			state->Current.store(Status::Failed, std::memory_order_release);
@@ -322,6 +388,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		if (!CopyPackedRows(state, mapped, rowPitchPixels, bufferHeight))
 		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building sprite readback failed, operation = CopyPackedRows, rowPitchPixels = %d, bufferHeight = %d, expectedWidth = 256, expectedHeight = 256",
+				rowPitchPixels, bufferHeight);
 			state->Bindings.Readback.UnlockReadback(state->Bindings.Readback.Context, state->Readback);
 			RetireReadbackObjects(state);
 			state->ResourcesRetired.store(true, std::memory_order_release);

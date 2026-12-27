@@ -5,13 +5,12 @@
 #include "BuildingMapGpuViewportState.h"
 #include "BuildingMapService.h"
 #include "Cache/SpriteSourceManager.h"
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-#include "../../Log.h"
-#endif
+#include <MiniMapLib/Services/Log.h>
 
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 
 namespace MiniMapLib::Services::Map::Buildings
@@ -953,13 +952,63 @@ namespace MiniMapLib::Services::Map::Buildings
 							? Performance::Clock::now() : Performance::Clock::time_point{};
 						Performance::Timer canvasSubmission(!overlayLast && pass != nullptr
 							? &pass->OrdinaryCanvasSubmission : nullptr);
-						const bool submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+						bool submissionAccepted = false;
+						try
+						{
+							submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+						}
+						catch (const std::exception& exception)
+						{
+							MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+								"Building atlas canvas submission failed, operation = TexturedTriangles, reason = %s, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+								exception.what(), overlayLast ? 1u : 0u,
+								static_cast<unsigned long long>(vertices.size()),
+								static_cast<unsigned long long>(indices.size()));
+							throw;
+						}
+						catch (...)
+						{
+							MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+								"Building atlas canvas submission failed, operation = TexturedTriangles, reason = unknown exception, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+								overlayLast ? 1u : 0u,
+								static_cast<unsigned long long>(vertices.size()),
+								static_cast<unsigned long long>(indices.size()));
+							throw;
+						}
 						canvasSubmission.Finish();
 						if (!submissionAccepted)
 #else
-						if (!canvas.TexturedTriangles(layer, texture, vertices, indices))
+						bool submissionAccepted = false;
+						try
+						{
+							submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+						}
+						catch (const std::exception& exception)
+						{
+							MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+								"Building atlas canvas submission failed, operation = TexturedTriangles, reason = %s, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+								exception.what(), overlayLast ? 1u : 0u,
+								static_cast<unsigned long long>(vertices.size()),
+								static_cast<unsigned long long>(indices.size()));
+							throw;
+						}
+						catch (...)
+						{
+							MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+								"Building atlas canvas submission failed, operation = TexturedTriangles, reason = unknown exception, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+								overlayLast ? 1u : 0u,
+								static_cast<unsigned long long>(vertices.size()),
+								static_cast<unsigned long long>(indices.size()));
+							throw;
+						}
+						if (!submissionAccepted)
 #endif
 						{
+							MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+								"Building atlas canvas submission failed, operation = TexturedTriangles, reason = rejected, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+								overlayLast ? 1u : 0u,
+								static_cast<unsigned long long>(vertices.size()),
+								static_cast<unsigned long long>(indices.size()));
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 							if (pass != nullptr) ++pass->FailedSubmissions;
 #endif
@@ -1038,13 +1087,63 @@ namespace MiniMapLib::Services::Map::Buildings
 				? Performance::Clock::now() : Performance::Clock::time_point{};
 			Performance::Timer canvasSubmission(!overlayLast && pass != nullptr
 				? &pass->OrdinaryCanvasSubmission : nullptr);
-			const bool submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+			bool submissionAccepted = false;
+			try
+			{
+				submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+			}
+			catch (const std::exception& exception)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building atlas canvas submission failed, operation = TexturedTriangles, reason = %s, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+					exception.what(), overlayLast ? 1u : 0u,
+					static_cast<unsigned long long>(vertices.size()),
+					static_cast<unsigned long long>(indices.size()));
+				throw;
+			}
+			catch (...)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building atlas canvas submission failed, operation = TexturedTriangles, reason = unknown exception, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+					overlayLast ? 1u : 0u,
+					static_cast<unsigned long long>(vertices.size()),
+					static_cast<unsigned long long>(indices.size()));
+				throw;
+			}
 			canvasSubmission.Finish();
 			if (!submissionAccepted)
 #else
-			if (!canvas.TexturedTriangles(layer, texture, vertices, indices))
+			bool submissionAccepted = false;
+			try
+			{
+				submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+			}
+			catch (const std::exception& exception)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building atlas canvas submission failed, operation = TexturedTriangles, reason = %s, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+					exception.what(), overlayLast ? 1u : 0u,
+					static_cast<unsigned long long>(vertices.size()),
+					static_cast<unsigned long long>(indices.size()));
+				throw;
+			}
+			catch (...)
+			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building atlas canvas submission failed, operation = TexturedTriangles, reason = unknown exception, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+					overlayLast ? 1u : 0u,
+					static_cast<unsigned long long>(vertices.size()),
+					static_cast<unsigned long long>(indices.size()));
+				throw;
+			}
+			if (!submissionAccepted)
 #endif
 			{
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+					"Building atlas canvas submission failed, operation = TexturedTriangles, reason = rejected, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
+					overlayLast ? 1u : 0u,
+					static_cast<unsigned long long>(vertices.size()),
+					static_cast<unsigned long long>(indices.size()));
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 				if (pass != nullptr) ++pass->FailedSubmissions;
 #endif

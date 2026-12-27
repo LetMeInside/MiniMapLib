@@ -748,7 +748,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.PrivateWorld.Context);
         if (!_bindings.WorldPartitions.IsStreamingEnabled(
             _bindings.WorldPartitions.Context, partition_))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming initialization failed, operation = ValidatePartitionStreamingEnabled, generation = %llu",
+                static_cast<unsigned long long>(generation_));
             return false;
+        }
         _bindings.WorldPartitions.EnableServerStreaming(
             _bindings.WorldPartitions.Context, partition_);
         _bindings.WorldPartitions.EnableServerStreamingOut(
@@ -758,7 +763,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 residency_.AdditionalPrivateWorldSubsystemClasses, _bindings.Objects, _bindings.Worlds,
                 _bindings.Admission, _bindings.Runtime);
             if (!scope.IsOpen())
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private streaming initialization failed, operation = OpenWorldPartitionAdmissionScope, generation = %llu",
+                    static_cast<unsigned long long>(generation_));
                 return false;
+            }
             initialized_ = true;
             unregistered_ = false;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -768,14 +778,44 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
             _bindings.PrivateWorld.InitializeWorld(nativeContext, world_, 1u | (1u << 10));
         }
-        if (!ObservePrivateStreamingLevels() || !ValidateInitializedWorldGraph() ||
-            !ResolveAndRetainWorldPartitionSubsystem() || !ResolveAndRetainStreamingPolicy())
+        if (!ObservePrivateStreamingLevels())
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming initialization failed, operation = ObservePrivateStreamingLevels, generation = %llu",
+                static_cast<unsigned long long>(generation_));
             return false;
+        }
+        if (!ValidateInitializedWorldGraph())
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming initialization failed, operation = ValidateInitializedWorldGraph, generation = %llu",
+                static_cast<unsigned long long>(generation_));
+            return false;
+        }
+        if (!ResolveAndRetainWorldPartitionSubsystem())
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming initialization failed, operation = ResolveAndRetainWorldPartitionSubsystem, generation = %llu",
+                static_cast<unsigned long long>(generation_));
+            return false;
+        }
+        if (!ResolveAndRetainStreamingPolicy())
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming initialization failed, operation = ResolveAndRetainStreamingPolicy, generation = %llu",
+                static_cast<unsigned long long>(generation_));
+            return false;
+        }
         if (!_bindings.WorldPartitions.IsServerStreamingEnabled(
                 _bindings.WorldPartitions.Context, partition_) ||
             !_bindings.WorldPartitions.IsServerStreamingOutEnabled(
                 _bindings.WorldPartitions.Context, partition_))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming initialization failed, operation = ValidateServerStreamingModes, generation = %llu",
+                static_cast<unsigned long long>(generation_));
             return false;
+        }
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope componentUpdateTiming(
@@ -882,19 +922,35 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const auto manager = _bindings.WorldPartitions.GetDataLayerManager(
             _bindings.WorldPartitions.Context, partition_);
         const auto partitionObject = Native::ObjectHandleBase::FromOpaque(partition_.GetOpaque());
-        if (!manager || _bindings.Worlds.GetOuter(_bindings.Worlds.Context, manager) != partitionObject)
+        const auto managerOuter = manager ? _bindings.Worlds.GetOuter(_bindings.Worlds.Context, manager) :
+            Native::ObjectHandleBase{};
+        if (!manager || managerOuter != partitionObject)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming cell discovery failed, operation = ValidateDataLayerManager, managerAvailable = %u",
+                manager ? 1u : 0u);
             return false;
+        }
         std::vector<Native::NativeDataLayerIdentity> dataLayers;
         if (!_bindings.WorldPartitions.EnumerateDataLayers(
                 _bindings.WorldPartitions.Context, manager, dataLayers))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming cell discovery failed, operation = EnumerateDataLayers");
             return false;
+        }
         std::vector<StreamingName> effectiveDataLayers;
         for (const auto& layer : dataLayers)
         {
             if (!layer.Runtime)
                 continue;
             if (layer.Name.ComparisonIndex <= 0)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private streaming cell discovery failed, operation = ValidateRuntimeDataLayerName, comparisonIndex = %d, nameNumber = %u",
+                    layer.Name.ComparisonIndex, layer.Name.Number);
                 return false;
+            }
             effectiveDataLayers.push_back({layer.Name.ComparisonIndex, layer.Name.Number});
         }
         const auto levelStreamingPropertyName = PrivateStreamingDefinition::ResolveName(
@@ -902,24 +958,51 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const auto levelStreamingClassName = PrivateStreamingDefinition::ResolveName(
             "WorldPartitionLevelStreamingDynamic", _bindings.Names);
         if (!levelStreamingPropertyName || !levelStreamingClassName)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming cell discovery failed, operation = ResolveStreamingNames, propertyNameAvailable = %u, classNameAvailable = %u",
+                levelStreamingPropertyName ? 1u : 0u, levelStreamingClassName ? 1u : 0u);
             return false;
+        }
         const auto streamingPolicy = _bindings.WorldPartitions.GetStreamingPolicy(
             _bindings.WorldPartitions.Context, partition_);
         if (!streamingPolicy)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming cell discovery failed, operation = GetStreamingPolicy");
             return false;
+        }
         PrivateWorldNative::CellDiscoveryResult result;
         if (!native_.DiscoverRequiredCells(world_, streamingPolicy, residency_.StreamingBounds, definition_,
                 effectiveDataLayers, *levelStreamingPropertyName, *levelStreamingClassName, result))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming cell discovery failed, operation = QueryRuntimeCellCandidates, candidateCount = %llu, effectiveDataLayerCount = %llu",
+                static_cast<unsigned long long>(result.CandidateCount),
+                static_cast<unsigned long long>(effectiveDataLayers.size()));
             return false;
+        }
         for (const auto& cell : result.RequiredCells)
         {
             if (!definition_.AddRequiredCellIdentity(cell.SourcePackage, cell.PrivatePackage))
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private streaming cell discovery failed, operation = RetainRequiredCellIdentity, requiredCellCount = %llu",
+                    static_cast<unsigned long long>(result.RequiredCells.size()));
                 return false;
+            }
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         LogCellDiscovery(result, std::chrono::steady_clock::now() - discoveryStart);
 #endif
-        return !definition_.RequiredCells.empty();
+        if (definition_.RequiredCells.empty())
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming cell discovery failed, operation = ValidateRequiredCellSet, candidateCount = %llu, requiredCellCount = 0",
+                static_cast<unsigned long long>(result.CandidateCount));
+            return false;
+        }
+        return true;
     }
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -965,22 +1048,47 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const auto manager = _bindings.WorldPartitions.GetDataLayerManager(
             _bindings.WorldPartitions.Context, partition_);
         const auto partitionObject = Native::ObjectHandleBase::FromOpaque(partition_.GetOpaque());
-        if (!manager || _bindings.Worlds.GetOuter(_bindings.Worlds.Context, manager) != partitionObject)
+        const auto managerOuter = manager ? _bindings.Worlds.GetOuter(_bindings.Worlds.Context, manager) :
+            Native::ObjectHandleBase{};
+        if (!manager || managerOuter != partitionObject)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming Data Layer configuration failed, operation = ValidateDataLayerManager, managerAvailable = %u, partitionAvailable = %u, managerOuterMatchesPartition = %u",
+                manager ? 1u : 0u, partitionObject ? 1u : 0u,
+                manager && managerOuter == partitionObject ? 1u : 0u);
             return false;
+        }
         Retain(manager);
         for (const auto& requirement : definition_.DataLayers)
         {
             const auto layer = ResolveDataLayer(requirement);
-            if (!layer || !_bindings.WorldPartitions.IsPrivateRuntimeDataLayer(
-                    _bindings.WorldPartitions.Context, layer, world_))
+            if (!layer)
                 return false;
+            if (!_bindings.WorldPartitions.IsPrivateRuntimeDataLayer(
+                    _bindings.WorldPartitions.Context, layer, world_))
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private streaming Data Layer configuration failed, operation = ValidatePrivateRuntimeDataLayer, assetPackageComparisonIndex = %d, assetPackageNumber = %u, assetNameComparisonIndex = %d, assetNameNumber = %u, expectedState = %u",
+                    requirement.AssetPackage.ComparisonIndex, requirement.AssetPackage.Number,
+                    requirement.AssetName.ComparisonIndex, requirement.AssetName.Number,
+                    static_cast<unsigned>(requirement.State));
+                return false;
+            }
             Retain(layer);
             dataLayers_.push_back(layer);
             _bindings.WorldPartitions.SetDataLayerRuntimeState(_bindings.WorldPartitions.Context,
                 manager, layer, requirement.State, false);
-            if (_bindings.WorldPartitions.GetDataLayerEffectiveRuntimeState(
-                    _bindings.WorldPartitions.Context, manager, layer) != requirement.State)
+            const std::uint8_t observedState = _bindings.WorldPartitions.GetDataLayerEffectiveRuntimeState(
+                _bindings.WorldPartitions.Context, manager, layer);
+            if (observedState != requirement.State)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private streaming Data Layer configuration failed, operation = ValidateEffectiveRuntimeState, assetPackageComparisonIndex = %d, assetPackageNumber = %u, assetNameComparisonIndex = %d, assetNameNumber = %u, observedState = %u, expectedState = %u",
+                    requirement.AssetPackage.ComparisonIndex, requirement.AssetPackage.Number,
+                    requirement.AssetName.ComparisonIndex, requirement.AssetName.Number,
+                    static_cast<unsigned>(observedState), static_cast<unsigned>(requirement.State));
                 return false;
+            }
         }
         return true;
     }
@@ -2358,6 +2466,16 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::Fail(const char* reason)
     {
         reason_ = reason;
+        const bool discoveryFailure = reason != nullptr &&
+            std::strcmp(reason, "Native runtime cell discovery produced no valid exact-bounds residency set.") == 0;
+        const bool privateInitializationFailure = reason != nullptr &&
+            std::strcmp(reason, "Private initialization, effective modes or Data Layer validation failed.") == 0;
+        if (reason != nullptr && !discoveryFailure && !privateInitializationFailure)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private streaming operation failed, operation = Fail, reason = %s",
+                reason);
+        }
         RequestRetirement();
     }
 

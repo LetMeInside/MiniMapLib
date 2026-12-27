@@ -4,6 +4,7 @@
 #if defined(MINIMAPLIB_UNREAL_ADAPTER_EXTERNAL)
 #include <Unreal/Compatibility/PackageLoadUEConfiguration.h>
 #include <Unreal/PackageLoading/External/UnrealExternalPackageLoadRequest.h>
+#include <MiniMapLib/Services/Log.h>
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "Containers/Map.h"
@@ -74,6 +75,9 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         auto* map = State::GetMap();
         if (!map || _state->Owned || comparisonIndex <= 0)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap preload world type association failed, operation = Acquire, mapAvailable = %s, alreadyOwned = %s, comparisonIndex = %d, packageNumber = %u",
+                map ? "true" : "false", _state->Owned ? "true" : "false", comparisonIndex, number);
             return false;
         }
 
@@ -81,6 +85,9 @@ namespace MiniMapLib::Services::Map::Terrain::Native
             FNameEntryId::FromUnstableInt(comparisonIndex), number);
         if (map->Contains(destination))
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap preload world type association failed, operation = Acquire, reason = destination already has an association, destinationNameIndex = %d, destinationNameNumber = %u",
+                comparisonIndex, number);
             return false;
         }
 
