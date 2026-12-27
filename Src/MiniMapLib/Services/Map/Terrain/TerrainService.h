@@ -120,8 +120,8 @@ namespace MiniMapLib::Services::Map::Terrain
 
         /** Creates an inert service; constructs no provider and registers no runtime callbacks. */
         TerrainService();
-        /** Binds one logger for the complete service lifetime; another logger cannot replace it. */
-        bool SetLogger(Services::ILog& logger) noexcept;
+        /** Records that this service's logger-dependent initialization is complete. */
+        bool SetLogger() noexcept;
         /** Reports one actionable operational failure with stable bounded suppression. */
         void ReportOperationalFailure(std::string_view operation, std::string_view identity,
             std::string_view reason) const noexcept;
@@ -375,7 +375,7 @@ namespace MiniMapLib::Services::Map::Terrain
 
     private:
         friend class Acquisition::TerrainImageAcquisition;
-        /** Returns whether the one required consumer logger has been configured. */
+        /** Returns whether this Terrain service completed logger-dependent initialization. */
         bool HasLogger() const noexcept;
         /** Checks existing session, selected registration and delivery stamp before/after external operations. */
         bool IsRequestCurrent(const Acquisition::TerrainImageAcquisition& request) const noexcept;

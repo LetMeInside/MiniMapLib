@@ -162,7 +162,6 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		SpriteRequestQueue spriteRequestQueue_;
 		SpriteFeedbackQueue spriteFeedbackQueue_;
 		Capture::ICaptureExecutor* captureExecutor_ = nullptr;
-		MiniMapLib::Services::ILog* _logger = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		DiagnosticsSnapshot diagnostics_{};
 		std::chrono::steady_clock::time_point diagnosticsIntervalStart_{};

@@ -59,11 +59,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		bool TakeDiagnosticsSnapshot(DiagnosticsSnapshot& output) noexcept;
 #endif
 
-		/** Creates inert renderer state borrowing the required logger for its service lifetime. */
+		/** Creates inert renderer state from its immutable native bindings and capture density. */
 		explicit BuildingSpriteRenderer(
 			BuildingSpriteRendererBindings bindings,
-			double spriteCaptureDensityPixelsPerMapUnit,
-			MiniMapLib::Services::ILog& logger);
+			double spriteCaptureDensityPixelsPerMapUnit);
 		/** Does not perform native cleanup; lifecycle work is processed by the engine callback. */
 		~BuildingSpriteRenderer() = default;
 		/** Publishes one admission-validated immutable field contract before renderer construction. */
@@ -355,7 +354,6 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 #endif
 
 		BuildingSpriteRendererBindings _bindings{};
-		MiniMapLib::Services::ILog& _logger;
 		/** Invokes one validated host operation with the renderer's borrowed binding context. */
 		template<class Function, class... Arguments>
 		auto Invoke(Function function, Arguments&&... arguments) const

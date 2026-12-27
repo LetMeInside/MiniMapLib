@@ -144,7 +144,6 @@ namespace MiniMapLib::Services::Map::Terrain::Native
 {
     ExternalPackageLoadBindings UnrealExternalPackageLoadRequest::_nativeBindings{};
     ExternalPackageLoadHostAccess UnrealExternalPackageLoadRequest::_hostAccess{};
-    MiniMapLib::Services::ILog* UnrealExternalPackageLoadRequest::_logger = nullptr;
     bool UnrealExternalPackageLoadRequest::_configured = false;
 
     /** Carries callback-owned state only; it never captures the operation or a TerrainService pointer. */
@@ -199,22 +198,24 @@ namespace MiniMapLib::Services::Map::Terrain::Native
 
     /** Installs one immutable set of qualified native facts and host callbacks for process lifetime. */
     bool UnrealExternalPackageLoadRequest::Configure(const ExternalPackageLoadBindings& bindings,
-        const ExternalPackageLoadHostAccess& hostAccess, MiniMapLib::Services::ILog& logger)
+        const ExternalPackageLoadHostAccess& hostAccess)
     {
         if (!bindings.IsComplete() || !hostAccess.IsComplete())
+        {
+            return false;
+        }
+        if (!MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
         {
             return false;
         }
 
         if (_configured)
         {
-            return _nativeBindings.IsEquivalentTo(bindings) && _hostAccess.IsEquivalentTo(hostAccess) &&
-                _logger == &logger;
+            return _nativeBindings.IsEquivalentTo(bindings) && _hostAccess.IsEquivalentTo(hostAccess);
         }
 
         _nativeBindings = bindings;
         _hostAccess = hostAccess;
-        _logger = &logger;
         _configured = true;
         return true;
     }
@@ -339,7 +340,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
                 const auto retired = std::chrono::steady_clock::now();
                 using Milliseconds = std::chrono::duration<double, std::milli>;
                 const auto& host = RequireHostAccess();
-                MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Info,
+                MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                     "MiniMap: terrain root timing request=%d submitToCallbackMs=%.2f callbackToDelegateRetirementMs=%.2f",
                     _requestId, Milliseconds(_state->CallbackStart - _state->SubmissionStart).count(),
                     Milliseconds(retired - _state->CallbackStart).count());

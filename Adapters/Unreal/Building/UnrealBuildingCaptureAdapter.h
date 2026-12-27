@@ -14,9 +14,8 @@ namespace MiniMapLib::Adapters::Unreal::Building
     class UnrealBuildingCaptureAdapter final
     {
     public:
-        /** Creates complete bindings, retains the consumer logger, and reports the first rejection. */
-        static std::unique_ptr<UnrealBuildingCaptureAdapter> Create(Services::ILog& logger,
-            std::string& failureReason);
+        /** Creates complete bindings and reports the first rejection. */
+        static std::unique_ptr<UnrealBuildingCaptureAdapter> Create(std::string& failureReason);
 
         /** Borrows the binding table while this adapter owner remains alive. */
         const Services::Map::Buildings::Capture::BuildingSpriteRendererBindings& GetBindings() const noexcept;
@@ -35,7 +34,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
         struct State;
 
         /** Creates one stable context and complete native callback bindings. */
-        explicit UnrealBuildingCaptureAdapter(Services::ILog& logger);
+        explicit UnrealBuildingCaptureAdapter();
 
         /** Resolves one ordinary native property offset by class and property name. */
         static bool ResolvePropertyOffset(void* classType, const wchar_t* propertyName,

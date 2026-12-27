@@ -184,8 +184,8 @@ namespace MiniMapLib::Services::Map::Buildings
 			Capture::BuildingSpriteRendererBindings captureBindings,
 			MiniMapLib::Services::ITextureBackend* textures,
 			bool (*atlasExportEnabled)());
-		/** Creates dependent components with the mandatory Library logger before service admission. */
-		bool Initialize(MiniMapLib::Services::ILog& logger) noexcept;
+		/** Creates the existing dependent components before service admission. */
+		bool Initialize() noexcept;
 		using SectionCoordinate = std::pair<std::int64_t, std::int64_t>;
 		/** Performs the existing service timing advancement after renderer lifecycle progression. */
 		void OnGameTick(float engineDeltaSeconds) noexcept;
@@ -503,7 +503,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		Capture::BuildingSpriteRendererBindings _captureBindings{};
 		MiniMapLib::Services::ITextureBackend* _textures = nullptr;
 		std::filesystem::path _buildingsCacheDirectory;
-		MiniMapLib::Services::ILog* _log = nullptr;
+		bool _initialized = false;
 		std::unique_ptr<Cache::SpriteSourceManager> spriteSourceManager_;
 		std::unique_ptr<Capture::BuildingSpriteRenderer> _captureRenderer;
 		std::unique_ptr<Scheduling::SectionSchedulingCoordinator> sectionSchedulingCoordinator_;

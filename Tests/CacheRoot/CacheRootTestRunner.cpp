@@ -29,6 +29,7 @@ CacheRootTestRunner::CacheRootTestRunner(const std::filesystem::path& workRoot,
     : _workRoot(workRoot), _primaryExecutable(primaryExecutable),
       _alternateExecutable(alternateExecutable), _resultPath(resultPath)
 {
+    _loggerRegistration.Acquire(*this);
 }
 
 /** Dispatches the suite or one half of the two-process restart test. */
@@ -68,6 +69,7 @@ int CacheRootTestRunner::Run(int argumentCount, wchar_t** arguments)
 /** Runs all deterministic regression cases and emits explicit outcome totals. */
 int CacheRootTestRunner::RunSuite()
 {
+    RecordCase("central logger registration ownership", TestLoggerRegistration());
     RecordCase("cold initialization", TestColdInitialization());
     RecordCase("warm initialization", TestWarmInitialization());
     RecordCase("incorrect metadata size", TestMetadataRejection("incorrect-size", MetadataMutation::IncorrectSize));
@@ -103,6 +105,27 @@ int CacheRootTestRunner::RunSuite()
     }
     std::cout << "SUMMARY PASS=" << _passed << " FAIL=" << _failed << " SKIP=" << _skipped << "\n";
     return _failed == 0 ? 0 : 1;
+}
+
+/** Verifies shared ownership and clears the registration before recreating it. */
+bool CacheRootTestRunner::TestLoggerRegistration()
+{
+    MiniMapLib::Services::LoggerRegistration overlappingRegistration;
+    const bool sameLoggerAccepted = overlappingRegistration.Acquire(*this);
+    CacheRootTestRunner conflictingRunner({}, {}, {}, {});
+    const bool conflictingLoggerRejected = !conflictingRunner._loggerRegistration.IsRegistered();
+    const bool sharedLoggerPreserved =
+        MiniMapLib::Services::LoggerRegistration::GetRegisteredLogger() == this;
+    overlappingRegistration.Release();
+    const bool firstReleasePreservedRegistration =
+        MiniMapLib::Services::LoggerRegistration::GetRegisteredLogger() == this;
+    _loggerRegistration.Release();
+    const bool finalReleaseClearedRegistration =
+        !MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger();
+    const bool sequentialRegistrationAccepted = _loggerRegistration.Acquire(*this);
+    return sameLoggerAccepted && conflictingLoggerRejected && sharedLoggerPreserved &&
+        firstReleasePreservedRegistration && finalReleaseClearedRegistration &&
+        sequentialRegistrationAccepted;
 }
 
 /** Resets one uniquely named fixture root and all case observations. */

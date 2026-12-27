@@ -23,9 +23,9 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         UnrealExternalPackageLoadRequest(const UnrealExternalPackageLoadRequest&) = delete;
         UnrealExternalPackageLoadRequest& operator=(const UnrealExternalPackageLoadRequest&) = delete;
 
-        /** Installs immutable native facts and borrows the required logger through package request retirement. */
+        /** Installs immutable native facts after the consumer logger is centrally registered. */
         static bool Configure(const ExternalPackageLoadBindings& bindings,
-            const ExternalPackageLoadHostAccess& hostAccess, MiniMapLib::Services::ILog& logger);
+            const ExternalPackageLoadHostAccess& hostAccess);
 
         /** Returns the stable native ABI facts retained by this adapter process. */
         static const ExternalPackageLoadBindings& RequireNativeBindings();
@@ -70,7 +70,6 @@ namespace MiniMapLib::Services::Map::Terrain::Native
 
         static ExternalPackageLoadBindings _nativeBindings;
         static ExternalPackageLoadHostAccess _hostAccess;
-        static MiniMapLib::Services::ILog* _logger;
         static bool _configured;
 
         std::shared_ptr<State> _state;

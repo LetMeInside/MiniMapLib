@@ -92,13 +92,13 @@ namespace MiniMapLib::Services::Map::Terrain
 
     struct TerrainService::State
     {
+        bool _loggerConfigured = false;
         struct FailureState final
         {
             std::string Reason;
             std::chrono::steady_clock::time_point LastReported{};
             std::uint64_t SuppressedCount = 0;
         };
-        Services::ILog* _logger = nullptr;
         mutable std::mutex _diagnosticMutex;
         mutable std::map<std::string, FailureState> _reportedFailures;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -167,22 +167,27 @@ namespace MiniMapLib::Services::Map::Terrain
     /** Creates inert metadata/cache ownership without touching the filesystem or constructing providers. */
     TerrainService::TerrainService() : _state(std::make_unique<State>()) {}
 
-    /** Binds the consumer logger once; identical repeated configuration is idempotent. */
-    bool TerrainService::SetLogger(Services::ILog& logger) noexcept
+    /** Records initialization only while the linked binary has a registered logger. */
+    bool TerrainService::SetLogger() noexcept
     {
-        if (_state->_logger != nullptr)
+        if (_state->_loggerConfigured)
         {
-            return _state->_logger == &logger;
+            return true;
         }
-        _state->_logger = &logger;
+        if (!MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
+        {
+            return false;
+        }
+        _state->_loggerConfigured = true;
         return true;
     }
 
-    /** Returns whether operational Terrain service use has a consumer logger. */
+    /** Returns whether this service completed the existing logger-dependent setup step. */
     bool TerrainService::HasLogger() const noexcept
     {
-        return _state->_logger != nullptr;
+        return _state->_loggerConfigured;
     }
+
 
     /** Reports changed failures immediately and repeats identical failures only after a bounded interval. */
     void TerrainService::ReportOperationalFailure(std::string_view operation, std::string_view identity,
@@ -222,14 +227,14 @@ namespace MiniMapLib::Services::Map::Terrain
                     _state->_reportedFailures.erase(oldest);
                 }
             }
-            Services::Logf(*_state->_logger, Services::Level::Error,
+            Services::Logf( Services::Level::Error,
                 "MiniMap Terrain operation failed, operation = %.*s, identity = %.*s, reason = %.*s, suppressed = %llu",
                 static_cast<int>(operation.size()), operation.data(), static_cast<int>(identity.size()), identity.data(),
                 static_cast<int>(reason.size()), reason.data(), static_cast<unsigned long long>(suppressed));
         }
         catch (...)
         {
-            Services::Logf(*_state->_logger, Services::Level::Error,
+            Services::Logf( Services::Level::Error,
                 "MiniMap Terrain operation failed, operation = %.*s, reason = diagnostic allocation failed",
                 static_cast<int>(operation.size()), operation.data());
         }
@@ -250,7 +255,7 @@ namespace MiniMapLib::Services::Map::Terrain
             std::lock_guard lock(_state->_diagnosticMutex);
             if (_state->_reportedFailures.erase(key) != 0)
             {
-                Services::Logf(*_state->_logger, Services::Level::Info,
+                Services::Logf( Services::Level::Info,
                     "MiniMap Terrain operation recovered, operation = %.*s, identity = %.*s",
                     static_cast<int>(operation.size()), operation.data(),
                     static_cast<int>(identity.size()), identity.data());
@@ -258,7 +263,7 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         catch (...)
         {
-            Services::Logf(*_state->_logger, Services::Level::Error,
+            Services::Logf( Services::Level::Error,
                 "MiniMap Terrain recovery report could not be retained");
         }
     }
@@ -323,7 +328,7 @@ namespace MiniMapLib::Services::Map::Terrain
             ReportOperationalFailure("PrivateTerrainStreamingAdmission", failureIdentity, reason);
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        Services::Logf(*_state->_logger, Services::Level::Info,
+        Services::Logf( Services::Level::Info,
             "MiniMap: private streaming admission source=%s definitionConversionMs=%.2f "
             "sessionSubmitMs=%.2f accepted=%u rejection=%s",
             definition.Source.SourceId.c_str(), conversionMs,
@@ -339,7 +344,7 @@ namespace MiniMapLib::Services::Map::Terrain
         const ITerrainDataProvider::CaptureDefinition& residencyDefinition,
         Native::WorldHandle gameplayWorld, Native::TerrainBindings bindings, std::string* rejectionReason)
     {
-        _state->_privateStreaming = std::make_unique<Capture::PrivateStreamingSession>(*_state->_logger);
+        _state->_privateStreaming = std::make_unique<Capture::PrivateStreamingSession>();
         const char* submitRejection = nullptr;
         const bool accepted = _state->_privateStreaming->Submit(std::move(definition), gameplayWorld, _state->_session->Generation,
             residencyDefinition, bindings, &submitRejection);
@@ -386,7 +391,7 @@ namespace MiniMapLib::Services::Map::Terrain
         const auto* page = GetCurrentBatchPage();
         const std::size_t pass = page ? _state->_privateCaptureBatch.PassIndex + 1u : 1u;
         const std::size_t passCount = page ? page->AdditionalPasses.size() + 1u : 1u;
-        Services::Logf(*_state->_logger, Services::Level::Info,
+        Services::Logf( Services::Level::Info,
             "MiniMap: private capture admission source=%s pass=%zu/%zu gameThreadCallMs=%.2f accepted=%u deferred=%u rejection=%s",
             definition.Source.SourceId.c_str(), pass, passCount,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - admissionStart).count(),
@@ -429,7 +434,7 @@ namespace MiniMapLib::Services::Map::Terrain
         if (_state->_privateCaptureBatch.Status == CaptureBatchStatus::Running &&
             _state->_privateCaptureBatch.NextMissingIndex == 0)
         {
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                     "MiniMap: first immutable terrain image accepted source=%s admissionToImageMs=%.2f",
                     definition.Source.SourceId.c_str(), std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - _state->_privateCaptureBatch.AdmissionStart).count());
@@ -549,8 +554,6 @@ namespace MiniMapLib::Services::Map::Terrain
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchRequest,
-
-            *_state->_logger,
             definitions.empty() ? std::string_view{} : definitions.front().Page.CollectionKey,
             "batch_admission", "");
 #endif
@@ -588,8 +591,7 @@ namespace MiniMapLib::Services::Map::Terrain
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope validationTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchValidation,
-            *_state->_logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::BatchValidation);
 #endif
         if (!ValidatePrivateCaptureBatch(definitions, validationError))
         {
@@ -603,7 +605,7 @@ namespace MiniMapLib::Services::Map::Terrain
             if (_state->_session)
                 _state->_privateCaptureBatch.Context = *_state->_session;
             _state->_privateCaptureBatch.Error = std::move(validationError);
-            Services::Logf(*_state->_logger, Services::Level::Error,
+            Services::Logf( Services::Level::Error,
                 "MiniMap: private terrain capture batch failed during validation: %s",
                 _state->_privateCaptureBatch.Error.c_str());
             _state->_privateCaptureBatch.PendingBindings = {};
@@ -656,8 +658,7 @@ namespace MiniMapLib::Services::Map::Terrain
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope cacheTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CacheAdmission,
-                *_state->_logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CacheAdmission);
 #endif
             cacheAccepted = CheckPrivateCaptureBatchCache();
         }
@@ -752,7 +753,7 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         catch (const std::exception& exception)
         {
-            Logf(*_state->_logger, Level::Error,
+            Logf( Level::Error,
                 "MiniMap Terrain operation failed, operation = GetTransientCaptureImage, world = %s, generation = %llu, reason = %s",
                 _state->_session->WorldId.c_str(),
                 static_cast<unsigned long long>(_state->_session->Generation), exception.what());
@@ -760,7 +761,7 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         catch (...)
         {
-            Logf(*_state->_logger, Level::Error,
+            Logf( Level::Error,
                 "MiniMap Terrain operation failed, operation = GetTransientCaptureImage, world = %s, generation = %llu, reason = unknown exception",
                 _state->_session->WorldId.c_str(),
                 static_cast<unsigned long long>(_state->_session->Generation));
@@ -783,7 +784,7 @@ namespace MiniMapLib::Services::Map::Terrain
         _state->_privateCaptureBatch.TotalImages = definitions.size();
         _state->_privateCaptureBatch.Definitions = definitions;
         _state->_privateCaptureBatch.Error = std::move(reason);
-        Services::Logf(*_state->_logger, Services::Level::Error,
+        Services::Logf( Services::Level::Error,
             "MiniMap: private terrain capture batch admission failed: %s",
             _state->_privateCaptureBatch.Error.c_str());
         _state->_privateCaptureBatch.PendingBindings = {};
@@ -798,13 +799,13 @@ namespace MiniMapLib::Services::Map::Terrain
         if (transient)
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 "MiniMap: private terrain capture batch admitted, transientImages = %zu, retainedPages = %zu, missingPages = %zu",
                 _state->_privateCaptureBatch.TotalImages,
                 _state->_privateCaptureBatch.TotalImages - _state->_privateCaptureBatch.MissingCacheImages,
                 _state->_privateCaptureBatch.MissingCacheImages);
 #else
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 "MiniMap: private terrain capture batch admitted, transientImages = %zu, retainedPages = %zu, missingPages = %zu",
                 _state->_privateCaptureBatch.TotalImages,
                 _state->_privateCaptureBatch.TotalImages - _state->_privateCaptureBatch.MissingCacheImages,
@@ -813,14 +814,14 @@ namespace MiniMapLib::Services::Map::Terrain
             return;
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        Services::Logf(*_state->_logger, Services::Level::Info,
+        Services::Logf( Services::Level::Info,
             "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu cacheLockWaitMs=%.2f",
             _state->_privateCaptureBatch.TotalImages,
             _state->_privateCaptureBatch.TotalImages - _state->_privateCaptureBatch.MissingCacheImages,
             _state->_privateCaptureBatch.MissingCacheImages,
             _state->_privateCaptureBatch.InvalidCacheRecords, _state->_privateCaptureBatch.CacheLockWaitMs);
 #else
-        Services::Logf(*_state->_logger, Services::Level::Info,
+        Services::Logf( Services::Level::Info,
             "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu",
             _state->_privateCaptureBatch.TotalImages,
             _state->_privateCaptureBatch.TotalImages - _state->_privateCaptureBatch.MissingCacheImages,
@@ -838,14 +839,14 @@ namespace MiniMapLib::Services::Map::Terrain
             _state->_privateCaptureBatch.Definitions.front().Persistence ==
                 ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 transient
                     ? "MiniMap: private terrain capture batch completed from retained transient pages, images = %zu, totalBatchMs = %.2f"
                     : "MiniMap: private terrain capture batch completed from cache images=%zu totalBatchMs=%.2f",
                 _state->_privateCaptureBatch.CompletedImages, std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - _state->_privateCaptureBatch.AdmissionStart).count());
 #else
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 transient
                     ? "MiniMap: private terrain capture batch completed from retained transient pages, images = %zu"
                     : "MiniMap: private terrain capture batch completed from cache images=%zu",
@@ -1137,8 +1138,6 @@ namespace MiniMapLib::Services::Map::Terrain
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest,
-
-            *_state->_logger,
             submittedDefinition.Page.CollectionKey, "batch_admission", "");
 #endif
         const auto batchContext = _state->_privateCaptureBatch.Context;
@@ -1374,7 +1373,7 @@ namespace MiniMapLib::Services::Map::Terrain
                 std::to_string(static_cast<int>(cache.Status)) + ".", cache, image);
             return;
         }
-        Services::Logf(*_state->_logger, Services::Level::Info,
+        Services::Logf( Services::Level::Info,
             transient
                 ? "MiniMap: private terrain capture image delivered transiently, source = %s, completed = %zu/%zu"
                 : "MiniMap: private terrain capture image persisted source=%s completed=%zu/%zu",
@@ -1407,7 +1406,7 @@ namespace MiniMapLib::Services::Map::Terrain
             _state->_privateCaptureBatch.Definitions.front().Persistence ==
                 ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 transient
                     ? "MiniMap: private terrain capture batch completed, images = %zu, transientGenerated = %zu, totalBatchMs = %.2f"
                     : "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu totalBatchMs=%.2f",
@@ -1415,7 +1414,7 @@ namespace MiniMapLib::Services::Map::Terrain
                 std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - _state->_privateCaptureBatch.AdmissionStart).count());
 #else
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 transient
                     ? "MiniMap: private terrain capture batch completed, images = %zu, transientGenerated = %zu"
                     : "MiniMap: private terrain capture batch completed images=%zu cacheMisses=%zu",
@@ -1442,7 +1441,7 @@ namespace MiniMapLib::Services::Map::Terrain
         const std::string identity = _state->_privateCaptureBatch.Context.WorldId + "/" +
             std::to_string(_state->_privateCaptureBatch.Context.Generation);
         ReportOperationalFailure("PrivateTerrainCaptureBatch", identity, _state->_privateCaptureBatch.Error);
-        Services::Logf(*_state->_logger, Services::Level::Error,
+        Services::Logf( Services::Level::Error,
             "MiniMap: private terrain capture batch failed completed=%zu/%zu reason=%s",
             _state->_privateCaptureBatch.CompletedImages, _state->_privateCaptureBatch.TotalImages,
             _state->_privateCaptureBatch.Error.c_str());
@@ -1459,7 +1458,7 @@ namespace MiniMapLib::Services::Map::Terrain
         DiscardCapturePageWork();
         _state->_privateCaptureBatch.Error = std::move(reason);
         _state->_privateCaptureDefinition.reset();
-        Services::Logf(*_state->_logger, Services::Level::Warn,
+        Services::Logf( Services::Level::Warn,
             "MiniMap: private terrain capture batch cancelled completed=%zu/%zu reason=%s",
             _state->_privateCaptureBatch.CompletedImages, _state->_privateCaptureBatch.TotalImages,
             _state->_privateCaptureBatch.Error.c_str());
@@ -1526,8 +1525,6 @@ namespace MiniMapLib::Services::Map::Terrain
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ServiceAdvance,
-
-            *_state->_logger,
             _state->_privateStreaming && !_state->_privateStreaming->GetDiagnosticCaptureLevel().empty()
                 ? _state->_privateStreaming->GetDiagnosticCaptureLevel()
                 : GetCurrentCaptureDiagnosticLevel(),
@@ -1971,7 +1968,7 @@ namespace MiniMapLib::Services::Map::Terrain
             const auto occupiedChunks = image ? TerrainImage::CountOccupied(image->GetOccupancy(), logicalChunks) : 0u;
             const auto payloadBytes = image ? image->GetOccupiedBytes().size() : 0u;
             const auto candidateChunks = image ? candidateChunkCount : 0u;
-            Services::Logf(*_state->_logger, Services::Level::Info,
+            Services::Logf( Services::Level::Info,
                 "MiniMap: terrain CPU processing source=%s pass=%zu/%zu gameThreadDispatchMs=%.2f workerStartDelayMs=%.2f halfFloatConversionDownsampleTransferMs=%.2f spanGenerationMergingMs=%.2f outputInitializationMs=%.2f mergedSpans=%zu includedPixels=%zu encodeSealMs=%.2f cpuProcessingMs=%.2f workerExecutionMs=%.2f completionToAcceptanceMs=%.2f gameThreadAcceptanceMs=%.2f admissionToWorkerCompletionMs=%.2f cachePersistenceMs=%.2f cacheLockWaitMs=%.2f cacheLockHeldWorkMs=%.2f cacheFileOperationMs=%.2f diagnosticExportMs=%.2f"
                 " logicalChunks=%zu candidateChunks=%zu omittedWithoutConversion=%zu omittedAfterExactBlack=%zu"
                 " occupiedChunks=%zu occupiedPayloadBytes=%zu",
@@ -1984,11 +1981,11 @@ namespace MiniMapLib::Services::Map::Terrain
                 logicalChunks, candidateChunks, logicalChunks - candidateChunks, candidateChunks - occupiedChunks,
                 occupiedChunks, payloadBytes);
             if (!processingError.empty())
-                Services::Logf(*_state->_logger, Services::Level::Error,
+                Services::Logf( Services::Level::Error,
                     "MiniMap: terrain CPU processing failed source=%s pass=%zu/%zu reason=%s",
                     sourceId.c_str(), pass, passCount, processingError.c_str());
             for (const auto& error : diagnosticErrors)
-                Services::Logf(*_state->_logger, Services::Level::Warn,
+                Services::Logf( Services::Level::Warn,
                     "MiniMap: terrain diagnostic failed source=%s pass=%zu/%zu reason=%s",
                     sourceId.c_str(), pass, passCount, error.c_str());
     }
@@ -2074,7 +2071,7 @@ namespace MiniMapLib::Services::Map::Terrain
         std::uint64_t requestGeneration, const char* reason,
         bool requestOwnerInserted, bool pendingRequestInserted) noexcept
     {
-        Logf(*_state->_logger, Level::Error,
+        Logf( Level::Error,
             "MiniMap Terrain request admission failed, operation = %s, requestGeneration = %llu, reason = %s",
             operation, static_cast<unsigned long long>(requestGeneration), reason);
         if (pendingRequestInserted)
@@ -2596,7 +2593,7 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         catch (const std::exception& exception)
         {
-            Logf(*_state->_logger, Level::Error,
+            Logf( Level::Error,
                 "MiniMap Terrain provider registration failed, world = %s, reason = %s",
                 _state->_session->WorldId.c_str(), exception.what());
             _state->_entries.pop_back();
@@ -2604,7 +2601,7 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         catch (...)
         {
-            Logf(*_state->_logger, Level::Error,
+            Logf( Level::Error,
                 "MiniMap Terrain provider registration failed, world = %s, reason = unknown exception",
                 _state->_session->WorldId.c_str());
             _state->_entries.pop_back();

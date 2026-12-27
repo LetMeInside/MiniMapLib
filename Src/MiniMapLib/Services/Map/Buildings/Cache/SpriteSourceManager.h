@@ -256,7 +256,6 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 
 		std::unique_ptr<SpriteDiskCache> spriteDiskCache_;
 		MiniMapLib::Services::ITextureBackend* textures_ = nullptr;
-		MiniMapLib::Services::ILog* _logger = nullptr;
 		bool (*atlasExportEnabled_)() = nullptr;
 		std::unordered_map<std::string, std::shared_ptr<const ProcessedSpritePayload>> payloadsByKey_;
 		std::unordered_map<std::string, AtlasSpriteEntry> atlasEntriesByKey_;

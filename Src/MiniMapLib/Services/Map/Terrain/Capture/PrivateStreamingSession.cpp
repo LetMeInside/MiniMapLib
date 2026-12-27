@@ -18,9 +18,8 @@
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
 
-    /** Borrows the Library logger while keeping construction free of native operations. */
-    PrivateStreamingSession::PrivateStreamingSession(MiniMapLib::Services::ILog& logger)
-        : _logger(logger)
+    /** Keeps construction free of native operations. */
+    PrivateStreamingSession::PrivateStreamingSession()
     {
     }
 
@@ -55,13 +54,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             *rejectionReason = nullptr;
         if (!runtime.GetNativeDependencyBlocker)
         {
-            MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Error,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
                 "Private Terrain streaming admission failed, operation = RuntimeStateAccess.GetNativeDependencyBlocker, reason = callback is not populated");
             return RejectAdmission(rejectionReason, "native-api-unavailable");
         }
         if (const auto* blocker = runtime.GetNativeDependencyBlocker(runtime.Context))
         {
-            MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Error,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
                 "Private Terrain streaming admission failed, operation = RuntimeStateAccess.GetNativeDependencyBlocker, reason = %s",
                 blocker);
             return RejectAdmission(rejectionReason, blocker);
@@ -291,7 +290,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (!admissionReady)
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
                 "MiniMap: private streaming admission setupMs=%.2f accepted=0 rejection=%s",
                 admissionSetupMs, rejectionReason && *rejectionReason ? *rejectionReason : "unknown");
 #endif
@@ -329,7 +328,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const double rootSubmitCallMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - rootSubmitStart).count();
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: private streaming root submission admissionSetupMs=%.2f rootSubmitCallMs=%.2f accepted=%u",
             admissionSetupMs, rootSubmitCallMs, accepted ? 1u : 0u);
 #endif
@@ -432,7 +431,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     {
         const char* captureRejection = nullptr;
         captureResultReason_.clear();
-        capture_ = std::make_unique<TerrainImageCapture>(_bindings, _logger);
+        capture_ = std::make_unique<TerrainImageCapture>(_bindings);
         advancing_ = true;
         bool accepted = false;
         try
@@ -743,8 +742,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope initializationTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::WorldInitialization,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::WorldInitialization);
 #endif
         auto* nativeContext = _bindings.PrivateWorld.GetNativeContext(
             _bindings.PrivateWorld.Context);
@@ -766,8 +764,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope nativeInitializationTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::NativeWorldInit,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::NativeWorldInit);
 #endif
             _bindings.PrivateWorld.InitializeWorld(nativeContext, world_, 1u | (1u << 10));
         }
@@ -783,8 +780,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope componentUpdateTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::WorldComponentUpdate,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::WorldComponentUpdate);
 #endif
             _bindings.PrivateWorld.UpdateWorldComponents(nativeContext, world_, false, false, nullptr);
         }
@@ -931,7 +927,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::LogSpatialResolution(
         const PrivateWorldNative::ResolvedSpatialConfiguration& result) const
     {
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: native spatial configuration resolved gridCount = %zu, intersectingCellCount = %zu, "
             "minimumCellSizeCm = %.0f, maximumLoadingRangeCm = %.0f, "
             "captureZMinimumCm = %.0f, captureZMaximumCm = %.0f, "
@@ -953,7 +949,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 grids += ",";
             grids += grid;
         }
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: runtime cell discovery bounds=[%.0f,%.0f,%.0f]-[%.0f,%.0f,%.0f] grids=[%s] candidates=%zu required=%zu excluded_data_layer=%zu excluded_bounds=%zu excluded_hlod=%zu durationMs=%.2f",
             residency_.StreamingBounds.Minimum.X, residency_.StreamingBounds.Minimum.Y, residency_.StreamingBounds.Minimum.Z,
             residency_.StreamingBounds.Maximum.X, residency_.StreamingBounds.Maximum.Y, residency_.StreamingBounds.Maximum.Z,
@@ -1170,8 +1166,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope rootTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RootRequest);
 #endif
         if (!rootLoad_->PollNativeRetirement())
             return;
@@ -1224,8 +1219,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope sourceTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SourceSetup,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SourceSetup);
 #endif
             sourceCreated = CreateSource();
         }
@@ -1237,7 +1231,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             cellStreamingStart_ = std::chrono::steady_clock::now();
             using Milliseconds = std::chrono::duration<double, std::milli>;
-            MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: private terrain setup timing generation=%llu worldInitializationMs=%.2f sourceSetupMs=%.2f",
                 static_cast<unsigned long long>(generation_),
                 Milliseconds(sourceSetupStart - initializationStart).count(),
@@ -1503,7 +1497,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             ? FormatResidencyIdentity(sample.ObservedSource) : "<none>";
         const std::string observedPrivate = sample.HasObservedPrivate && sample.ObservedPrivate.IsValid()
             ? FormatResidencyIdentity(sample.ObservedPrivate) : "<unavailable>";
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: private terrain residency identity sample=%zu expected_source=%s expected_private=%s observed_source=%s observed_private=%s",
             sampleIndex + 1, expectedSource.c_str(), expectedPrivate.c_str(), observedSource.c_str(),
             observedPrivate.c_str());
@@ -1518,7 +1512,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         hasResidencyDiagnostics_ = true;
         const char* deferredState = !diagnostics.DeferredWorkChecked ? "unchecked" :
             diagnostics.DeferredWorkReady ? "ready" : "pending";
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: private terrain residency source=%u source_complete=%u level_requests=%zu data_layers_checked=%u data_layers_ready=%u cells_evaluated=%u required=%zu matched=%zu loaded=%zu visible=%zu ready=%zu missing_source=%zu private_identity_mismatch=%zu pending_transitions=%zu deferred=%s blocker=%s",
             diagnostics.SourceAvailable ? 1u : 0u, diagnostics.SourceComplete ? 1u : 0u,
             diagnostics.OutstandingLevelRequests, diagnostics.DataLayersChecked ? 1u : 0u,
@@ -1538,8 +1532,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope residencyTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ResidencyCheck,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ResidencyCheck);
 #endif
         ResidencyDiagnostics diagnostics;
         bool requiredCellResidencyReady = false;
@@ -1637,7 +1630,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         {
             actorInitializationStarted_ = std::chrono::steady_clock::now();
             actorInitializationStartedValid_ = true;
-            MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: private terrain cell timing generation=%llu cellLoadAndActivationMs=%.2f",
                 static_cast<unsigned long long>(generation_),
                 std::chrono::duration<double, std::milli>(
@@ -1689,8 +1682,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope actorRoutingTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ActorRouting,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ActorRouting);
 #endif
             complete = native_.RouteActorInitialization(level);
         }
@@ -1786,7 +1778,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         float originalIntensity, float requestedIntensity, float observedIntensity, bool visible,
         const char* result) const
     {
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: private atmospheric sunlight candidates=%llu originalLux=%.6g multiplier=%.6g "
             "requestedLux=%.6g observedLux=%.6g visible=%u result=%s",
             static_cast<unsigned long long>(candidateCount), originalIntensity,
@@ -1805,7 +1797,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         lastProgressReport_ = now;
         const double elapsedMs = actorInitializationStartedValid_
             ? std::chrono::duration<double, std::milli>(now - actorInitializationStarted_).count() : 0.0;
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: private terrain progress generation=%llu phase=%.*s routeCalls=%llu nativeRoutingMs=%.2f elapsedSinceRoutingCheckMs=%.2f",
             static_cast<unsigned long long>(generation_), static_cast<int>(phase.size()), phase.data(),
             static_cast<unsigned long long>(actorRoutingCalls_),
@@ -1840,7 +1832,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         const auto elapsed = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - actorInitializationStarted_).count();
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: native level initialization complete generation=%llu actors=%u/%u components=%u/%u "
             "directionalLights=%u directionalTypeResolved=%u routeCalls=%llu nativeRoutingMs=%.2f elapsedMs=%.2f",
             static_cast<unsigned long long>(generation_), totals.InitializedActorCount, totals.ActorCount,
@@ -1850,7 +1842,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             static_cast<unsigned long long>(actorRoutingCalls_),
             std::chrono::duration<double, std::milli>(actorRoutingDuration_).count(), elapsed);
         for (const auto& directionalLight : totals.DirectionalLights)
-            MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info, "%s",
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info, "%s",
                 directionalLight.Detail.c_str());
     }
 
@@ -1858,7 +1850,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::LogNiagaraPreparationSummary() const
     {
         const auto& summary = niagara_.GetSummary();
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: private terrain Niagara preparation complete discovered=%u registered=%u active=%u "
                 "scriptReady=%u classified[cpu=%u gpu=%u mixed=%u] "
                 "eligible[cpu=%u gpu=%u mixed=%u] "
@@ -1885,7 +1877,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::LogNiagaraPreparationStart() const
     {
         const auto& summary = niagara_.GetSummary();
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: private terrain Niagara preparation started generation=%llu discovered=%u "
                 "registered=%u active=%u classified[cpu=%u gpu=%u mixed=%u]",
                 static_cast<unsigned long long>(generation_), summary.Discovered, summary.Registered,
@@ -1896,7 +1888,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::LogNiagaraPreparationCancellation(const char* reason) const
     {
         const auto& summary = niagara_.GetSummary();
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
                 "MiniMap: private terrain Niagara preparation cancelled generation=%llu reason=%s "
                 "requestedSteps[cpu=%u gpu=%u mixed=%u] advanceCalls[cpu=%u gpu=%u mixed=%u] "
                 "progressionRounds=%u nativePreparationViews=%u",
@@ -1914,7 +1906,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return;
         lastNiagaraFallbackPhase_ = phase;
         lastNiagaraFallbackReason_ = reason;
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
                 "MiniMap: private terrain phase fallback generation=%llu phase=%s reason=%s",
                 static_cast<unsigned long long>(generation_), phase, reason);
     }
@@ -1932,8 +1924,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope partitionTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::PartitionUpdate,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::PartitionUpdate);
 #endif
             native_.AdvancePartition(
                 subsystem_);
@@ -1949,8 +1940,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope levelTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::LevelUpdate,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::LevelUpdate);
 #endif
             native_.AdvanceLevels(
                 world_);
@@ -2168,8 +2158,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SessionAdvance,
-
-            _logger,
             capture_ ? std::string_view(capture_->definition_.Page.CollectionKey) : std::string_view{},
             GetDiagnosticPhaseName(), "");
 #endif
@@ -2232,8 +2220,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
-                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll,
-                _logger);
+                MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
 #endif
             fenceReady = native_.PollFence();
         }
@@ -2302,7 +2289,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         ReportProgress(status_ == Status::PreparationReady
             ? "niagara_renderer_preparation_ready" : "capture_ready_residency");
 #endif
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: private terrain residency ready generation=%llu",
                 static_cast<unsigned long long>(generation_));
     }
@@ -2413,8 +2400,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
 #endif
         if (capture_)
         {
@@ -2488,7 +2474,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         ReportProgress("retired");
 #endif
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: private terrain world retirement acknowledged generation=%llu",
                 static_cast<unsigned long long>(generation_));
     }

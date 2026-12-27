@@ -33,22 +33,18 @@ namespace MiniMapLib::Adapters::Unreal::Building
     struct UnrealBuildingCaptureAdapter::State final
     {
         TMap<void*, TStrongObjectPtr<UObject>> _retainedObjects;
-        Services::ILog& _logger;
-
-        /** Borrows the one owner logger through capture callbacks and retirement. */
-        explicit State(Services::ILog& logger) : _logger(logger) {}
     };
 
     /** Builds a complete shared renderer table only after native fields and UBT rendering initialize. */
     std::unique_ptr<UnrealBuildingCaptureAdapter> UnrealBuildingCaptureAdapter::Create(
-        Services::ILog& logger, std::string& failureReason)
+        std::string& failureReason)
     {
         failureReason = "unavailable";
         try
         {
-            const auto reportFailure = [&logger](const char* operation, const std::string& reason)
+            const auto reportFailure = [](const char* operation, const std::string& reason)
             {
-                Services::Logf(logger, Services::Level::Error,
+                Services::Logf( Services::Level::Error,
                     "Building capture adapter initialization failed, operation = %s, reason = %s",
                     operation, reason.c_str());
             };
@@ -67,7 +63,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
                 reportFailure("native orthographic renderer initialization", failureReason);
                 return {};
             }
-            auto adapter = std::unique_ptr<UnrealBuildingCaptureAdapter>(new UnrealBuildingCaptureAdapter(logger));
+            auto adapter = std::unique_ptr<UnrealBuildingCaptureAdapter>(new UnrealBuildingCaptureAdapter());
             if (!adapter->ResolveCaptureFieldOffsets(failureReason))
             {
                 reportFailure("capture field resolution", failureReason);
@@ -84,22 +80,22 @@ namespace MiniMapLib::Adapters::Unreal::Building
         }
         catch (const std::exception& exception)
         {
-            Services::Logf(logger, Services::Level::Error,
+            Services::Logf( Services::Level::Error,
                 "Building capture adapter initialization failed, operation = exception, reason = %s",
                 exception.what());
             throw;
         }
         catch (...)
         {
-            Services::Logf(logger, Services::Level::Error,
+            Services::Logf( Services::Level::Error,
                 "Building capture adapter initialization failed, operation = exception, reason = unknown exception");
             throw;
         }
     }
 
     /** Allocates one stable callback state and fills every existing Building renderer operation. */
-    UnrealBuildingCaptureAdapter::UnrealBuildingCaptureAdapter(Services::ILog& logger)
-        : _state(std::make_shared<State>(logger))
+    UnrealBuildingCaptureAdapter::UnrealBuildingCaptureAdapter()
+        : _state(std::make_shared<State>())
     {
         auto& bindings = _bindings;
         bindings.Context = _state.get();

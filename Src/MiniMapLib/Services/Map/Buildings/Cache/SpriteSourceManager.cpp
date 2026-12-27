@@ -111,9 +111,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 #endif
 			if (GetAtlasAdmission(key) == AtlasAdmission::CapacityExceeded)
 			{
-				if (_logger != nullptr)
+				if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 				{
-					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 						"Building sprite atlas admission failed, sourceKey = %.*s, reason = atlasCapacityExceeded",
 						static_cast<int>((std::min)(key.Bytes().size(), std::size_t(240))), key.Bytes().data());
 				}
@@ -194,9 +194,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 	{
 		const std::string filesystemReason = filesystemError ? filesystemError.message() : "none";
 		const std::size_t sourceLength = (std::min)(key.Bytes().size(), std::size_t(240));
-		if (_logger != nullptr)
+		if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 		{
-			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 				"Building sprite cache read failed, sourceKey = %.*s, status = %s, win32Error = %u, codecError = 0x%08lX, filesystemError = %d, filesystemReason = %s",
 				static_cast<int>(sourceLength), key.Bytes().data(), status,
 				static_cast<unsigned int>(win32Error), codecError, filesystemError.value(), filesystemReason.c_str());
@@ -210,9 +210,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 	{
 		if (!Adopt(key, std::move(payload)))
 		{
-			if (_logger != nullptr)
+			if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 			{
-				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 					"Building sprite cache adoption failed, sourceKey = %.*s, reason = loadedPayloadRejected",
 					static_cast<int>((std::min)(key.Bytes().size(), std::size_t(240))), key.Bytes().data());
 			}
@@ -225,9 +225,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		const auto adopted = payloadsByKey_.find(key.Bytes());
 		if (adopted == payloadsByKey_.end())
 		{
-			if (_logger != nullptr)
+			if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 			{
-				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 					"Building sprite cache adoption failed, sourceKey = %.*s, reason = adoptedPayloadNotResident",
 					static_cast<int>((std::min)(key.Bytes().size(), std::size_t(240))), key.Bytes().data());
 			}
@@ -567,9 +567,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		const char* uploadStatus = upload == MiniMapLib::Services::UploadState::OwnershipUncertain
 			? "ownershipUncertain"
 			: upload == MiniMapLib::Services::UploadState::Unavailable ? "unavailable" : "rejected";
-		if (_logger != nullptr)
+		if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 		{
-			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 				"Building atlas publication failed, width = %u, height = %u, uploadStatus = %s",
 				atlasWidth_, atlasHeight_, uploadStatus);
 		}
@@ -583,9 +583,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 			{
 				const char* releaseStatus = release == MiniMapLib::Services::ReleaseState::OwnershipUncertain
 					? "ownershipUncertain" : "unavailableRetained";
-				if (_logger != nullptr)
+				if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 				{
-					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 						"Building atlas upload receipt release failed, width = %u, height = %u, releaseStatus = %s",
 						atlasWidth_, atlasHeight_, releaseStatus);
 				}
@@ -776,9 +776,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 					const char* releaseStatus = result == MiniMapLib::Services::ReleaseState::OwnershipUncertain
 						? "ownershipUncertain" : "unavailableRetained";
 					const auto size = retired->Owner.Size();
-					if (_logger != nullptr)
+					if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 					{
-						MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+						MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 							"Building atlas texture retirement failed, width = %u, height = %u, releaseStatus = %s",
 							size ? size->width : 0u, size ? size->height : 0u, releaseStatus);
 					}

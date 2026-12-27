@@ -31,8 +31,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         using Status = Native::PrivateStreamingStatus;
         /** Reports the last admitted capture's outcome independently from its native retirement state. */
         using CaptureResultStatus = Native::CaptureResultStatus;
-        /** Borrows the configured service logger; construction performs no native operation. */
-        explicit PrivateStreamingSession(MiniMapLib::Services::ILog& logger);
+        /** Constructs an inert session without performing a native operation. */
+        PrivateStreamingSession();
         /** Requires acknowledged admission and native resource retirement before releasing owners. */
         ~PrivateStreamingSession();
         /** Keeps callbacks, fences and hook ownership stationary. */
@@ -328,7 +328,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         float _originalAtmosphericSunlightIntensity = 0.0f;
         float _configuredAtmosphericSunlightIntensity = 0.0f;
         bool _atmosphericSunlightConfigured = false;
-        MiniMapLib::Services::ILog& _logger;
         Native::TerrainBindings _bindings{};
         std::unique_ptr<Native::IPackageLoadRequest> rootLoad_;
         std::unique_ptr<TerrainImageCapture> capture_;

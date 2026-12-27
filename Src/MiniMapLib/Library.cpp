@@ -16,10 +16,10 @@ namespace MiniMapLib
 	class Library::State final
 	{
 	public:
-		// Reverse member destruction releases Building, then Terrain, then shared cache identity.
+		// Reverse member destruction releases logger registration after all owned services.
+		MiniMapLib::Services::LoggerRegistration _loggerRegistration;
 		MiniMapLib::Services::CacheRoot::CacheRoot _cacheRoot;
 		MiniMapLib::Services::Map::Terrain::TerrainService _terrain;
-		MiniMapLib::Services::ILog* _logger = nullptr;
 		std::unique_ptr<MiniMapLib::Services::Map::Buildings::BuildingMapService> _buildings;
 		std::filesystem::path _applicationCacheRoot;
 		bool _buildingInitializationAccepted = false;
@@ -52,34 +52,27 @@ namespace MiniMapLib
 		return _state->_terrain;
 	}
 
-	/** Initializes the shared logger once and propagates it to the always-present Terrain service. */
+	/** Registers the consumer logger once for this linked binary. */
 	bool Library::Initialize(MiniMapLib::Services::ILog& logger) noexcept
 	{
-		if (_state->_logger != nullptr)
+		if (!_state->_loggerRegistration.Acquire(logger))
 		{
-			const bool sameLogger = _state->_logger == &logger;
-			if (!sameLogger)
-			{
-				Services::Logf(logger, Services::Level::Error,
-					"MiniMap Library initialization failed, reason = a different logger is already configured");
-			}
-			return sameLogger;
+			return false;
 		}
-		if (!_state->_terrain.SetLogger(logger))
+		if (!_state->_terrain.SetLogger())
 		{
-			Services::Logf(logger, Services::Level::Error,
+			_state->_loggerRegistration.Release();
+			logger.Write(Services::Level::Error,
 				"MiniMap Library initialization failed, reason = Terrain logger configuration rejected");
 			return false;
 		}
-
-		_state->_logger = &logger;
 		return true;
 	}
 
 	/** Checks the one immutable Library logger binding without changing lifecycle state. */
 	bool Library::HasLogger() const noexcept
 	{
-		return _state->_logger != nullptr;
+		return _state->_loggerRegistration.IsRegistered();
 	}
 
 	/** Constructs and initializes the optional Building service before admitting Library ownership. */
@@ -100,7 +93,7 @@ namespace MiniMapLib
 		}
 		if (_state->_buildings)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building service initialization failed, reason = this Library already owns a Building service");
 			throw std::logic_error("Library already owns its Building service");
 		}
@@ -111,7 +104,7 @@ namespace MiniMapLib
 				sectionSizeMapUnits, sectionResolutionPixels, spriteCaptureDensityPixelsPerMapUnit,
 				std::move(cacheRoot), splinePolicies, collectorFactory, std::move(captureBindings),
 				textures, atlasExportEnabled));
-			if (!service->Initialize(*_state->_logger))
+			if (!service->Initialize())
 			{
 				throw std::runtime_error("Building service component initialization was rejected");
 			}
@@ -121,13 +114,13 @@ namespace MiniMapLib
 		}
 		catch (const std::exception& exception)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building service initialization failed, reason = %s", exception.what());
 			throw;
 		}
 		catch (...)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building service initialization failed, reason = unknown exception");
 			throw;
 		}
@@ -146,7 +139,7 @@ namespace MiniMapLib
 		if (applicationRoot.empty() || !applicationRoot.is_absolute())
 		{
 			failure = "absolute application cache root required";
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap cache initialization failed, reason = %s", failure);
 			return false;
 		}
@@ -155,7 +148,7 @@ namespace MiniMapLib
 		if (!_state->_terrain.ConfigureTerrainCache({terrainRoot}))
 		{
 			failure = "terrain cache configuration rejected";
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Terrain cache configuration failed, reason = %s", failure);
 			return false;
 		}
@@ -163,7 +156,7 @@ namespace MiniMapLib
 		if (!_state->_cacheRoot.Initialize(normalizedRoot, executablePath, forceClear,
 			this, &Library::ClearOwnedCachesCallback, failure))
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap shared cache admission failed, reason = %s",
 				failure != nullptr ? failure : "cache root returned no failure reason");
 			return false;
@@ -207,7 +200,7 @@ namespace MiniMapLib
 		}
 		if (!_state->_buildings)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building initialization request failed, reason = Building service is not initialized");
 			return false;
 		}
@@ -217,7 +210,7 @@ namespace MiniMapLib
 			_state->_buildingInitializationAccepted || accepted;
 		if (!accepted)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building initialization request failed, reason = native renderer rejected initialization");
 		}
 		return accepted;
@@ -273,13 +266,13 @@ namespace MiniMapLib
 		}
 		catch (const std::exception& exception)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building gameplay retirement failed, operation = stop session, reason = %s", exception.what());
 			serviceStopComplete = false;
 		}
 		catch (...)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building gameplay retirement failed, operation = stop session, reason = unknown exception");
 			serviceStopComplete = false;
 		}
@@ -291,13 +284,13 @@ namespace MiniMapLib
 		}
 		catch (const std::exception& exception)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building gameplay retirement failed, operation = renderer exit, reason = %s", exception.what());
 			rendererRetired = false;
 		}
 		catch (...)
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap Building gameplay retirement failed, operation = renderer exit, reason = unknown exception");
 			rendererRetired = false;
 		}
@@ -326,7 +319,7 @@ namespace MiniMapLib
 		}
 		if (!result.Succeeded())
 		{
-			Services::Logf(*_state->_logger, Services::Level::Error,
+			Services::Logf( Services::Level::Error,
 				"MiniMap owned cache clearing failed, terrainCleared = %d, buildingsCleared = %d",
 				result.TerrainCleared ? 1 : 0, result.BuildingsCleared ? 1 : 0);
 		}

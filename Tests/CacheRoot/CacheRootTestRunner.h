@@ -24,6 +24,7 @@ public:
 private:
     /** Retains diagnostics written by the Library under regression coverage. */
     void Write(MiniMapLib::Services::Level level, std::string_view utf8) noexcept override;
+    MiniMapLib::Services::LoggerRegistration _loggerRegistration;
     std::vector<std::string> _logLines;
 
     /** Describes byte-level mutations applied to an otherwise valid CacheInfo record. */
@@ -90,6 +91,9 @@ private:
 
     /** Tests missing metadata, existing owner content, callback ordering and publication. */
     bool TestColdInitialization();
+
+    /** Verifies overlap, conflict rejection, final release and sequential registration. */
+    bool TestLoggerRegistration();
 
     /** Tests a matching warm cache without owner clearing or sentinel loss. */
     bool TestWarmInitialization();

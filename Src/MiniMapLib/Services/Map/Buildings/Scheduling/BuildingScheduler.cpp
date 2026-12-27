@@ -63,9 +63,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		{
 			if (spriteSourceManager_ == nullptr)
 			{
-				if (_logger != nullptr)
+				if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 				{
-					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 						"Building sprite lookup failed, sourceKey = %s, reason = sourceManagerUnavailable",
 						key.Bytes().c_str());
 				}
@@ -107,9 +107,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			{
 				const char* reason = captureExecutor_ == nullptr
 					? "captureExecutorUnavailable" : "captureStartRequestRejected";
-				if (_logger != nullptr)
+				if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 				{
-					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 						"Building capture session start failed, reason = %s",
 						reason);
 				}
@@ -303,9 +303,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	{
 		if (spriteDiskCache_ == nullptr)
 		{
-			if (_logger != nullptr)
+			if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 			{
-				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 					"Building sprite cache write failed, sourceKey = %s, status = unavailable",
 					key.Bytes().c_str());
 			}
@@ -331,9 +331,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				: persistenceStatus == Cache::SpriteDiskCache::WriteStatus::IOError
 					? "ioError"
 					: "unavailable";
-			if (_logger != nullptr)
+			if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 			{
-				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 					"Building sprite cache write failed, sourceKey = %s, status = %s",
 					key.Bytes().c_str(), status);
 			}
@@ -345,9 +345,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		const Cache::OwnedSpriteKey& key,
 		const char* reason) const noexcept
 	{
-		if (_logger != nullptr)
+		if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 		{
-			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 				"Building sprite publication failed, sourceKey = %s, reason = %s",
 				key.Bytes().c_str(), reason != nullptr ? reason : "unknown");
 		}
@@ -364,9 +364,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			feedback.Error == Failure::ProcessingFailed ? "processingFailed" :
 			feedback.Error == Failure::RetirementFailed ? "retirementFailed" :
 			feedback.Error == Failure::StaleRequest ? "staleRequest" : "none";
-		if (_logger != nullptr)
+		if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 		{
-			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 				"Building sprite capture failed, sourceKey = %s, requestSequence = %llu, reason = %s",
 				feedback.SpriteRequirement.Bytes().c_str(),
 				static_cast<unsigned long long>(feedback.RequestIdentity.RequestSequence), failure);
@@ -401,9 +401,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		if (captureExecutor_ == nullptr || nextRequestSequence_ == 0)
 		{
 			const char* reason = captureExecutor_ == nullptr ? "captureExecutorUnavailable" : "requestSequenceExhausted";
-			if (_logger != nullptr)
+			if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 			{
-				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 					"Building sprite capture request failed, sourceKey = %s, reason = %s",
 					key.Bytes().c_str(), reason);
 			}

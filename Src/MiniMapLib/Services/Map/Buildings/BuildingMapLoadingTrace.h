@@ -14,9 +14,8 @@ namespace MiniMapLib::Diagnostics
     {
     public:
         /** Arms one callback and one active update after successful layer admission. */
-        static void Arm(MiniMapLib::Services::ILog& logger) noexcept
+        static void Arm() noexcept
         {
-            _logger = &logger;
             pending_ = true;
             callbackPending_ = true;
         }
@@ -96,8 +95,8 @@ namespace MiniMapLib::Diagnostics
         {
             if (writing_) return;
             writing_ = true;
-            if (_logger == nullptr) std::terminate();
-            MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Info,
+            if (!MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger()) std::terminate();
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
                 "MiniMap: BM124D %s %s", name, phase);
             writing_ = false;
         }
@@ -110,7 +109,6 @@ namespace MiniMapLib::Diagnostics
         inline static thread_local bool callbackPending_ = false;
         inline static thread_local bool active_ = false;
         inline static thread_local bool writing_ = false;
-        inline static thread_local MiniMapLib::Services::ILog* _logger = nullptr;
     };
 }
 #define BM124D_RUN(name, ...) ::MiniMapLib::Diagnostics::BuildingMapLoadingTrace::Run(name, [&]() { return (__VA_ARGS__); })

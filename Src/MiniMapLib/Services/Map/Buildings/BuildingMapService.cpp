@@ -83,42 +83,39 @@ namespace MiniMapLib::Services::Map::Buildings
 	}
 
 	/** Creates logger-dependent components after Library supplies its mandatory logger. */
-	bool BuildingMapService::Initialize(MiniMapLib::Services::ILog& logger) noexcept
+	bool BuildingMapService::Initialize() noexcept
 	{
-		if (_log != nullptr)
+		if (_initialized)
 		{
-			const bool sameLogger = _log == &logger;
-			if (!sameLogger)
-			{
-				MiniMapLib::Services::Logf(logger, MiniMapLib::Services::Level::Error,
-					"MiniMap Building service initialization failed, reason = a different logger is already configured");
-			}
-			return sameLogger;
+			return MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger();
+		}
+		if (!MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
+		{
+			return false;
 		}
 		try
 		{
 			auto spriteSourceManager = std::make_unique<Cache::SpriteSourceManager>(
 				_buildingsCacheDirectory, _textures, atlasExportEnabled_);
-			spriteSourceManager->_logger = &logger;
 			auto captureRenderer = std::make_unique<Capture::BuildingSpriteRenderer>(
-				_captureBindings, spriteCaptureDensityPixelsPerMapUnit_, logger);
+				_captureBindings, spriteCaptureDensityPixelsPerMapUnit_);
 			auto schedulingCoordinator = std::make_unique<Scheduling::SectionSchedulingCoordinator>(
 				sectionSizeMapUnits_, sectionResolutionPixels_, _buildingsCacheDirectory,
-				spriteSourceManager.get(), captureRenderer.get(), logger);
+				spriteSourceManager.get(), captureRenderer.get());
 			spriteSourceManager_ = std::move(spriteSourceManager);
 			_captureRenderer = std::move(captureRenderer);
 			sectionSchedulingCoordinator_ = std::move(schedulingCoordinator);
-			_log = &logger;
+			_initialized = true;
 			return true;
 		}
 		catch (const std::exception& exception)
 		{
-			MiniMapLib::Services::Logf(logger, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 			"MiniMap Building service initialization failed, reason = %s", exception.what());
 		}
 		catch (...)
 		{
-			MiniMapLib::Services::Logf(logger, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 			"MiniMap Building service initialization failed, reason = unknown exception");
 		}
 		return false;
@@ -235,7 +232,6 @@ namespace MiniMapLib::Services::Map::Buildings
 		if (_frameBudgetController->TakeDiagnosticsSnapshot(diagnostics))
 		{
 			MiniMapLib::Services::Logf(
-				*_log,
 					MiniMapLib::Services::Level::Info,
 					"MiniMap: BuildingMap tick_budget intervalMs=%.1f ticks=%llu intervals={valid:%llu rejected:%llu meanMs:%.3f maxMs:%.3f} engineDeltaMeanSec=%.6f smoothedTickMs=%.3f observedTPS=%.2f tickCorrectionMs={raw:%.3f corrected:%.3f schedulingRemoved:%.3f correctedSmoothed:%.3f} ordinaryNominalBudgetMs={mean:%.3f max:%.3f latest:%.3f} schedulingAdvancements={maxPerTick:%llu multipleTicks:%llu}",
 					diagnostics.IntervalDurationMs,
@@ -274,9 +270,9 @@ namespace MiniMapLib::Services::Map::Buildings
 	{
 		if (_captureRenderer == nullptr)
 		{
-			if (_log != nullptr)
+			if (MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger())
 			{
-				MiniMapLib::Services::Logf(*_log, MiniMapLib::Services::Level::Error,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 					"MiniMap Building initialization request failed, reason = capture renderer was not constructed");
 			}
 			return false;
@@ -800,7 +796,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		const bool presentationExcluded = hasDrawablePresentation && hasPreparingScene &&
 			(!nextContentHash.has_value() || section->preparingScene_->SourceContentHash() != *nextContentHash);
 		const char* event = presentationExcluded ? "snapshot-exclusion" : "source-selection";
-		MiniMapLib::Services::Logf(*_log, MiniMapLib::Services::Level::Info,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMapPresentationTrace event=%s grid=(%lld,%lld) previousHash=%s0x%016llx "
 				"nextHash=%s0x%016llx previousAbsent=%d nextAbsent=%d preparing=%d completed=%d "
 				"gpuPresentation=%d triangles={ordinary:%llu spline:%llu overlay:%llu} "
@@ -1854,7 +1850,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			section = sections_.emplace(
 				coordinate,
-			std::unique_ptr<BuildingMapSection>(new BuildingMapSection(gridX, gridY, *_log))).first;
+			std::unique_ptr<BuildingMapSection>(new BuildingMapSection(gridX, gridY))).first;
 		}
 		return *section->second;
 	}

@@ -28,7 +28,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         enum class Status { Inactive, Preparing, WarmingUp, Submitted, ReadingBack,
             ReadingBackDepth, Processing, Ready, Retiring, Retired };
         /** Creates inert ownership without native operations. */
-        TerrainImageCapture(Native::TerrainBindings bindings, MiniMapLib::Services::ILog& logger);
+        TerrainImageCapture(Native::TerrainBindings bindings);
         /** Prevents dropping outstanding native owners or fence storage. */
         ~TerrainImageCapture();
         /** Keeps native ownership unique and stationary. */
@@ -130,7 +130,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 
         ITerrainDataProvider::CaptureDefinition definition_;
         Native::TerrainBindings _bindings{};
-        MiniMapLib::Services::ILog& _logger;
         PrivateWorldNative native_;
         TerrainImageReadback readback_;
         std::unique_ptr<std::uint16_t[]> processingPixels_;

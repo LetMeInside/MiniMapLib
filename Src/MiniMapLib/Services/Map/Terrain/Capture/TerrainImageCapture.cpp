@@ -16,9 +16,8 @@
 namespace MiniMapLib::Services::Map::Terrain::Capture
 {
     /** Leaves all native work deferred until explicit submission. */
-    TerrainImageCapture::TerrainImageCapture(Native::TerrainBindings bindings,
-        MiniMapLib::Services::ILog& logger)
-        : _bindings(std::move(bindings)), _logger(logger), native_(_bindings.PrivateWorld),
+    TerrainImageCapture::TerrainImageCapture(Native::TerrainBindings bindings)
+        : _bindings(std::move(bindings)), native_(_bindings.PrivateWorld),
           _readbackAccess(_bindings.Readback)
     {
     }
@@ -267,8 +266,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
                 MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope preparationTiming(
                     MiniMapLib::TerrainProfile::CaptureAdvancement,
-                    MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CapturePreparation,
-                    _logger);
+                    MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CapturePreparation);
 #endif
                 resourcesPrepared = PrepareCaptureResources();
             }
@@ -437,8 +435,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::CaptureAdvance,
-
-            _logger,
             definition_.Page.CollectionKey, "", StatusName(status_));
 #endif
         if (advancing_ || !CanAdvance())
@@ -477,8 +473,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope fenceTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::FencePoll);
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto start = std::chrono::steady_clock::now();
@@ -499,8 +494,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope retirementTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto start = std::chrono::steady_clock::now();
@@ -572,8 +566,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope submissionTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SceneSubmit,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::SceneSubmit);
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto submitStart = std::chrono::steady_clock::now();
@@ -655,8 +648,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope readbackTiming(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
-            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ReadbackAdvance,
-            _logger);
+            MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::ReadbackAdvance);
 #endif
         const auto result = readback_.Advance();
         if (result == TerrainImageReadback::Status::Failed)
@@ -725,7 +717,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Logs successful same-view depth acquisition and marks both worker buffers ready. */
     void TerrainImageCapture::CompleteDepthReadback()
     {
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: terrain same-view depth readback completed source=%s width=%u height=%u "
             "renderDepthRangeCm=%.0f floorMinimumZ=%.2f floorMaximumZ=%.2f",
             definition_.Source.SourceId.c_str(), definition_.CaptureWidthPixels,
@@ -783,7 +775,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     {
         using Milliseconds = std::chrono::duration<double, std::milli>;
         const auto gpuCompletion = readback_.GetObservedGpuCompletion();
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: terrain capture timing source=%s gameThreadPreparationMs=%.2f initialSceneSubmitMs=%.2f "
                 "warmUpElapsedMs=%.2f finalSceneSubmitMs=%.2f finalSubmitToReadbackMs=%.2f "
                 "resourceCreationMs=%.2f "
@@ -811,7 +803,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Separates actual game-thread retirement and fence-call time from elapsed asynchronous retirement. */
     void TerrainImageCapture::LogRetirementTiming() const
     {
-        MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: terrain capture retirement source=%s gameThreadFencePollTotalMs=%.2f "
                 "gameThreadFencePollMaxMs=%.2f gameThreadRetirementTotalMs=%.2f "
                 "gameThreadRetirementMaxCallMs=%.2f",

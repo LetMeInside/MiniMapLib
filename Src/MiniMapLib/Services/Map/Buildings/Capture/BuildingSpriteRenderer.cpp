@@ -60,10 +60,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 
 	BuildingSpriteRenderer::BuildingSpriteRenderer(
         BuildingSpriteRendererBindings bindings,
-        double spriteCaptureDensityPixelsPerMapUnit,
-		MiniMapLib::Services::ILog& logger)
+		double spriteCaptureDensityPixelsPerMapUnit)
         : _bindings(std::move(bindings))
-		, _logger(logger)
         , spriteCaptureDensityPixelsPerMapUnit_(spriteCaptureDensityPixelsPerMapUnit)
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -191,7 +189,6 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	void BuildingSpriteRenderer::ReportLifecycleDiagnostic(const char* event) const noexcept
 	{
 		MiniMapLib::Services::Logf(
-			_logger,
 			MiniMapLib::Services::Level::Info,
 			"MiniMap: capture_lifecycle event=%s state=%u substate=%u activeRequest=%u phase=%u readbackStarted=%u readbackRetired={hdr:%u final:%u} sceneSubmitted=%u fence=%u world=%u",
 			event,
@@ -972,12 +969,12 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		{
 			if (!includePath)
 			{
-				MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
 					"MiniMap: capture subject unavailable reason=%s", reason);
 				return;
 			}
 			const std::size_t pathLength = (std::min)(objectPath.size(), std::size_t(240));
-			MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
 				"MiniMap: capture subject unavailable reason=%s classPath='%.*s'%s",
 				reason, static_cast<int>(pathLength), objectPath.data(),
 				objectPath.size() > pathLength ? "..." : "");
@@ -1110,7 +1107,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			const std::string_view objectPath = activeRequest_.SpriteRequirement.Bytes();
 			const std::size_t pathLength = (std::min)(objectPath.size(), std::size_t(240));
 			const char* pathText = objectPath.empty() ? "" : objectPath.data();
-			MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
 				"MiniMap: capture subject unavailable reason=%s classPath='%.*s'%s",
 				reason, static_cast<int>(pathLength), pathText,
 				objectPath.size() > pathLength ? "..." : "");
@@ -2187,7 +2184,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		std::string_view sourceKey, std::uint64_t requestSequence, const char* reason)
 	{
 		const std::size_t loggedLength = (std::min)(sourceKey.size(), std::size_t(240));
-		MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Error,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 			"Building sprite capture operation failed, operation = %s, sourceKey = %.*s, requestSequence = %llu, reason = %s",
 			operation, static_cast<int>(loggedLength), sourceKey.empty() ? "" : sourceKey.data(),
 			static_cast<unsigned long long>(requestSequence), reason);

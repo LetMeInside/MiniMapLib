@@ -176,7 +176,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		friend class BuildingMapGpuViewportState;
 
 		/** Creates a section for the service-owned grid coordinate. */
-		BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMapLib::Services::ILog& log);
+		BuildingMapSection(std::int64_t gridX, std::int64_t gridY);
 
 		/**
 		 * Owns one finalized row-major straight-alpha sRGB RGBA8 image for this
@@ -266,7 +266,6 @@ namespace MiniMapLib::Services::Map::Buildings
 			const char* transition = "section-reset",
 			std::optional<bool> demanded = std::nullopt) noexcept;
 
-		MiniMapLib::Services::ILog& _log;
 		std::int64_t gridX_;
 		std::int64_t gridY_;
 		std::unique_ptr<Visuals::BuildingVisualsContext> visualsContext_;

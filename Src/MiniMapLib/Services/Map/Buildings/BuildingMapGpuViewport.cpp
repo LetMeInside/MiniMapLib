@@ -71,7 +71,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			if (_viewport.service_ != nullptr)
 			{
-				MiniMapLib::Services::Logf(*_viewport.service_->_log, MiniMapLib::Services::Level::Warn,
+				MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
 					"MiniMap: BuildingMapPresentationTrace event=atlas-texture-withdrawal viewport=%llu "
 					"previousTexture=%llu nextTexture=%llu nextSize=%ux%u "
 					"previousRevision=%llu nextRevision=%llu sections=%llu",
@@ -209,7 +209,7 @@ namespace MiniMapLib::Services::Map::Buildings
 					: section.preparingScene_ != nullptr ? section.preparingScene_->SourceContentHash() : 0;
 				if (_viewport.service_ != nullptr)
 				{
-					MiniMapLib::Services::Logf(*_viewport.service_->_log, MiniMapLib::Services::Level::Warn,
+					MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
 						"MiniMap: BuildingMapPresentationTrace event=atlas-binding-suppression grid=(%lld,%lld) "
 						"sourceHash=0x%016llx previousRevision=%llu nextRevision=%llu invalidatedBindings=%llu demanded=1",
 						static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
@@ -491,7 +491,7 @@ namespace MiniMapLib::Services::Map::Buildings
 	{
 		if (splineAppearance)
 		{
-			MiniMapLib::Services::Logf(section._log, MiniMapLib::Services::Level::Info,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMapSplineTrace event=geometryPublished grid=(%lld,%lld) "
 				"sourceHash=0x%016llx retainedAndPublishedSplineTriangles=%llu",
 				static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
@@ -500,7 +500,7 @@ namespace MiniMapLib::Services::Map::Buildings
 			return;
 		}
 
-		MiniMapLib::Services::Logf(section._log, MiniMapLib::Services::Level::Info,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMapPresentationTrace event=geometryAppearance grid=(%lld,%lld) "
 			"sourceHash=0x%016llx appearance=firstOrReappearance demanded=1 "
 			"triangles={ordinary:%llu spline:%llu overlay:%llu}",
@@ -517,7 +517,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		const BuildingMapSectionPresentation::Geometry& geometry,
 		std::uint64_t sourceContentHash) noexcept
 	{
-		MiniMapLib::Services::Logf(section._log, MiniMapLib::Services::Level::Warn,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
 			"MiniMap: BuildingMapPresentationTrace event=geometryReplacement grid=(%lld,%lld) "
 			"previousHash=unknown nextHash=0x%016llx "
 			"previousTriangles={ordinary:%llu spline:%llu overlay:%llu} "

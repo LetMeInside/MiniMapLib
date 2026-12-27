@@ -62,16 +62,13 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		std::uint32_t sectionResolutionPixels,
 		std::filesystem::path buildingsCacheDirectory,
 		Cache::SpriteSourceManager* spriteSourceManager,
-		Capture::ICaptureExecutor* captureExecutor,
-		MiniMapLib::Services::ILog& log)
-		: _log(log)
-		, sectionScheduler_(new SectionScheduler(
+		Capture::ICaptureExecutor* captureExecutor)
+		: sectionScheduler_(new SectionScheduler(
 			sectionSizeMapUnits,
 			sectionResolutionPixels,
 			std::move(buildingsCacheDirectory),
 			spriteSourceManager,
-			captureExecutor,
-			_log))
+			captureExecutor))
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		ResetDiagnostics();
@@ -845,7 +842,6 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			? "completed with terminal omissions"
 			: "completed after isolated geometry failures";
 		MiniMapLib::Services::Logf(
-			_log,
 			MiniMapLib::Services::Level::Warn,
 			"MiniMap: BuildingMap Section grid=(%lld,%lld) %s splineOmissions=%llu firstSplineOmission=%llu reason=%s numericalClipCandidateFailures=%llu firstClipFailure=(ordinal=%llu,descriptor=%llu,surface=%llu,status=%d) ordinarySpriteGeometryOmissions=%llu firstOrdinarySpriteOmission=%llu",
 			static_cast<long long>(coordinate.GridX),
@@ -901,7 +897,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	{
 		if (sectionScheduler_ == nullptr)
 		{
-			MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+			MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 				"MiniMap Building cache clearing failed, reason = SectionScheduler is unavailable");
 			return false;
 		}
@@ -915,7 +911,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		const std::string reason = error
 			? error.message()
 			: "sprite disk cache is unavailable";
-		MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,
 			"MiniMap Building cache clearing failed, reason = %s", reason.c_str());
 		return false;
 	}
