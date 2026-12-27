@@ -158,7 +158,6 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		using WaitRenderFenceCallback = void (*)(void* context, void* storage, bool processGameThreadTasks);
 		using DestroyRenderFenceCallback = void (*)(void* context, void* storage);
 
-		using LoggerQuery = MiniMapLib::Services::ILog* (*)(void* context);
 
 		void* Context = nullptr;
 		AvailabilityQuery IsAvailable = nullptr;
@@ -190,7 +189,6 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		PollRenderFenceCallback PollRenderFence = nullptr;
 		WaitRenderFenceCallback WaitRenderFence = nullptr;
 		DestroyRenderFenceCallback DestroyRenderFence = nullptr;
-		LoggerQuery GetLogger = nullptr;
 		BuildingSpriteReadbackBindings Readback{};
 
 		/** Reports that every host operation consumed by renderer progression is supplied. */
@@ -205,7 +203,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 				SetWorldLocationAndRotation && SetShowFlagSettings &&
 				InitializeRenderTarget && GetRenderTargetResource && CaptureScene &&
 				ConstructRenderFence && BeginRenderFence && PollRenderFence &&
-				WaitRenderFence && DestroyRenderFence && Readback.IsComplete();
+				WaitRenderFence && DestroyRenderFence &&
+				Readback.IsComplete();
 		}
 	};
 }

@@ -13,11 +13,10 @@ namespace MiniMapLib::Diagnostics
     class BuildingMapLoadingTrace
     {
     public:
-        using LoggerResolver = MiniMapLib::Services::ILog* (*)() noexcept;
         /** Arms one callback and one active update after successful layer admission. */
-        static void Arm(LoggerResolver loggerResolver) noexcept
+        static void Arm(MiniMapLib::Services::ILog& logger) noexcept
         {
-            _loggerResolver = loggerResolver;
+            _logger = &logger;
             pending_ = true;
             callbackPending_ = true;
         }
@@ -97,14 +96,9 @@ namespace MiniMapLib::Diagnostics
         {
             if (writing_) return;
             writing_ = true;
-            const LoggerResolver loggerResolver = _loggerResolver;
-            if (loggerResolver != nullptr)
-            {
-                if (auto* log = loggerResolver())
-                {
-                    MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info, "MiniMap: BM124D %s %s", name, phase);
-                }
-            }
+            if (_logger == nullptr) std::terminate();
+            MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Info,
+                "MiniMap: BM124D %s %s", name, phase);
             writing_ = false;
         }
         /** Prevents duplicate ownership of the active diagnostic scope. */
@@ -116,7 +110,7 @@ namespace MiniMapLib::Diagnostics
         inline static thread_local bool callbackPending_ = false;
         inline static thread_local bool active_ = false;
         inline static thread_local bool writing_ = false;
-        inline static thread_local LoggerResolver _loggerResolver = nullptr;
+        inline static thread_local MiniMapLib::Services::ILog* _logger = nullptr;
     };
 }
 #define BM124D_RUN(name, ...) ::MiniMapLib::Diagnostics::BuildingMapLoadingTrace::Run(name, [&]() { return (__VA_ARGS__); })

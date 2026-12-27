@@ -21,7 +21,7 @@ namespace MiniMapLib::Services::Map::Terrain
         InvalidFileSize, OpenFailure, HeaderMismatch, ReadFailure, WriteFailure, Hit, Stored
     };
 
-    /** Contains no image ownership or jobs; error preserves filesystem existence-query diagnostics. */
+    /** Contains no image ownership or jobs; error preserves filesystem diagnostics when supplied by an operation. */
     struct TerrainCacheResult final
     {
         TerrainCacheStatus Status = TerrainCacheStatus::Unavailable;

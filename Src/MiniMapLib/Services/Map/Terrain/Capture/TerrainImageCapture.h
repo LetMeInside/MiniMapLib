@@ -4,11 +4,11 @@
 #include <MiniMapLib/Services/Map/Terrain/ITerrainDataProvider.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/TerrainImageReadback.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Terrain/Capture/PrivateWorldNative.h>
 #include <chrono>
 #include <atomic>
 #include <array>
-#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -28,7 +28,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         enum class Status { Inactive, Preparing, WarmingUp, Submitted, ReadingBack,
             ReadingBackDepth, Processing, Ready, Retiring, Retired };
         /** Creates inert ownership without native operations. */
-        explicit TerrainImageCapture(Native::TerrainBindings bindings);
+        TerrainImageCapture(Native::TerrainBindings bindings, MiniMapLib::Services::ILog& logger);
         /** Prevents dropping outstanding native owners or fence storage. */
         ~TerrainImageCapture();
         /** Keeps native ownership unique and stationary. */
@@ -111,8 +111,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         void CompleteReadback(bool readingDepth);
         /** Marks paired CPU data ready after both readbacks retire. */
         void CompleteDepthReadback();
-        /** Formats one existing Info diagnostic and forwards it through the borrowed host logger. */
-        void LogInfo(const char* format, ...) const;
         /** Starts optional float-depth readback after the same-view conversion pass is scheduled. */
         void StartDepthReadback();
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -132,6 +130,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 
         ITerrainDataProvider::CaptureDefinition definition_;
         Native::TerrainBindings _bindings{};
+        MiniMapLib::Services::ILog& _logger;
         PrivateWorldNative native_;
         TerrainImageReadback readback_;
         std::unique_ptr<std::uint16_t[]> processingPixels_;

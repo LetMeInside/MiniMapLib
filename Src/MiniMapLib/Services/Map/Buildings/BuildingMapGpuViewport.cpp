@@ -69,9 +69,9 @@ namespace MiniMapLib::Services::Map::Buildings
 			(atlasTexture.id == 0 || atlasSize.width == 0 || atlasSize.height == 0) &&
 			!previous->Sections.empty())
 		{
-			if (auto* log = _viewport.service_ != nullptr ? _viewport.service_->_log : nullptr)
+			if (_viewport.service_ != nullptr)
 			{
-				MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
+				MiniMapLib::Services::Logf(*_viewport.service_->_log, MiniMapLib::Services::Level::Warn,
 					"MiniMap: BuildingMapPresentationTrace event=atlas-texture-withdrawal viewport=%llu "
 					"previousTexture=%llu nextTexture=%llu nextSize=%ux%u "
 					"previousRevision=%llu nextRevision=%llu sections=%llu",
@@ -207,9 +207,9 @@ namespace MiniMapLib::Services::Map::Buildings
 				const std::uint64_t sourceHash = section.completedScene_ != nullptr
 					? section.completedScene_->SourceContentHash()
 					: section.preparingScene_ != nullptr ? section.preparingScene_->SourceContentHash() : 0;
-				if (auto* log = _viewport.service_ != nullptr ? _viewport.service_->_log : nullptr)
+				if (_viewport.service_ != nullptr)
 				{
-					MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
+					MiniMapLib::Services::Logf(*_viewport.service_->_log, MiniMapLib::Services::Level::Warn,
 						"MiniMap: BuildingMapPresentationTrace event=atlas-binding-suppression grid=(%lld,%lld) "
 						"sourceHash=0x%016llx previousRevision=%llu nextRevision=%llu invalidatedBindings=%llu demanded=1",
 						static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
@@ -471,46 +471,65 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			return;
 		}
-		if (auto* log = section._log)
+		if (firstSplineAppearance)
 		{
-			if (firstSplineAppearance)
-			{
-				MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
-					"MiniMap: BuildingMapSplineTrace event=geometry-published grid=(%lld,%lld) "
-					"sourceHash=0x%016llx retainedAndPublishedSplineTriangles=%llu",
-					static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
-					static_cast<unsigned long long>(sourceContentHash),
-					static_cast<unsigned long long>(geometry.SplineTriangles.size()));
-			}
-			else if (firstOrReappearance)
-			{
-				MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
-					"MiniMap: BuildingMapPresentationTrace event=geometry-appearance grid=(%lld,%lld) "
-					"sourceHash=0x%016llx appearance=first-or-reappearance demanded=1 "
-				"triangles={ordinary:%llu spline:%llu overlay:%llu}",
-					static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
-					static_cast<unsigned long long>(sourceContentHash),
-					static_cast<unsigned long long>(geometry.OrdinaryTriangles.size()),
-				static_cast<unsigned long long>(geometry.SplineTriangles.size()),
-					static_cast<unsigned long long>(geometry.OverlayTriangles.size()));
-			}
-			else
-			{
-				MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
-					"MiniMap: BuildingMapPresentationTrace event=geometry-replacement grid=(%lld,%lld) "
-					"previousHash=unknown nextHash=0x%016llx "
-				"previousTriangles={ordinary:%llu spline:%llu overlay:%llu} "
-				"nextTriangles={ordinary:%llu spline:%llu overlay:%llu} demanded=1",
-					static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
-					static_cast<unsigned long long>(sourceContentHash),
-					static_cast<unsigned long long>(previousGeometry->OrdinaryTriangles.size()),
-				static_cast<unsigned long long>(previousGeometry->SplineTriangles.size()),
-					static_cast<unsigned long long>(previousGeometry->OverlayTriangles.size()),
-					static_cast<unsigned long long>(geometry.OrdinaryTriangles.size()),
-				static_cast<unsigned long long>(geometry.SplineTriangles.size()),
-					static_cast<unsigned long long>(geometry.OverlayTriangles.size()));
-			}
+			ReportGeometryAppearance(section, geometry, sourceContentHash, true);
+			return;
 		}
+		if (firstOrReappearance)
+		{
+			ReportGeometryAppearance(section, geometry, sourceContentHash, false);
+			return;
+		}
+		ReportGeometryReplacement(section, *previousGeometry, geometry, sourceContentHash);
+	}
+
+	/** Reports a first spline publication or any non-spline geometry appearance. */
+	void BuildingMapGpuViewportState::ReportGeometryAppearance(const BuildingMapSection& section,
+		const BuildingMapSectionPresentation::Geometry& geometry,
+		std::uint64_t sourceContentHash, bool splineAppearance) noexcept
+	{
+		if (splineAppearance)
+		{
+			MiniMapLib::Services::Logf(section._log, MiniMapLib::Services::Level::Info,
+				"MiniMap: BuildingMapSplineTrace event=geometryPublished grid=(%lld,%lld) "
+				"sourceHash=0x%016llx retainedAndPublishedSplineTriangles=%llu",
+				static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
+				static_cast<unsigned long long>(sourceContentHash),
+				static_cast<unsigned long long>(geometry.SplineTriangles.size()));
+			return;
+		}
+
+		MiniMapLib::Services::Logf(section._log, MiniMapLib::Services::Level::Info,
+			"MiniMap: BuildingMapPresentationTrace event=geometryAppearance grid=(%lld,%lld) "
+			"sourceHash=0x%016llx appearance=firstOrReappearance demanded=1 "
+			"triangles={ordinary:%llu spline:%llu overlay:%llu}",
+			static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
+			static_cast<unsigned long long>(sourceContentHash),
+			static_cast<unsigned long long>(geometry.OrdinaryTriangles.size()),
+			static_cast<unsigned long long>(geometry.SplineTriangles.size()),
+			static_cast<unsigned long long>(geometry.OverlayTriangles.size()));
+	}
+
+	/** Reports an immutable replacement whose retained primitive counts decreased. */
+	void BuildingMapGpuViewportState::ReportGeometryReplacement(const BuildingMapSection& section,
+		const BuildingMapSectionPresentation::Geometry& previousGeometry,
+		const BuildingMapSectionPresentation::Geometry& geometry,
+		std::uint64_t sourceContentHash) noexcept
+	{
+		MiniMapLib::Services::Logf(section._log, MiniMapLib::Services::Level::Warn,
+			"MiniMap: BuildingMapPresentationTrace event=geometryReplacement grid=(%lld,%lld) "
+			"previousHash=unknown nextHash=0x%016llx "
+			"previousTriangles={ordinary:%llu spline:%llu overlay:%llu} "
+			"nextTriangles={ordinary:%llu spline:%llu overlay:%llu} demanded=1",
+			static_cast<long long>(section.gridX_), static_cast<long long>(section.gridY_),
+			static_cast<unsigned long long>(sourceContentHash),
+			static_cast<unsigned long long>(previousGeometry.OrdinaryTriangles.size()),
+			static_cast<unsigned long long>(previousGeometry.SplineTriangles.size()),
+			static_cast<unsigned long long>(previousGeometry.OverlayTriangles.size()),
+			static_cast<unsigned long long>(geometry.OrdinaryTriangles.size()),
+			static_cast<unsigned long long>(geometry.SplineTriangles.size()),
+			static_cast<unsigned long long>(geometry.OverlayTriangles.size()));
 	}
 #endif
 

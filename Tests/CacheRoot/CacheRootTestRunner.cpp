@@ -1,6 +1,18 @@
 // Implements isolated CacheRoot regression cases and cross-build comparison transcripts.
 #include "CacheRootTestRunner.h"
 
+/** Records every operational message so the test logger is not a silent fallback. */
+void CacheRootTestRunner::Write(MiniMapLib::Services::Level, std::string_view utf8) noexcept
+{
+    try
+    {
+        _logLines.emplace_back(utf8);
+    }
+    catch (...)
+    {
+    }
+}
+
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -603,6 +615,7 @@ bool CacheRootTestRunner::TestLibraryTerrainOnlyClearsAbsentBuildingCache()
     unrelated << "preserve this file";
     unrelated.close();
     MiniMapLib::Library library;
+    if (!library.Initialize(*this)) return false;
     const char* failure = nullptr;
     const bool initialized = library.InitializeCaches(_caseRoot, _primaryExecutable, false, failure);
     const bool admitted = library.IsCacheAdmitted();
@@ -621,6 +634,7 @@ bool CacheRootTestRunner::TestLibraryClearWithoutConfiguredOwners()
 {
     StartCase("library-clear-without-configured-owners");
     MiniMapLib::Library library;
+    if (!library.Initialize(*this)) return false;
     bool attempted = false;
     const bool succeeded = library.ClearCachesOnExit(true, true, attempted);
     _details = "attempted=" + std::to_string(attempted ? 1 : 0) +
@@ -654,6 +668,7 @@ bool CacheRootTestRunner::TestLibraryClearFailureKeepsAdmissionClosed()
         return false;
     }
     MiniMapLib::Library library;
+    if (!library.Initialize(*this)) return false;
     const char* failure = nullptr;
     const bool initialized = library.InitializeCaches(_caseRoot, _primaryExecutable, false, failure);
     const bool admitted = library.IsCacheAdmitted();

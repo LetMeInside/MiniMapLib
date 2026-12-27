@@ -11,16 +11,21 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <MiniMapLib/Services/Log.h>
 
 /** Runs CacheRoot behavior checks against one isolated root and records a stable comparison transcript. */
 /** Owns isolated CacheRoot fixtures, owner callback observations and stable test results. */
-class CacheRootTestRunner final
+class CacheRootTestRunner final : private MiniMapLib::Services::ILog
 {
 public:
     /** Runs the requested suite or one side of the process-restart check. */
     static int Run(int argumentCount, wchar_t** arguments);
 
 private:
+    /** Retains diagnostics written by the Library under regression coverage. */
+    void Write(MiniMapLib::Services::Level level, std::string_view utf8) noexcept override;
+    std::vector<std::string> _logLines;
+
     /** Describes byte-level mutations applied to an otherwise valid CacheInfo record. */
     enum class MetadataMutation
     {

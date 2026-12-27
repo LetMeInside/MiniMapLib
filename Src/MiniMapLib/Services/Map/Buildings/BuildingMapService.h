@@ -67,36 +67,6 @@ namespace MiniMapLib::Services::Map::Buildings
 		/** Creates a collector for the configured Section size and returns base-interface ownership. */
 		using CollectorFactory = std::unique_ptr<IBuildingCollector> (*)(double sectionSizeMapUnits);
 
-		/** Creates a service whose settings define the shared grid and whose cache root contains its sprite files.
-		 * Throws std::invalid_argument unless section size and sprite capture density are finite and positive,
-		 * resolution is positive, and the MiniMap cache root is nonempty and absolute.
-		 * The root is normalized and the service derives its Buildings subdirectory.
-		 * Construction does not require either directory to exist and performs no cache
-		 * file operations. The spline policy span is copied; its index-zero entry is
-		 * reserved and cannot be resolved by TryGetSplinePolicy.
-		 *
-		 * @param sectionSizeMapUnits Width and height of each square cell in map units.
-		 * @param sectionResolutionPixels Width and height of each future square image in pixels.
-		 * @param spriteCaptureDensityPixelsPerMapUnit Sprite capture pixels per map unit, independent of Section image resolution.
-		 * @param cacheRoot Absolute application-wide MiniMap/Cache directory.
-		 * @param splinePolicies Direct-indexed policies with reserved entry zero.
-		 * @param collectorFactory Consumer-supplied creator for collector implementations.
-		 * @param captureBindings Host supplied native operations retained through renderer retirement.
-		 * @param textures Host texture backend used for atlas publication.
-		 * @param log Host logger used for existing diagnostics.
-		 * @param atlasExportEnabled Optional host setting queried for Debug atlas exports.
-		 */
-		BuildingMapService(
-			double sectionSizeMapUnits,
-			std::uint32_t sectionResolutionPixels,
-			double spriteCaptureDensityPixelsPerMapUnit,
-			std::filesystem::path cacheRoot,
-			std::span<const SplinePolicy> splinePolicies,
-			CollectorFactory collectorFactory,
-			Capture::BuildingSpriteRendererBindings captureBindings,
-			MiniMapLib::Services::ITextureBackend* textures,
-			MiniMapLib::Services::ILog* log,
-			bool (*atlasExportEnabled)());
 		/** Prevents copies from creating ambiguous ownership of sections and sessions. */
 		BuildingMapService(const BuildingMapService&) = delete;
 		/** Prevents copies from creating ambiguous ownership of sections and sessions. */
@@ -203,6 +173,19 @@ namespace MiniMapLib::Services::Map::Buildings
 		friend class BuildingMapGpuViewport;
 		friend class BuildingMapGpuViewportState;
 		friend class Scheduling::SectionSchedulingCoordinator;
+		/** Creates Library-owned state from qualified host configuration and dependencies. */
+		BuildingMapService(
+			double sectionSizeMapUnits,
+			std::uint32_t sectionResolutionPixels,
+			double spriteCaptureDensityPixelsPerMapUnit,
+			std::filesystem::path cacheRoot,
+			std::span<const SplinePolicy> splinePolicies,
+			CollectorFactory collectorFactory,
+			Capture::BuildingSpriteRendererBindings captureBindings,
+			MiniMapLib::Services::ITextureBackend* textures,
+			bool (*atlasExportEnabled)());
+		/** Creates dependent components with the mandatory Library logger before service admission. */
+		bool Initialize(MiniMapLib::Services::ILog& logger) noexcept;
 		using SectionCoordinate = std::pair<std::int64_t, std::int64_t>;
 		/** Performs the existing service timing advancement after renderer lifecycle progression. */
 		void OnGameTick(float engineDeltaSeconds) noexcept;
@@ -517,6 +500,9 @@ namespace MiniMapLib::Services::Map::Buildings
 		std::set<std::uint64_t> sectionHashRechecksRequested_;
 		std::uint64_t nextViewportHandle_ = 1;
 		bool sectionImageResidencyReconciliationPending_ = false;
+		Capture::BuildingSpriteRendererBindings _captureBindings{};
+		MiniMapLib::Services::ITextureBackend* _textures = nullptr;
+		std::filesystem::path _buildingsCacheDirectory;
 		MiniMapLib::Services::ILog* _log = nullptr;
 		std::unique_ptr<Cache::SpriteSourceManager> spriteSourceManager_;
 		std::unique_ptr<Capture::BuildingSpriteRenderer> _captureRenderer;

@@ -45,6 +45,8 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		 * @return True when removal completes without a filesystem error.
 		 */
 		bool ClearCache();
+		/** Removes this subtree and returns its filesystem error for the owning service to report. */
+		bool ClearCache(std::error_code& error);
 
 		/** Loads one owned canonical sprite key.
 		 * @param key Owned bytes identifying one sprite file.

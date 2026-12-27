@@ -7,6 +7,7 @@
 // All timing storage and implementation are development-only.
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#include <MiniMapLib/Services/Log.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -21,8 +22,6 @@ namespace MiniMapLib::TerrainProfile
 {
     using std::size_t;
     using std::uint64_t;
-    using DiagnosticLogFunction = void (*)(void*, bool, const char*);
-
     using Clock = std::chrono::steady_clock;
     static_assert(Clock::is_steady);
     enum class Phase : size_t
@@ -74,8 +73,6 @@ namespace MiniMapLib::TerrainProfile
     struct State
     {
         bool Running = false, FirstSeen = false, Meaningful = false;
-        void* DiagnosticContext = nullptr;
-        DiagnosticLogFunction LogDiagnostic = nullptr;
         uint64_t Epoch = 0;
         Clock::time_point Since{};
         std::array<Record, 4> Groups{}; // first successful / later successful / no attempt / failed batch
@@ -131,12 +128,10 @@ namespace MiniMapLib::TerrainProfile
         ~UploadResult() noexcept { Count(Success ? Counter::UploadOK : Counter::UploadFailure); }
     };
     /** Resets the terrain aggregate at the existing terrain profile lifecycle boundary. */
-    inline void Reset(void* diagnosticContext, DiagnosticLogFunction logDiagnostic) noexcept
+    inline void Reset() noexcept
     {
         const auto epoch = StateData.Epoch + 1;
         StateData = {};
-        StateData.DiagnosticContext = diagnosticContext;
-        StateData.LogDiagnostic = logDiagnostic;
         StateData.Epoch = epoch;
         StateData.Running = true;
         StateData.Since = Clock::now();
@@ -181,7 +176,7 @@ namespace MiniMapLib::TerrainProfile
             }
             Append("}");
         }
-        void Emit() noexcept
+        void Emit(MiniMapLib::Services::ILog& logger) noexcept
         {
             if (Truncated)
             {
@@ -189,12 +184,11 @@ namespace MiniMapLib::TerrainProfile
                 const size_t offset = sizeof(Buffer) - sizeof(suffix);
                 for (size_t i = 0; i < sizeof(suffix); ++i) Buffer[offset + i] = suffix[i];
             }
-            if (StateData.LogDiagnostic)
-                StateData.LogDiagnostic(StateData.DiagnosticContext, false, Buffer);
+            MiniMapLib::Services::Logf(logger, MiniMapLib::Services::Level::Info, "%s", Buffer);
         }
     };
     /** Emits the existing ten-second bounded summary; phases are nested, never additive. */
-    inline void Report(Clock::time_point now, State& s) noexcept
+    inline void Report(Clock::time_point now, State& s, MiniMapLib::Services::ILog& logger) noexcept
     {
         if (now - s.Since < std::chrono::seconds(10)) return;
         if (s.Meaningful)
@@ -205,7 +199,7 @@ namespace MiniMapLib::TerrainProfile
             text.Append("MiniMap: TerrainProfile: intervalMs=%.3f closed-batches ms phase=n/inclusiveTotal/inclusiveMax/exclusiveTotal R=n/total/max residual=total/max c=attempt/publication/reuse/hit/miss/failure/uploadOK/uploadFail/retired/progress/cpuReady/cancelled parent-not-additive",
                 Milliseconds(now - s.Since));
             for (size_t i = 0; i < s.Groups.size(); ++i) text.AddRecord(labels[i], s.Groups[i]);
-            text.Emit();
+            text.Emit(logger);
             // The first summary's logger time is included here; the second logger
             // call and final reset are necessarily outside this overhead sample.
             if (s.Worst.Reconcile.Calls)
@@ -214,7 +208,7 @@ namespace MiniMapLib::TerrainProfile
                 worst.Append("MiniMap: TerrainProfile: worst-acquisition reportPrepMs=%.3f (excludes-this-log)",
                     Milliseconds(Clock::now() - start));
                 worst.AddRecord(labels[s.WorstGroup], s.Worst);
-                worst.Emit();
+                worst.Emit(logger);
             }
         }
         s.Groups = {};
@@ -225,6 +219,7 @@ namespace MiniMapLib::TerrainProfile
     /** Owns one callback-local record; numeric aggregates cover the shared pipeline. */
     class Batch
     {
+        MiniMapLib::Services::ILog& logger_;
         Record Data{};
         Record* Previous = nullptr;
         Scope* PreviousTop = nullptr;
@@ -234,7 +229,8 @@ namespace MiniMapLib::TerrainProfile
         bool Active = false;
     public:
         /** Opens one callback/reconciliation record in the shared bounded aggregate. */
-        explicit Batch() noexcept
+        explicit Batch(MiniMapLib::Services::ILog& logger) noexcept
+            : logger_(logger)
         {
             if (StateData.Running)
             {
@@ -280,7 +276,7 @@ namespace MiniMapLib::TerrainProfile
             RecordActivity(destination, attempted, total, group);
             // First local in ReconcileViewport, destroyed last: vectors and all
             // lock guards have already unwound. Never reports from a chunk loop.
-            if (!Previous) Report(end, destination);
+            if (!Previous) Report(end, destination, logger_);
         }
     private:
         /** Marks reportable activity and retains the slowest meaningful advancement. */
@@ -411,8 +407,10 @@ namespace MiniMapLib::TerrainProfile
         {
         public:
             /** Starts at the call boundary and inherits copied labels from the active parent. */
-            Scope(CaptureAdvancementDiagnostics& diagnostics, Node node) noexcept
-                : diagnostics_(&diagnostics), node_(node), parent_(CaptureAdvancementDiagnostics::Top),
+            Scope(CaptureAdvancementDiagnostics& diagnostics, Node node,
+                MiniMapLib::Services::ILog& logger) noexcept
+                : diagnostics_(&diagnostics), logger_(logger), node_(node),
+                    parent_(CaptureAdvancementDiagnostics::Top),
                     started_(Clock::now())
             {
                 if (parent_)
@@ -421,9 +419,10 @@ namespace MiniMapLib::TerrainProfile
             }
 
             /** Starts a scope with copied context labels while preserving any unspecified parent label. */
-            Scope(CaptureAdvancementDiagnostics& diagnostics, Node node, std::string_view captureLevel,
+            Scope(CaptureAdvancementDiagnostics& diagnostics, Node node,
+                MiniMapLib::Services::ILog& logger, std::string_view captureLevel,
                 std::string_view sessionPhase, std::string_view capturePhase) noexcept
-                : Scope(diagnostics, node)
+                : Scope(diagnostics, node, logger)
             {
                 labels_.Set(captureLevel, sessionPhase, capturePhase);
             }
@@ -476,7 +475,7 @@ namespace MiniMapLib::TerrainProfile
                 diagnostics_ = nullptr;
                 if (!parent_)
                 {
-                    completedDiagnostics->ReportIfDue();
+                    completedDiagnostics->ReportIfDue(logger_);
                     if (node_ == Node::ServiceAdvance)
                     {
                         completedDiagnostics->lastServiceCallbackReturn_ = Clock::now();
@@ -486,6 +485,7 @@ namespace MiniMapLib::TerrainProfile
             }
 
             CaptureAdvancementDiagnostics* diagnostics_ = nullptr;
+            MiniMapLib::Services::ILog& logger_;
             Node node_;
             Scope* parent_ = nullptr;
             Clock::time_point started_{};
@@ -566,7 +566,7 @@ namespace MiniMapLib::TerrainProfile
         }
 
         /** Emits one bounded ten-second summary and its retained slow-call details. */
-        void ReportIfDue() noexcept
+        void ReportIfDue(MiniMapLib::Services::ILog& logger) noexcept
         {
             const auto now = Clock::now();
             if (now - reportStarted_ < std::chrono::seconds(10))
@@ -585,10 +585,10 @@ namespace MiniMapLib::TerrainProfile
             AppendCallMetric(summary, "serviceAdvance", CallMetrics[1]);
             AppendCallMetric(summary, "sessionAdvance", CallMetrics[2]);
             AppendCallMetric(summary, "captureAdvance", CallMetrics[3]);
-            summary.Emit();
+            summary.Emit(logger);
             for (const auto& sample : SlowCalls)
                 if (sample.Occupied)
-                    EmitSlowCall(sample);
+                    EmitSlowCall(sample, logger);
             CallMetrics = {};
             serviceEntryIntervals_ = {};
             serviceIdleGaps_ = {};
@@ -606,7 +606,7 @@ namespace MiniMapLib::TerrainProfile
         }
 
         /** Emits one slow invocation with copied context and its nested inclusive/exclusive timings. */
-        static void EmitSlowCall(const SlowCall& sample) noexcept
+        static void EmitSlowCall(const SlowCall& sample, MiniMapLib::Services::ILog& logger) noexcept
         {
             Text text;
             text.Append("MiniMap: TerrainCaptureSlowCall unixMs=%llu call=%s inclusiveMs=%.3f level=%s session=%s capture=%s nested=",
@@ -620,7 +620,7 @@ namespace MiniMapLib::TerrainProfile
                     text.Append("%s%s:%llu/inclusive:%.3f/exclusive:%.3f", index ? "," : "",
                         NodeNames[index], metric.Calls, metric.TotalMs, metric.ExclusiveMs);
             }
-            text.Emit();
+            text.Emit(logger);
         }
 
         /** Returns a safe mean for empty or populated timing aggregates. */

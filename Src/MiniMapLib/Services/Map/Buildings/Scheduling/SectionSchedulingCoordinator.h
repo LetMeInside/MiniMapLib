@@ -91,7 +91,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			std::filesystem::path buildingsCacheDirectory,
 			Cache::SpriteSourceManager* spriteSourceManager,
 			Capture::ICaptureExecutor* captureExecutor,
-			MiniMapLib::Services::ILog* log);
+			MiniMapLib::Services::ILog& log);
 		SectionSchedulingCoordinator(const SectionSchedulingCoordinator&) = delete;
 		SectionSchedulingCoordinator& operator=(const SectionSchedulingCoordinator&) = delete;
 		SectionSchedulingCoordinator(SectionSchedulingCoordinator&&) = delete;
@@ -209,6 +209,8 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 #endif
 
 	private:
+		/** Rejects an absent logger while preserving the existing public pointer constructor contract. */
+
 		friend class ::MiniMapLib::Services::Map::Buildings::BuildingMapService;
 		/** Reports one Section-job state and diagnostic work counts for that advancement. */
 		struct IncrementalSectionAdvanceResult
@@ -535,7 +537,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		std::optional<std::chrono::steady_clock::time_point> lastGpuGeometryPublicationOpportunity_;
 		double consumedSchedulingMs_ = 0.0;
 		bool budgetTickAvailable_ = false;
-		MiniMapLib::Services::ILog* _log = nullptr;
+		MiniMapLib::Services::ILog& _log;
 		std::unique_ptr<SectionScheduler> sectionScheduler_;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		SectionSchedulingDiagnosticsSnapshot diagnostics_{};

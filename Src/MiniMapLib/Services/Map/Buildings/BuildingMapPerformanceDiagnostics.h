@@ -597,11 +597,11 @@ namespace MiniMapLib::Services::Map::Buildings
 
 		/** Reports and clears game-thread aggregates and reports changed bounded histories. */
 		static void ReportGame(double interval, Count dirtyWaiting, bool miniMapVisible,
-            MiniMapLib::Services::ILog* log) noexcept;
+			MiniMapLib::Services::ILog& log) noexcept;
 
 		/** Reports a completed layer interval using its render-thread aggregates. */
 		static void ReportDraw(double interval, const RenderWork& work,
-            MiniMapLib::Services::ILog* log) noexcept;
+			MiniMapLib::Services::ILog& log) noexcept;
 
 		static inline thread_local RenderWork* ActiveRender = nullptr;
 
@@ -709,17 +709,13 @@ namespace MiniMapLib::Services::Map::Buildings
 
 	inline void BuildingMapPerformanceDiagnostics::ReportGame(
 		double interval, Count dirtyWaiting, bool miniMapVisible,
-        MiniMapLib::Services::ILog* log) noexcept
+        MiniMapLib::Services::ILog& log) noexcept
 	{
 		const auto work = Game();
 		Game() = {};
-		if (log == nullptr)
-		{
-			return;
-		}
 		using MiniMapLib::Services::Level;
 		using MiniMapLib::Services::Logf;
-		Logf(*log, Level::Info, "MiniMap: BuildingMap perf_activity intervalMs=%.1f minimapVisibleAtReport=%u "
+		Logf(log, Level::Info, "MiniMap: BuildingMap perf_activity intervalMs=%.1f minimapVisibleAtReport=%u "
 			"visibilityTickSamples={visible:%llu hidden:%llu} "
 			"wallMs collectorUpdateInclusive=%s collectorScanNested=%s selection=%s "
 			"sectionVisits=%llu sectionWorkUnits=%llu gpuSeals=%llu atlasUploads=%s snapshotStores=%llu dirtyAwaitingAdmission=%llu",
@@ -732,7 +728,7 @@ namespace MiniMapLib::Services::Map::Buildings
 			(work.GeometryAttempts == 0 ? 0.0 : -1.0) :
 			work.ReadyGeometrySample.TotalMs * static_cast<double>(work.GeometryAttempts) /
 				static_cast<double>(work.ReadyGeometrySample.Samples);
-		Logf(*log, Level::Info, "MiniMap: BuildingMap perf_prepare wallMs initializationInclusive=%s "
+		Logf(log, Level::Info, "MiniMap: BuildingMap perf_prepare wallMs initializationInclusive=%s "
 			"orderingNested=%s occurrenceBatchInclusive=%s demandLookupNested=%s readyGeometrySample1in64Nested=%s "
 			"readyGeometryEstimatedTotalMs=%.3f continuationInclusive=%s "
 			"measuredIndivisibleNested=%s lookupAttempts=%llu residentLookups=%llu slicesWithoutLookup=%llu "
@@ -743,7 +739,7 @@ namespace MiniMapLib::Services::Map::Buildings
 			geometryEstimate, work.Continuation.Describe().data(), work.Indivisible.Describe().data(),
 			work.ResourceLookups, work.ResidentLookups, work.SlicesWithoutLookup, work.GeometryAttempts,
 			work.ClipAttempts, work.DrawableSprites);
-		Logf(*log, Level::Info, "MiniMap: BuildingMap perf_spline attemptedCandidates=%llu rejectedCandidates=%llu "
+		Logf(log, Level::Info, "MiniMap: BuildingMap perf_spline attemptedCandidates=%llu rejectedCandidates=%llu "
 			"successfulSelections=%llu samplingIntervals=%llu rejectedCells=%llu terminalOmissions=%llu "
 			"attemptedTriangles={generated:%llu postOcclusion:%llu postSectionClip:%llu} "
 			"selectedTriangles=%llu occlusionRemoved=%llu occlusionFragmentationAdded=%llu "
@@ -754,7 +750,7 @@ namespace MiniMapLib::Services::Map::Buildings
 			work.SplinePostSectionClipTriangles, work.SplineSelectedTriangles,
 			work.SplineOcclusionRemovedTriangles, work.SplineOcclusionFragmentTriangles,
 			work.SplineSectionClipRemovedTriangles, work.SplineSectionClipFragmentTriangles);
-		Logf(*log, Level::Info, "MiniMap: BuildingMap perf_gpu wallMs admissionInclusive=%s assemblyNested=%s "
+		Logf(log, Level::Info, "MiniMap: BuildingMap perf_gpu wallMs admissionInclusive=%s assemblyNested=%s "
 			"spriteGatherCopyNested=%s splineCopyNested=%s atlasBindNestedInAssembly=%s rebindNestedInSnapshot=%s "
 			"sealNested=%s snapshotInclusive=%s started=%llu resumedLaterTick=%llu sameGenerationSeals=%llu "
 			"priorTrianglesRecopied=%llu spriteTriangleCopies=%llu splineTriangleCopies=%llu "
@@ -766,7 +762,7 @@ namespace MiniMapLib::Services::Map::Buildings
 			work.SameGenerationSeals, work.PriorTrianglesRecopied, work.SpriteTrianglesCopied,
 			work.SplineTrianglesCopied, work.AssemblyBindingsBuilt, work.BindingsRebound,
 			work.BindingLookups, work.SnapshotHandles);
-		ReportHistories(*log);
+		ReportHistories(log);
 	}
 
 	inline void BuildingMapPerformanceDiagnostics::ReportHistories(MiniMapLib::Services::ILog& log) noexcept
@@ -825,17 +821,13 @@ namespace MiniMapLib::Services::Map::Buildings
 	}
 
 	inline void BuildingMapPerformanceDiagnostics::ReportDraw(double interval, const RenderWork& work,
-        MiniMapLib::Services::ILog* log) noexcept
+        MiniMapLib::Services::ILog& log) noexcept
 	{
-		if (log == nullptr)
-		{
-			return;
-		}
 		const auto& texture = work.Texture;
 		const auto& admission = texture.AdmissionSample;
 		const double admissionEstimate = admission.Samples == 0 ? (texture.Calls == 0 ? 0.0 : -1.0) :
 			admission.TotalMs * static_cast<double>(texture.Calls) / static_cast<double>(admission.Samples);
-		MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
+		MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMap perf_draw intervalMs=%.1f inclusiveWallMs=%s missingSnapshot=%llu "
 			"textureDrawCalls=%llu admitted=%llu gateAcquires=%llu drawLedgerAcquires=%llu "
 			"sample1in256WallMs admission=%s ledgerWait=%s ledgerHoldThroughBackend=%s backendNested=%s "
@@ -844,12 +836,12 @@ namespace MiniMapLib::Services::Map::Buildings
 			texture.GateAcquisitions, texture.LedgerAcquisitions, admission.Describe().data(),
 			texture.LedgerWaitSample.Describe().data(), texture.LedgerHoldSample.Describe().data(),
 			texture.BackendSample.Describe().data(), admissionEstimate);
-		ReportDrawPass(*log, "ordinary", work.Ordinary);
-		MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
+		ReportDrawPass(log, "ordinary", work.Ordinary);
+		MiniMapLib::Services::Logf(log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMap perf_draw_ordinary allBulkCanvasSubmissionsWallMs=%s",
 			work.Ordinary.OrdinaryCanvasSubmission.Describe().data());
-		ReportDrawPass(*log, "spline", work.Spline);
-		ReportDrawPass(*log, "overlay", work.Overlay);
+		ReportDrawPass(log, "spline", work.Spline);
+		ReportDrawPass(log, "overlay", work.Overlay);
 	}
 
 	inline void BuildingMapPerformanceDiagnostics::ReportDrawPass(

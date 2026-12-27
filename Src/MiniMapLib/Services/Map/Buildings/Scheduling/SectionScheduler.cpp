@@ -27,10 +27,16 @@
 #include <utility>
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-#define REPORT_SECTION_FAILURE(section, hash, status, ...) \
-	(section).ReportFailure((hash), static_cast<int>(status), Visuals::SectionFailureDetails{__VA_ARGS__})
+#define REPORT_SECTION_FAILURE(logger, section, hash, status, stage, condition, ordinal, descriptorIndex, expected, actual, surfaceIndex, operationStatus) \
+	(section).ReportFailure((hash), static_cast<int>(status), Visuals::SectionFailureDetails{stage, condition, ordinal, descriptorIndex, expected, actual, surfaceIndex, operationStatus})
 #else
-#define REPORT_SECTION_FAILURE(...) ((void)0)
+#define REPORT_SECTION_FAILURE(logger, section, hash, status, stage, condition, ordinal, descriptorIndex, expected, actual, surfaceIndex, operationStatus) \
+	MiniMapLib::Services::Logf(logger, MiniMapLib::Services::Level::Error, \
+		"Section validation failed, gridX = %lld, gridY = %lld, status = %s, stage = %s, reason = %s, ordinal = %lld, descriptorIndex = %lld, expected = %llu, actual = %llu, surfaceIndex = %lld, operationStatus = %d", \
+		static_cast<long long>((section).GetGridX()), static_cast<long long>((section).GetGridY()), #status, stage, condition, \
+		static_cast<long long>(ordinal), static_cast<long long>(descriptorIndex), \
+		static_cast<unsigned long long>(expected), static_cast<unsigned long long>(actual), \
+		static_cast<long long>(surfaceIndex), static_cast<int>(operationStatus))
 #endif
 
 namespace MiniMapLib::Services::Map::Buildings::Scheduling
@@ -83,18 +89,19 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
 		std::span<const SplineRenderInputPreparationResult> splinePreparations,
 		std::vector<Visuals::BuildingSplineRenderInput>& scratch,
-		Visuals::BuildingRenderSceneInput& output) const
+		Visuals::BuildingRenderSceneInput& output,
+		MiniMapLib::Services::ILog& logger) const
 	{
 		output = {};
 		scratch.clear();
 		if (publicationOwner == nullptr || PublicationIdentity != publicationOwner.get() ||
 			PreparationReadiness != Readiness::CompleteSceneInputs)
 		{
-			REPORT_SECTION_FAILURE(section, publicationOwner ? std::optional{publicationOwner->ContentHash()} : std::nullopt,
+			REPORT_SECTION_FAILURE(logger, section, publicationOwner ? std::optional{publicationOwner->ContentHash()} : std::nullopt,
 				Readiness::InvalidPreparationInputs, "retained scene assembly", publicationOwner == nullptr
 				? "publication owner absent" : PublicationIdentity != publicationOwner.get()
 				? "scene publication identity mismatch" : "retained scene inputs are incomplete",
-				-1, -1, static_cast<unsigned>(Readiness::CompleteSceneInputs), static_cast<unsigned>(PreparationReadiness));
+				-1, -1, static_cast<unsigned>(Readiness::CompleteSceneInputs), static_cast<unsigned>(PreparationReadiness), -1, -1);
 			return false;
 		}
 		scratch.reserve(splinePreparations.size());
@@ -109,7 +116,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				continue;
 			}
 			Visuals::BuildingSplineRenderInput splineInput;
-			if (!splinePreparation.BorrowRenderInput(section, *publicationOwner, splineInput))
+			if (!splinePreparation.BorrowRenderInput(section, *publicationOwner, splineInput, logger))
 			{
 				scratch.clear();
 				return false;
@@ -222,28 +229,22 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		}
 		catch (const std::exception& exception)
 		{
-			if (MiniMapLib::Services::ILog* log = _log)
-			{
-				MiniMapLib::Services::Logf(
-					*log,
+			MiniMapLib::Services::Logf(
+					_log,
 					MiniMapLib::Services::Level::Error,
 					"MiniMap: Section PNG export failed for (%lld, %lld): %s",
 					static_cast<long long>(gridX),
 					static_cast<long long>(gridY),
 					exception.what());
-			}
 		}
 		catch (...)
 		{
-			if (MiniMapLib::Services::ILog* log = _log)
-			{
-				MiniMapLib::Services::Logf(
-					*log,
+			MiniMapLib::Services::Logf(
+					_log,
 					MiniMapLib::Services::Level::Error,
 					"MiniMap: Section PNG export failed for (%lld, %lld): unknown exception",
 					static_cast<long long>(gridX),
 					static_cast<long long>(gridY));
-			}
 		}
 	}
 #endif
@@ -352,9 +353,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			const bool samePublication = job.Preparation.SpritePreparation.PublicationIdentity == publicationOwner.get();
 			if (!samePublication)
 			{
-				REPORT_SECTION_FAILURE(section, publicationOwner ? std::optional{publicationOwner->ContentHash()} : std::nullopt,
+				REPORT_SECTION_FAILURE(_log, section, publicationOwner ? std::optional{publicationOwner->ContentHash()} : std::nullopt,
 					SectionScenePreparationResult::Readiness::InvalidPublication,
-					"source publication", "initialized occurrence publication identity mismatch");
+					"source publication", "initialized occurrence publication identity mismatch", -1, -1, 0, 0, -1, -1);
 				job.Preparation.TerminalReadiness = SectionScenePreparationResult::Readiness::InvalidPublication;
 			}
 			return samePublication;
@@ -365,15 +366,15 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		using Readiness = SectionScenePreparationResult::Readiness;
 		if (publicationOwner == nullptr)
 		{
-			REPORT_SECTION_FAILURE(section, std::nullopt, Readiness::InvalidPublication,
-				"source publication", "publication owner absent during occurrence initialization");
+			REPORT_SECTION_FAILURE(_log, section, std::nullopt, Readiness::InvalidPublication,
+				"source publication", "publication owner absent during occurrence initialization", -1, -1, 0, 0, -1, -1);
 			job.Preparation.TerminalReadiness = Readiness::InvalidPublication;
 			return false;
 		}
 		if (!IsPublicationForSection(section, *publicationOwner))
 		{
-			REPORT_SECTION_FAILURE(section, publicationOwner->ContentHash(), Readiness::InvalidSection,
-				"source publication", "publication region does not match Section grid");
+			REPORT_SECTION_FAILURE(_log, section, publicationOwner->ContentHash(), Readiness::InvalidSection,
+				"source publication", "publication region does not match Section grid", -1, -1, 0, 0, -1, -1);
 			job.Preparation.TerminalReadiness = Readiness::InvalidSection;
 			return false;
 		}
@@ -397,7 +398,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				candidateData.occurrences.size());
 #endif
 			knownSpritesInitialized = InitializeKnownSpriteOccurrences(
-				section, publication.ContentHash(), candidateData, sourceData, preparation.SpritePreparation);
+			section, publication.ContentHash(), candidateData, sourceData, preparation.SpritePreparation, _log);
 			if (knownSpritesInitialized)
 			{
 				preparation.SpritePreparation.PublicationIdentity = &publication;
@@ -930,7 +931,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			progress.NextOccurrenceIndex != progress.Occurrences.size() ||
 			spritePreparation.OccurrenceOutcomes.size() != progress.Occurrences.size())
 		{
-			REPORT_SECTION_FAILURE(section, publicationOwner ? std::optional{publicationOwner->ContentHash()} : std::nullopt,
+			REPORT_SECTION_FAILURE(_log, section, publicationOwner ? std::optional{publicationOwner->ContentHash()} : std::nullopt,
 				SectionScenePreparationResult::Readiness::InvalidPreparationInputs, "retained scene assembly",
 				publicationOwner == nullptr ? "publication owner absent" :
 				spritePreparation.PublicationIdentity != publicationOwner.get() ? "sprite preparation publication identity mismatch" :
@@ -938,18 +939,18 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				progress.NextOccurrenceIndex != progress.Occurrences.size() ? "occurrence traversal incomplete" :
 				"occurrence outcome count mismatch", -1, -1, progress.Occurrences.size(),
 				progress.NextOccurrenceIndex != progress.Occurrences.size() ?
-				progress.NextOccurrenceIndex : spritePreparation.OccurrenceOutcomes.size());
+				progress.NextOccurrenceIndex : spritePreparation.OccurrenceOutcomes.size(), -1, -1);
 			return false;
 		}
 		preparation.OccurrenceOutcomes = std::move(spritePreparation.OccurrenceOutcomes);
 		preparation.SplinePreparations = std::move(progress.SplinePreparations);
 		auto retained = std::make_unique<RetainedSectionScene>();
 		preparation.PreparationReadiness = SectionScenePreparationResult::Readiness::CompleteSceneInputs;
-		if (!HasOnlyRetainableSplineAppearances(section, publicationOwner->ContentHash(), preparation))
+		if (!HasOnlyRetainableSplineAppearances(section, publicationOwner->ContentHash(), preparation, _log))
 		{
 			return false;
 		}
-		if (!InitializeRetainedSceneInputs(section, preparation, *retained, publicationOwner))
+		if (!InitializeRetainedSceneInputs(section, preparation, *retained, publicationOwner, _log))
 		{
 			return false;
 		}
@@ -966,13 +967,14 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		SectionScenePreparationResult& preparation,
 		RetainedSectionScene& retained,
-		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner)
+		const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
+		MiniMapLib::Services::ILog& logger)
 	{
 		std::vector<Visuals::BuildingSplineRenderInput> splineDescriptors;
 		Visuals::BuildingRenderSceneInput validatedScene;
 		retained.SplinePreparations = std::move(preparation.SplinePreparations);
 		if (!preparation.BorrowRenderSceneInput(
-			section, publicationOwner, retained.SplinePreparations, splineDescriptors, validatedScene))
+			section, publicationOwner, retained.SplinePreparations, splineDescriptors, validatedScene, logger))
 		{
 			return false;
 		}
@@ -985,8 +987,12 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	bool SectionScheduler::HasOnlyRetainableSplineAppearances(
 		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		std::uint64_t sourceContentHash,
-		const SectionScenePreparationResult& preparation) noexcept
+		const SectionScenePreparationResult& preparation,
+		MiniMapLib::Services::ILog& logger) noexcept
 	{
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		static_cast<void>(logger);
+#endif
 		for (const SplineRenderInputPreparationResult& spline : preparation.SplinePreparations)
 		{
 			for (const Visuals::BuildingSplineSurfaceRenderInput& surface : spline.SurfaceInputs)
@@ -994,12 +1000,14 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				if (surface.Appearance.Mode != Visuals::SplineSurfaceAppearanceMode::SolidColor ||
 					!surface.Appearance.Texture.Pixels.empty())
 				{
-					REPORT_SECTION_FAILURE(section, sourceContentHash,
+					REPORT_SECTION_FAILURE(logger, section, sourceContentHash,
 						SectionScenePreparationResult::Readiness::InvalidPreparationInputs, "retained spline assembly",
 						surface.Appearance.Mode != Visuals::SplineSurfaceAppearanceMode::SolidColor
 							? "spline appearance is not SolidColor" : "spline retains a borrowed texture span",
-						static_cast<long long>(spline.PublicationOrdinal), -1, 0, 0,
-						static_cast<long long>(&surface - spline.SurfaceInputs.data()), static_cast<int>(surface.Appearance.Mode));
+						static_cast<long long>(spline.PublicationOrdinal), -1, 0,
+						static_cast<unsigned long long>(surface.Appearance.Texture.Pixels.size()),
+						static_cast<long long>(&surface - spline.SurfaceInputs.data()),
+						static_cast<int>(surface.Appearance.Mode));
 					return false;
 				}
 			}
@@ -1115,8 +1123,12 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	bool SectionScheduler::SplineRenderInputPreparationResult::BorrowRenderInput(
 		const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 		const BuildingCandidatePublication& publication,
-		Visuals::BuildingSplineRenderInput& output) const noexcept
+		Visuals::BuildingSplineRenderInput& output,
+		MiniMapLib::Services::ILog& logger) const noexcept
 	{
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		static_cast<void>(logger);
+#endif
 		output = {};
 		const bool syntheticThinRibbon =
 			GeometryMode == BuildingCandidateSplineGeometryMode::SyntheticThinRibbon;
@@ -1136,7 +1148,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			!CurvePreparation.RootTransform.has_value() || !std::isfinite(SamplingPolicy.PixelsPerUnit) ||
 			SamplingPolicy.PixelsPerUnit <= 0.0)
 		{
-			REPORT_SECTION_FAILURE(section, publication.ContentHash(),
+			REPORT_SECTION_FAILURE(logger, section, publication.ContentHash(),
 				SectionScenePreparationResult::Readiness::InvalidPreparationInputs, "spline descriptor correspondence",
 				PreparationStatus != Status::Composed ? "spline preparation is not Composed" :
 				CurvePreparation.SourceStatus != BuildingCandidateSourceStatus::Complete ? "spline source is incomplete" :
@@ -1170,7 +1182,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		std::filesystem::path buildingsCacheDirectory,
 		Cache::SpriteSourceManager* spriteSourceManager,
 		Capture::ICaptureExecutor* captureExecutor,
-		MiniMapLib::Services::ILog* log)
+		MiniMapLib::Services::ILog& log)
 		: sectionSizeMapUnits_(sectionSizeMapUnits)
 		, sectionResolutionPixels_(sectionResolutionPixels)
 		, diagnosticsDirectory_(buildingsCacheDirectory / "Diagnostics")
@@ -1180,6 +1192,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		buildingScheduler_.reset(new BuildingScheduler(
 			spriteSourceManager_, spriteSourceManager_ != nullptr ? spriteSourceManager_->DiskCache() : nullptr,
 			captureExecutor));
+		buildingScheduler_->_logger = &_log;
 	}
 
 	/** Destroys subordinates in reverse member order; native retirement remains service-directed. */
@@ -1369,10 +1382,8 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		const Visuals::BuildingGeometryPreparation::PreparationCursor& cursor)
 	{
 		const auto& diagnostics = cursor.BvhDiagnostics();
-		if (MiniMapLib::Services::ILog* log = _log)
-		{
-			MiniMapLib::Services::Logf(
-				*log,
+		MiniMapLib::Services::Logf(
+				_log,
 				MiniMapLib::Services::Level::Info,
 				"MiniMap: BuildingMap bvh_experiment grid=(%lld,%lld) publicationHash=0x%016llx "
 				"status=%u occluders=%llu leafCapacity=%llu indexAttempted=%u fullIndexMs=%.3f "
@@ -1388,7 +1399,6 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				static_cast<unsigned long long>(diagnostics.NodesVisited),
 				static_cast<unsigned long long>(diagnostics.LeafItemAabbTests),
 				static_cast<unsigned long long>(diagnostics.CandidateOrdinalsReturned));
-		}
 	}
 #endif
 	/** Advances the Section-owned geometry cursor and atomically promotes only a complete replacement. */
@@ -1453,6 +1463,13 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			failure.StatusName = step.CurrentStatus == Visuals::BuildingGeometryPreparation::Status::InvalidInputs
 				? "InvalidInputs" : "NumericalFailure";
 			section.ReportFailure(job.publicationOwner->ContentHash(), static_cast<int>(step.CurrentStatus), failure);
+#else
+			MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+				"Building Section geometry preparation failed, gridX = %lld, gridY = %lld, sourceHash = %llu, status = %s",
+				static_cast<long long>(section.GetGridX()), static_cast<long long>(section.GetGridY()),
+				static_cast<unsigned long long>(job.publicationOwner->ContentHash()),
+				step.CurrentStatus == Visuals::BuildingGeometryPreparation::Status::InvalidInputs
+					? "InvalidInputs" : "NumericalFailure");
 #endif
 			job.GeometryFailed = true;
 			result.CurrentState = SectionJobAdvanceResult::State::TerminalFailure;
@@ -1699,6 +1716,12 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			section.ReportFailure(job.publicationOwner->ContentHash(), static_cast<int>(step.TerminalStatus.value()),
 				job.NumericalOperation->FailureDetails());
+#else
+			MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+				"Building Section numerical rendering failed, gridX = %lld, gridY = %lld, sourceHash = %llu, status = %d",
+				static_cast<long long>(section.GetGridX()), static_cast<long long>(section.GetGridY()),
+				static_cast<unsigned long long>(job.publicationOwner->ContentHash()),
+				static_cast<int>(step.TerminalStatus.value()));
 #endif
 			job.AttemptEvidence->TerminalSplineOmissions = {};
 			FinishSectionJobAttempt(section, job, result);
@@ -1771,6 +1794,11 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				section.ReportFailure(job.publicationOwner->ContentHash(),
 					static_cast<int>(SectionImageCommitResult::Status::NumericalRenderingFailed),
 					job.NumericalOperation->FailureDetails());
+#else
+				MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+					"Building Section image completion failed, gridX = %lld, gridY = %lld, sourceHash = %llu, reason = completed image could not be taken",
+					static_cast<long long>(section.GetGridX()), static_cast<long long>(section.GetGridY()),
+					static_cast<unsigned long long>(job.publicationOwner->ContentHash()));
 #endif
 				evidence.CommitStatus = SectionImageCommitResult::Status::NumericalRenderingFailed;
 				evidence.TerminalSplineOmissions = {};
@@ -2033,13 +2061,8 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			state == SectionJobAdvanceResult::State::TerminalFailure ? "terminal_failure" :
 			state == SectionJobAdvanceResult::State::RestartRequired ? "restart_required" :
 			state == SectionJobAdvanceResult::State::AttemptFinished ? "attempt_finished" : "pending";
-		MiniMapLib::Services::ILog* log = _log;
-		if (log == nullptr)
-		{
-			return;
-		}
 		const auto& numerical = snapshot.Numerical;
-		MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Info,
+		MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Info,
 			"MiniMap: BuildingMapSplineTrace event=%s state=%s grid=(%lld,%lld) sourceHash=0x%016llx "
 			"source={occurrences:%llu splines:%llu visitedSplines:%llu allVisited:%u} "
 			"composition={attempts:%llu composed:%llu unavailable:%llu pending:%llu rejected:%llu surfaces:%llu last:%s/%s} "
@@ -2113,10 +2136,14 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	/** Returns the persistent renderer without processing lifecycle work here. */
 	
 	/** Delegates explicit cache deletion to the service-owned manager's disk cache. */
-	bool SectionScheduler::ClearCache()
+	bool SectionScheduler::ClearCache(std::error_code& error)
 	{
-		return spriteSourceManager_ != nullptr && spriteSourceManager_->DiskCache() != nullptr &&
-			spriteSourceManager_->DiskCache()->ClearCache();
+		if (spriteSourceManager_ == nullptr || spriteSourceManager_->DiskCache() == nullptr)
+		{
+			return false;
+		}
+
+		return spriteSourceManager_->DiskCache()->ClearCache(error);
 	}
 
 	/** Advances the existing renderer acquisition path without changing its session behavior. */
@@ -2144,13 +2171,17 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		std::uint64_t sourceContentHash,
 		const BuildingCandidateData& candidateData,
 		const BuildingCandidateSourceData& sourceData,
-		KnownSpritePreparationResult& output)
+		KnownSpritePreparationResult& output,
+		MiniMapLib::Services::ILog& logger)
 	{
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		static_cast<void>(logger);
+#endif
 		if (sourceData.records.size() != candidateData.occurrences.size())
 		{
-			REPORT_SECTION_FAILURE(section, sourceContentHash, SectionScenePreparationResult::Readiness::InvalidPublication,
+			REPORT_SECTION_FAILURE(logger, section, sourceContentHash, SectionScenePreparationResult::Readiness::InvalidPublication,
 				"source publication", "candidate occurrence and source record counts differ",
-				-1, -1, candidateData.occurrences.size(), sourceData.records.size());
+				-1, -1, candidateData.occurrences.size(), sourceData.records.size(), -1, -1);
 			return false;
 		}
 		output.OccurrenceOutcomes.reserve(candidateData.occurrences.size());
@@ -2158,10 +2189,10 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		{
 			if (candidateData.occurrences[index].publicationOrdinal != index)
 			{
-				REPORT_SECTION_FAILURE(section, sourceContentHash, SectionScenePreparationResult::Readiness::InvalidPublication,
+				REPORT_SECTION_FAILURE(logger, section, sourceContentHash, SectionScenePreparationResult::Readiness::InvalidPublication,
 					"source publication", "publication ordinal does not match source record slot",
 					static_cast<long long>(candidateData.occurrences[index].publicationOrdinal),
-					-1, index, candidateData.occurrences[index].publicationOrdinal);
+					-1, index, candidateData.occurrences[index].publicationOrdinal, -1, -1);
 				output.OccurrenceOutcomes.clear();
 				return false;
 			}

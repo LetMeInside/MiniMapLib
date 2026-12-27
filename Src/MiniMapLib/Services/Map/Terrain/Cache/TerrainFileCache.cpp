@@ -2,6 +2,7 @@
 #include "TerrainFileCache.h"
 #include "TerrainCacheRecord.h"
 #include <windows.h>
+#include <cerrno>
 #include <chrono>
 #include <fstream>
 
@@ -40,20 +41,19 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
     }
 
     /** Uses only subtree exclusion, including when application root clearing already holds its own lock. */
-    bool TerrainFileCache::Clear()
+    bool TerrainFileCache::Clear(std::error_code& error)
     {
         std::lock_guard lock(fileMutex_);
-        std::error_code error;
         std::filesystem::remove_all(configuration_.Root, error);
         return !error;
     }
 
     /** Preserves lookup directory creation without consulting application root metadata or readiness. */
-    TerrainCacheStatus TerrainFileCache::GetDirectory(std::filesystem::path& directory) const
+    TerrainCacheStatus TerrainFileCache::GetDirectory(std::filesystem::path& directory,
+        std::error_code& error) const
     {
         using Status = TerrainCacheStatus;
         directory = configuration_.Root;
-        std::error_code error;
         std::filesystem::create_directories(directory, error);
         return error ? Status::DirectoryFailure : Status::Hit;
     }
@@ -115,8 +115,9 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
         const auto result = ReadFile(file, key, index, occupancy, payload, trace);
         if (result.Status == Status::Hit) return result;
         std::filesystem::path directory;
-        const Status status = GetDirectory(directory);
-        return status == Status::Hit ? result : TerrainCacheResult{status};
+        std::error_code directoryError;
+        const Status status = GetDirectory(directory, directoryError);
+        return status == Status::Hit ? result : TerrainCacheResult{status, directoryError};
     }
 
     /** Rejects malformed records without deleting, migrating or automatically rewriting them. */
@@ -130,24 +131,70 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
         std::error_code error;
         if (!std::filesystem::exists(file, error) || error)
             return {error ? Status::ExistenceFailure : Status::Miss, error};
+
+        errno = 0;
         std::ifstream stream(file, std::ios::binary);
-        if (!stream) return {Status::OpenFailure};
+        if (!stream)
+        {
+            return {Status::OpenFailure, std::error_code(errno, std::generic_category())};
+        }
+
         TerrainCacheRecord::Layout layout;
+        errno = 0;
         const auto status = TerrainCacheRecord::ReadLayout(stream, key, layout);
-        if (status != Status::Hit) return {status};
+        if (status != Status::Hit)
+        {
+            const std::error_code readError = errno != 0
+                ? std::error_code(errno, std::generic_category())
+                : std::error_code{};
+            return {status, readError};
+        }
 
         header.End();
+        return ReadPayload(stream, key, layout.PayloadStart, layout.PayloadBytes,
+            std::move(layout.Occupancy), index, occupancy, payload, trace);
+    }
+
+    /** Reads one admitted tile or page while preserving an available stream error. */
+    TerrainCacheResult TerrainFileCache::ReadPayload(std::istream& stream,
+        const TerrainCacheIdentity& key, std::uint64_t payloadStart, std::uint64_t payloadBytes,
+        std::vector<std::uint8_t> occupancyData,
+        std::optional<std::size_t> index, std::vector<std::uint8_t>* occupancy,
+        std::vector<std::uint8_t>& payload, const TerrainCacheTrace* trace)
+    {
+        using Status = TerrainCacheStatus;
+        TerrainCacheRecord::Layout layout;
+        layout.PayloadStart = payloadStart;
+        layout.PayloadBytes = payloadBytes;
+        layout.Occupancy = std::move(occupancyData);
         Activity read(trace, TerrainCacheActivity::Read);
+        errno = 0;
+        bool readSucceeded = false;
         if (index)
-            return {TerrainCacheRecord::ReadTile(stream, key, layout, *index, payload) ?
-                Status::Hit : Status::ReadFailure};
-        if (occupancy)
         {
-            if (!TerrainCacheRecord::ReadPage(stream, key, layout, payload)) return {Status::ReadFailure};
-            *occupancy = std::move(layout.Occupancy);
+            readSucceeded = TerrainCacheRecord::ReadTile(stream, key, layout, *index, payload);
         }
-        else if (!TerrainCacheRecord::CheckPayload(stream, key, layout, payload))
-            return {Status::ReadFailure};
+        else if (occupancy)
+        {
+            readSucceeded = TerrainCacheRecord::ReadPage(stream, key, layout, payload);
+            if (readSucceeded)
+            {
+                *occupancy = std::move(layout.Occupancy);
+            }
+        }
+        else
+        {
+            readSucceeded = TerrainCacheRecord::CheckPayload(stream, key, layout, payload);
+        }
+
+        if (!readSucceeded)
+        {
+            const std::error_code readError = errno != 0
+                ? std::error_code(errno, std::generic_category())
+                : std::error_code{};
+            return {Status::ReadFailure, readError};
+        }
+
         return {Status::Hit};
     }
 
@@ -178,8 +225,9 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
                 !TerrainCacheRecord::Describe(key, metadata, image.GetOccupiedBytes().size()))
                 return {Status::InvalidInput};
             std::filesystem::path directory;
-            const Status status = GetDirectory(directory);
-            if (status != Status::Hit) return {status};
+            std::error_code directoryError;
+            const Status status = GetDirectory(directory, directoryError);
+            if (status != Status::Hit) return {status, directoryError};
             std::filesystem::path file;
             if (!GetFilePath(directory, key.Page, file)) return {Status::InvalidInput};
             // The first successful claim starts the complete-page store under file exclusion.
@@ -210,14 +258,49 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
     {
         using Status = TerrainCacheStatus;
         const std::filesystem::path temporary = file.wstring() + L".tmp";
+        errno = 0;
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        if (!stream) return {Status::OpenFailure};
+        if (!stream)
+        {
+            return {Status::OpenFailure, std::error_code(errno, std::generic_category())};
+        }
+
+        errno = 0;
         const bool written = TerrainCacheRecord::Write(stream, metadata, image);
         stream.close();
-        if (written && stream && MoveFileExW(temporary.c_str(), file.c_str(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return {Status::Stored};
+
+        if (written && stream)
+        {
+            if (MoveFileExW(temporary.c_str(), file.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                return {Status::Stored};
+            }
+        }
+
+        std::error_code writeError;
+        if (written && stream)
+        {
+            writeError = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+        }
+        else if (errno != 0)
+        {
+            writeError = std::error_code(errno, std::generic_category());
+        }
+
         std::error_code removeError;
         std::filesystem::remove(temporary, removeError);
-        return {Status::WriteFailure};
+
+        if (!writeError && removeError)
+        {
+            writeError = removeError;
+        }
+
+        if (!writeError)
+        {
+            writeError = std::make_error_code(std::errc::io_error);
+        }
+
+        return {Status::WriteFailure, writeError};
     }
 }

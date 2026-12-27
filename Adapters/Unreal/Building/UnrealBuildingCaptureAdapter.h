@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace MiniMapLib::Adapters::Unreal::Building
 {
@@ -13,8 +14,9 @@ namespace MiniMapLib::Adapters::Unreal::Building
     class UnrealBuildingCaptureAdapter final
     {
     public:
-        /** Creates a complete native UBT binding table when reflected capture fields resolve. */
-        static std::unique_ptr<UnrealBuildingCaptureAdapter> Create();
+        /** Creates complete bindings, retains the consumer logger, and reports the first rejection. */
+        static std::unique_ptr<UnrealBuildingCaptureAdapter> Create(Services::ILog& logger,
+            std::string& failureReason);
 
         /** Borrows the binding table while this adapter owner remains alive. */
         const Services::Map::Buildings::Capture::BuildingSpriteRendererBindings& GetBindings() const noexcept;
@@ -32,35 +34,39 @@ namespace MiniMapLib::Adapters::Unreal::Building
     private:
         struct State;
 
-        /** Creates reflected field offsets and complete native callback bindings. */
-        UnrealBuildingCaptureAdapter();
+        /** Creates one stable context and complete native callback bindings. */
+        explicit UnrealBuildingCaptureAdapter(Services::ILog& logger);
 
         /** Resolves one ordinary native property offset by class and property name. */
         static bool ResolvePropertyOffset(void* classType, const wchar_t* propertyName,
-            std::int32_t& output);
+            std::int32_t& output, std::string& failureReason);
 
         /** Resolves one packed boolean byte offset and its single-bit mask. */
         static bool ResolveBitField(void* classType, const wchar_t* propertyName,
-            Services::Map::Buildings::Capture::CaptureFieldOffsets::ResolvedBitField& output);
+            Services::Map::Buildings::Capture::CaptureFieldOffsets::ResolvedBitField& output,
+            std::string& failureReason);
 
         /** Resolves nested tick capability bits relative to the actor component property. */
         static bool ResolveTickCapability(void* classType,
-            Services::Map::Buildings::Capture::CaptureFieldOffsets::ResolvedBitField& output);
+            Services::Map::Buildings::Capture::CaptureFieldOffsets::ResolvedBitField& output,
+            std::string& failureReason);
 
         /** Resolves the full capture component and light property layout. */
-        bool ResolveCaptureFieldOffsets();
+        bool ResolveCaptureFieldOffsets(std::string& failureReason);
 
         /** Resolves the capture property array against the supplied native class owners. */
         static bool ResolveAllPropertyOffsets(void* actorComponent, void* sceneComponent,
             void* captureComponent, void* captureComponent2D, void* target, void* target2D,
             void* lightBase, void* directionalLight, std::array<std::int32_t,
-            Services::Map::Buildings::Capture::CaptureFieldOffsets::PropertyCount>& output);
+            Services::Map::Buildings::Capture::CaptureFieldOffsets::PropertyCount>& output,
+            std::string& failureReason);
 
         /** Resolves the packed capture and lighting flags against their native class owners. */
         static bool ResolveAllBitFields(void* actorComponent, void* captureComponent,
-            void* target2D, void* lightBase, void* directionalLight, std::array<
+            void* captureComponent2D, void* target2D, void* lightBase, void* directionalLight, std::array<
             Services::Map::Buildings::Capture::CaptureFieldOffsets::ResolvedBitField,
-            Services::Map::Buildings::Capture::CaptureFieldOffsets::BitFieldCount>& output);
+            Services::Map::Buildings::Capture::CaptureFieldOffsets::BitFieldCount>& output,
+            std::string& failureReason);
 
         /** Reports availability of the initialized native engine and shared readback operations. */
         static bool IsNativeAvailable(void* context);
@@ -172,9 +178,6 @@ namespace MiniMapLib::Adapters::Unreal::Building
 
         /** Destroys one retired native fence. */
         static void DestroyRenderFence(void* context, void* storage);
-
-        /** Returns the optional host logger; null selects the shared no-log path. */
-        static Services::ILog* GetLogger(void* context);
 
         std::shared_ptr<State> _state;
         Services::Map::Buildings::Capture::CaptureFieldOffsets _fieldOffsets{};

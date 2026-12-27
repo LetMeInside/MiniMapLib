@@ -10,6 +10,7 @@
 #include "SpriteStatus.h"
 
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
+#include <MiniMapLib/Services/Log.h>
 #include <cstdint>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <array>
@@ -93,6 +94,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 #endif
 
 	private:
+		friend class SectionScheduler;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Adds elapsed time to one scheduler-owned aggregate when a scope exits. */
 		struct DiagnosticsDurationScope final
@@ -141,12 +143,16 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		void ProcessSuccessfulCapture(
 			Capture::CaptureFeedback&& feedback,
 			SpriteStatus& status);
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		/** Persists one already-published CPU sprite when the configured cache exists. */
+		/** Logs one failed captured payload publication with its canonical source identity. */
+		void ReportCapturePublicationFailure(
+			const Cache::OwnedSpriteKey& key,
+			const char* reason) const noexcept;
+		/** Logs one terminal renderer failure with its key and failure category. */
+		void ReportCaptureFailure(const Capture::CaptureFeedback& feedback) const noexcept;
+		/** Persists one ready payload and reports all non-success outcomes in every build. */
 		void PersistReadySprite(
 			const Cache::OwnedSpriteKey& key,
 			const Cache::ProcessedSpritePayload& payload);
-#endif
 
 		Cache::SpriteSourceManager* spriteSourceManager_ = nullptr;
 		Cache::SpriteDiskCache* spriteDiskCache_ = nullptr;
@@ -156,6 +162,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		SpriteRequestQueue spriteRequestQueue_;
 		SpriteFeedbackQueue spriteFeedbackQueue_;
 		Capture::ICaptureExecutor* captureExecutor_ = nullptr;
+		MiniMapLib::Services::ILog* _logger = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		DiagnosticsSnapshot diagnostics_{};
 		std::chrono::steady_clock::time_point diagnosticsIntervalStart_{};

@@ -4,6 +4,7 @@
 #include "TerrainCacheIdentity.h"
 #include <atomic>
 #include <filesystem>
+#include <iosfwd>
 #include <mutex>
 
 namespace MiniMapLib::Services::Map::Terrain::Cache
@@ -72,7 +73,7 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
         /** Borrows the immutable root for the lifetime of this cache owner. */
         const std::filesystem::path& GetRoot() const noexcept;
         /** Exclusively deletes this subtree, waiting for complete IO and preserving open/closed admission state. */
-        bool Clear();
+        bool Clear(std::error_code& error);
         /** Holds IO exclusion through validated reading and failed-lookup directory repair.
          * Successful reads need no directory creation check; closed admission leaves output unchanged.
          */
@@ -97,7 +98,7 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
 
     private:
         /** Creates only the configured Terrain root, including on lookup. */
-        TerrainCacheStatus GetDirectory(std::filesystem::path& directory) const;
+        TerrainCacheStatus GetDirectory(std::filesystem::path& directory, std::error_code& error) const;
         /** Constructs a validated provider page filename directly inside the configured Terrain root. */
         bool GetFilePath(const std::filesystem::path& directory,
             const TerrainPageIdentity& page, std::filesystem::path& file) const;
@@ -108,6 +109,12 @@ namespace MiniMapLib::Services::Map::Terrain::Cache
         /** Opens and validates a record, then either loads one tile, a full page, or checks each tile. */
         static TerrainCacheResult ReadFile(const std::filesystem::path& file,
             const TerrainCacheIdentity& key, std::optional<std::size_t> index,
+            std::vector<std::uint8_t>* occupancy, std::vector<std::uint8_t>& payload,
+            const TerrainCacheTrace* trace);
+        /** Reads the requested payload after one validated record layout is available. */
+        static TerrainCacheResult ReadPayload(std::istream& stream, const TerrainCacheIdentity& key,
+            std::uint64_t payloadStart, std::uint64_t payloadBytes,
+            std::vector<std::uint8_t> occupancyData, std::optional<std::size_t> index,
             std::vector<std::uint8_t>* occupancy, std::vector<std::uint8_t>& payload,
             const TerrainCacheTrace* trace);
         /** Writes/closes/publishes a .tmp record and removes it on post-open failure. */

@@ -66,6 +66,12 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 	bool SpriteDiskCache::ClearCache()
 	{
 		std::error_code error;
+		return ClearCache(error);
+	}
+
+	/** Removes only the configured Buildings subtree and preserves the filesystem error. */
+	bool SpriteDiskCache::ClearCache(std::error_code& error)
+	{
 		std::filesystem::remove_all(m_buildingsRoot, error);
 		return !error;
 	}

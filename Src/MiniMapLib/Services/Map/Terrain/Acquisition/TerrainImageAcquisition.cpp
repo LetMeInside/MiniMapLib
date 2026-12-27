@@ -14,24 +14,41 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     public:
         /** Copies the successfully inspected contract and affine registration for one retrieval operation. */
         SourceIngestion(ITerrainSourceRetrieval::Inspection expected, TerrainImage::Registration registration)
-            : expected_(std::move(expected)), registration_(registration) {}
+            : _expected(std::move(expected)), _registration(registration) {}
         /** Validates exactly one submission, copies its bytes and delegates canonical admission to M2b. */
         bool AcceptBc1(const ITerrainSourceRetrieval::Inspection& source,
             std::span<const std::uint8_t> blocks) override
         {
-            if (submitted_ || !SameInspection(source, expected_) ||
-                !TerrainImage::IsValidSourceDimensions(source.WidthPixels, source.HeightPixels) ||
-                !Processing::TerrainBc1Codec::Validate(blocks, source.WidthPixels, source.HeightPixels))
+            if (_submitted)
             {
-                invalid_ = true;
+                Reject("Terrain retrieval submitted more than one image.");
                 return false;
             }
-            submitted_ = true;
+            if (!SameInspection(source, _expected))
+            {
+                Reject("Terrain retrieval image does not match inspected source metadata.");
+                return false;
+            }
+            if (!TerrainImage::IsValidSourceDimensions(source.WidthPixels, source.HeightPixels))
+            {
+                Reject("Terrain retrieval supplied invalid BC1 source dimensions.");
+                return false;
+            }
+            if (!Processing::TerrainBc1Codec::Validate(blocks, source.WidthPixels, source.HeightPixels))
+            {
+                Reject("Terrain retrieval supplied invalid BC1 block bytes.");
+                return false;
+            }
+            _submitted = true;
             std::vector<std::uint8_t> owned(blocks.begin(), blocks.end());
             auto image = TerrainService::IngestBc1(source.Source, source.WidthPixels, source.HeightPixels,
-                registration_, source.SRgb, std::move(owned));
-            if (!image) return false;
-            image_ = std::make_shared<const TerrainImage>(*image);
+                _registration, source.SRgb, std::move(owned));
+            if (!image)
+            {
+                Reject("Canonical BC1 image processing rejected inspected source bytes.");
+                return false;
+            }
+            _image = std::make_shared<const TerrainImage>(*image);
             return true;
         }
         /** Converts borrowed RGB source rows into canonical BC1 before returning to the provider. */
@@ -41,63 +58,94 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             const auto rowBytes = static_cast<std::size_t>(source.WidthPixels) * 3u;
             const auto rowCount = source.HeightPixels == 0 ? 0u :
                 static_cast<std::size_t>(source.HeightPixels - 1u);
-            if (submitted_ || !SameInspection(source, expected_) ||
-                source.Encoding != ITerrainSourceRetrieval::SourceEncoding::Rgb ||
-                source.RowStrideBytes < rowBytes ||
+            if (_submitted)
+            {
+                Reject("Terrain retrieval submitted more than one image.");
+                return false;
+            }
+            if (!SameInspection(source, _expected))
+            {
+                Reject("Terrain retrieval image does not match inspected source metadata.");
+                return false;
+            }
+            if (source.Encoding != ITerrainSourceRetrieval::SourceEncoding::Rgb)
+            {
+                Reject("Terrain retrieval supplied RGB rows for a non-RGB source.");
+                return false;
+            }
+            if (source.RowStrideBytes < rowBytes ||
                 (rowCount > 0 && source.RowStrideBytes >
                     (std::numeric_limits<std::size_t>::max() - rowBytes) / rowCount))
             {
-                invalid_ = true;
+                Reject("Terrain retrieval supplied an invalid RGB row stride.");
                 return false;
             }
             const auto requiredBytes = rowCount * source.RowStrideBytes + rowBytes;
             if (pixels.size() < requiredBytes)
             {
-                invalid_ = true;
+                Reject("Terrain retrieval supplied fewer RGB bytes than its inspected layout requires.");
                 return false;
             }
-            submitted_ = true;
+            _submitted = true;
             auto image = TerrainService::IngestRgb(source.Source, source.WidthPixels, source.HeightPixels,
-                registration_, source.SRgb, pixels, source.RowStrideBytes);
+                _registration, source.SRgb, pixels, source.RowStrideBytes);
             if (!image)
             {
-                invalid_ = true;
+                Reject("Canonical RGB image processing rejected inspected source bytes.");
                 return false;
             }
-            image_ = std::make_shared<const TerrainImage>(*image);
+            _image = std::make_shared<const TerrainImage>(*image);
             return true;
         }
         /** Returns the sole immutable submission only if the complete sink interaction was valid. */
         std::shared_ptr<const TerrainImage> GetImage() const noexcept
         {
-            return invalid_ ? nullptr : image_;
+            return _invalid ? nullptr : _image;
         }
+
+        /** Returns the first precise reason the ingestion contract rejected source data. */
+        const std::string& FailureReason() const noexcept
+        {
+            return _failureReason;
+        }
+
     private:
-        ITerrainSourceRetrieval::Inspection expected_;
-        TerrainImage::Registration registration_;
-        std::shared_ptr<const TerrainImage> image_;
-        bool submitted_ = false;
-        bool invalid_ = false;
+        /** Marks the sole failed sink interaction and preserves its first cause. */
+        void Reject(std::string reason)
+        {
+            _invalid = true;
+            if (_failureReason.empty())
+            {
+                _failureReason = std::move(reason);
+            }
+        }
+
+        ITerrainSourceRetrieval::Inspection _expected;
+        TerrainImage::Registration _registration;
+        std::shared_ptr<const TerrainImage> _image;
+        std::string _failureReason;
+        bool _submitted = false;
+        bool _invalid = false;
     };
 
     /** Captures physical selection evidence separately from the requested source sample. */
     TerrainImageAcquisition::TerrainImageAcquisition(TerrainService::ImageRequestParameters parameters,
         std::shared_ptr<ITerrainDataProvider> provider, ITerrainDataProvider::Position physicalPosition)
-        : parameters_(std::move(parameters)), provider_(std::move(provider))
+        : _parameters(std::move(parameters)), _provider(std::move(provider))
     {
-        query_ = {parameters_.Context.WorldId, parameters_.RegionId, physicalPosition, parameters_.SamplePosition};
-        delivery_.Context = parameters_.Context;
-        delivery_.RegionId = parameters_.RegionId;
-        delivery_.State = TerrainImageDelivery::Availability::Pending;
+        _query = {_parameters.Context.WorldId, _parameters.RegionId, physicalPosition, _parameters.SamplePosition};
+        _delivery.Context = _parameters.Context;
+        _delivery.RegionId = _parameters.RegionId;
+        _delivery.State = TerrainImageDelivery::Availability::Pending;
     }
 
     /** Borrows only CPU result state; service/public handles copy it for passive observation. */
-    const TerrainImageDelivery& TerrainImageAcquisition::GetDelivery() const noexcept { return delivery_; }
+    const TerrainImageDelivery& TerrainImageAcquisition::GetDelivery() const noexcept { return _delivery; }
 
     /** Pending source availability remains explicitly advanced, never a hidden asynchronous provider job. */
     bool TerrainImageAcquisition::IsPending() const noexcept
     {
-        return phase_ != Phase::Done && delivery_.State == TerrainImageDelivery::Availability::Pending;
+        return _phase != Phase::Done && _delivery.State == TerrainImageDelivery::Availability::Pending;
     }
 
     /** Completes immediately available work for one request; unavailable/backward transitions yield.
@@ -108,10 +156,75 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     {
         while (service.IsRequestCurrent(*this))
         {
-            const auto previous = phase_;
-            AdvancePhase(service);
-            if (phase_ <= previous) return;
+            const auto previous = _phase;
+            try
+            {
+                AdvancePhase(service);
+            }
+            catch (const std::exception& exception)
+            {
+                Fail(std::string("Terrain acquisition operation threw: ") + exception.what());
+            }
+            catch (...)
+            {
+                Fail("Terrain acquisition operation threw an unknown exception.");
+            }
+
+            if (_delivery.State == TerrainImageDelivery::Availability::Failed)
+            {
+                break;
+            }
+            if (_phase <= previous) return;
         }
+        if (_delivery.State == TerrainImageDelivery::Availability::Failed && !_failureReported)
+        {
+            service.ReportOperationalFailure("TerrainImageAcquisition", FailureIdentity(),
+                _delivery.Error.empty() ? "Terrain request failed without a reason" : _delivery.Error);
+            _failureReported = true;
+        }
+    }
+
+    /** Builds a stable world, generation, source and chunk identity for repeated failure suppression. */
+    std::string TerrainImageAcquisition::FailureIdentity() const
+    {
+        return _parameters.Context.WorldId + "/" + std::to_string(_parameters.Context.SessionGeneration) + "/" +
+            _parameters.RegionId + "/" + std::to_string(_parameters.PixelX) + "/" +
+            std::to_string(_parameters.PixelY) + "/" + std::to_string(_parameters.WidthPixels) + "/" +
+            std::to_string(_parameters.HeightPixels);
+    }
+
+    /** Names cache outcomes so logs distinguish misses from genuine cache failures. */
+    const char* TerrainImageAcquisition::CacheStatusName(TerrainService::CacheStatus status) noexcept
+    {
+        switch (status)
+        {
+        case TerrainService::CacheStatus::Unavailable: return "Unavailable";
+        case TerrainService::CacheStatus::InvalidInput: return "InvalidInput";
+        case TerrainService::CacheStatus::DirectoryFailure: return "DirectoryFailure";
+        case TerrainService::CacheStatus::Miss: return "Miss";
+        case TerrainService::CacheStatus::ExistenceFailure: return "ExistenceFailure";
+        case TerrainService::CacheStatus::InvalidFileSize: return "InvalidFileSize";
+        case TerrainService::CacheStatus::OpenFailure: return "OpenFailure";
+        case TerrainService::CacheStatus::HeaderMismatch: return "HeaderMismatch";
+        case TerrainService::CacheStatus::ReadFailure: return "ReadFailure";
+        case TerrainService::CacheStatus::WriteFailure: return "WriteFailure";
+        case TerrainService::CacheStatus::Hit: return "Hit";
+        case TerrainService::CacheStatus::Stored: return "Stored";
+        }
+        return "Unknown";
+    }
+
+    /** Keeps filesystem detail alongside the stable cache status used for suppression identity. */
+    std::string TerrainImageAcquisition::CacheFailureReason(const TerrainService::CacheResult& result)
+    {
+        std::string reason(CacheStatusName(result.Status));
+        if (result.Error)
+        {
+            reason += ": ";
+            reason += result.Error.message();
+        }
+
+        return reason;
     }
 
     /** Dispatches one phase; the caller rechecks admission and yields on unavailable readiness. */
@@ -122,7 +235,7 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         if (trace && trace->Progress)
             trace->Progress(trace->Cache.Context, false);
 #endif
-        switch (phase_)
+        switch (_phase)
         {
         case Phase::Describe:
             Describe(service);
@@ -163,42 +276,42 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     /** Drops capability/full-source owners after the final native call has retained its local shares. */
     void TerrainImageAcquisition::ReleaseSource() noexcept
     {
-        provider_.reset();
-        description_.Acquisition = std::monostate{};
-        sourceImage_.reset();
-        preparedImage_.reset();
+        _provider.reset();
+        _description.Acquisition = std::monostate{};
+        _sourceImage.reset();
+        _preparedImage.reset();
     }
 
     /** Preserves the original stamp/region/source as withdrawal evidence, with no allocation or native cleanup. */
     void TerrainImageAcquisition::Withdraw() noexcept
     {
-        phase_ = Phase::Done;
-        delivery_.State = TerrainImageDelivery::Availability::Unavailable;
-        delivery_.Image.reset();
-        delivery_.Error.clear();
+        _phase = Phase::Done;
+        _delivery.State = TerrainImageDelivery::Availability::Unavailable;
+        _delivery.Image.reset();
+        _delivery.Error.clear();
         ReleaseSource();
     }
 
     /** Makes validation/provider exceptions visible without retrying an interrupted operation. */
     void TerrainImageAcquisition::Fail(std::string error)
     {
-        phase_ = Phase::Done;
-        delivery_.State = TerrainImageDelivery::Availability::Failed;
-        delivery_.Image.reset();
-        delivery_.Error = std::move(error);
+        _phase = Phase::Done;
+        _delivery.State = TerrainImageDelivery::Availability::Failed;
+        _delivery.Image.reset();
+        _delivery.Error = std::move(error);
         ReleaseSource();
     }
 
     /** Keeps source resolution behind the selected strong registration and checks reentrant invalidation. */
     void TerrainImageAcquisition::Describe(TerrainService& service)
     {
-        const auto provider = provider_;
-        auto description = provider->DescribeSource(query_);
+        const auto provider = _provider;
+        auto description = provider->DescribeSource(_query);
         if (!service.IsRequestCurrent(*this)) return;
         if (std::holds_alternative<std::monostate>(description.Acquisition))
         {
             Withdraw();
-            delivery_.Error = "Terrain source unavailable.";
+            _delivery.Error = "Terrain source unavailable.";
             return;
         }
         auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description.Acquisition);
@@ -211,20 +324,20 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         {
             if (description.Source != capture->Source || description.Page != capture->Page ||
                 !capture->ImageRegistration.IsValid() ||
-                parameters_.PixelX >= capture->WidthPixels || parameters_.PixelY >= capture->HeightPixels ||
-                parameters_.WidthPixels > capture->WidthPixels - parameters_.PixelX ||
-                parameters_.HeightPixels > capture->HeightPixels - parameters_.PixelY ||
-                parameters_.PixelX % 4u || parameters_.PixelY % 4u)
+                _parameters.PixelX >= capture->WidthPixels || _parameters.PixelY >= capture->HeightPixels ||
+                _parameters.WidthPixels > capture->WidthPixels - _parameters.PixelX ||
+                _parameters.HeightPixels > capture->HeightPixels - _parameters.PixelY ||
+                _parameters.PixelX % 4u || _parameters.PixelY % 4u)
             {
                 Fail("Terrain capture definition does not match the admitted source or requested rectangle.");
                 return;
             }
             capture->ApplySpatialResolutionIdentity();
             description.Source = capture->Source;
-            delivery_.Source = description.Source;
-            description_ = std::move(description);
-            provider_.reset();
-            phase_ = Phase::AssociateCache;
+            _delivery.Source = description.Source;
+            _description = std::move(description);
+            _provider.reset();
+            _phase = Phase::AssociateCache;
             return;
         }
         const auto* retrieval = std::get_if<ITerrainDataProvider::RetrievalSource>(&description.Acquisition);
@@ -234,10 +347,10 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             Fail("A valid terrain retrieval source is required.");
             return;
         }
-        delivery_.Source = description.Source;
-        description_ = std::move(description);
-        provider_.reset();
-        phase_ = Phase::Inspect;
+        _delivery.Source = description.Source;
+        _description = std::move(description);
+        _provider.reset();
+        _phase = Phase::Inspect;
     }
 
     /** Preserves Pending for unavailable readiness, and distinguishes changed/failed source evidence. */
@@ -247,52 +360,54 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         if (status == Status::Available) return true;
         if (status == Status::Unavailable)
         {
-            phase_ = Phase::Inspect;
-            delivery_.Error = "Terrain source not yet available.";
+            _phase = Phase::Inspect;
+            _delivery.Error = "Terrain source not yet available.";
         }
         else if (status == Status::SourceChanged)
         {
             Withdraw();
-            delivery_.Error = "Terrain source changed; replace the request.";
+            _delivery.Error = "Terrain source changed; replace the request.";
         }
-        else Fail("Terrain source inspection or retrieval failed.");
+        else Fail(_phase == Phase::Inspect
+            ? "Terrain source inspection returned status = Failed."
+            : "Terrain source retrieval returned status = Failed.");
         return false;
     }
 
     /** Source inspection always precedes disk lookup or retained-source reuse for this request. */
     void TerrainImageAcquisition::Inspect(TerrainService& service)
     {
-        const auto retrieval = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition);
+        const auto retrieval = std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition);
         auto inspection = retrieval.Capability->Inspect(retrieval.Locator);
         if (!service.IsRequestCurrent(*this) || !AcceptStatus(inspection.State)) return;
-        inspection_ = std::move(inspection);
+        _inspection = std::move(inspection);
         if (!IsValidInspection())
         {
             Fail("Terrain inspection does not match the source or its pixel layout.");
             return;
         }
-        delivery_.Error.clear();
-        phase_ = Phase::AssociateCache;
+        _delivery.Error.clear();
+        _phase = Phase::AssociateCache;
     }
 
     /** Checks metadata without interpreting application source-state or tile indices. */
     bool TerrainImageAcquisition::IsValidInspection() const noexcept
     {
-        const auto& retrieval = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition);
-        const auto size = TerrainImage::CalculateByteCount(inspection_.WidthPixels, inspection_.HeightPixels);
-        const auto minimumRgbStride = static_cast<std::size_t>(inspection_.WidthPixels) * 3u;
-        const bool validStride = inspection_.Encoding == ITerrainSourceRetrieval::SourceEncoding::Bc1
-            ? inspection_.RowStrideBytes ==
-                ((static_cast<std::size_t>(inspection_.WidthPixels) + 3u) / 4u) * 8u
-            : inspection_.Encoding == ITerrainSourceRetrieval::SourceEncoding::Rgb &&
-                inspection_.RowStrideBytes >= minimumRgbStride;
-        return size && TerrainImage::IsValidSourceDimensions(inspection_.WidthPixels, inspection_.HeightPixels) &&
-            inspection_.Source == description_.Source && inspection_.Page == description_.Page &&
-            inspection_.Locator.Value == retrieval.Locator.Value &&
+        const auto& retrieval = std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition);
+        const auto size = TerrainImage::CalculateByteCount(_inspection.WidthPixels, _inspection.HeightPixels);
+        const auto minimumRgbStride = static_cast<std::size_t>(_inspection.WidthPixels) * 3u;
+        const bool validStride = _inspection.Encoding == ITerrainSourceRetrieval::SourceEncoding::Bc1
+            ? _inspection.RowStrideBytes ==
+                ((static_cast<std::size_t>(_inspection.WidthPixels) + 3u) / 4u) * 8u
+            : _inspection.Encoding == ITerrainSourceRetrieval::SourceEncoding::Rgb &&
+                _inspection.RowStrideBytes >= minimumRgbStride;
+        return size && TerrainImage::IsValidSourceDimensions(_inspection.WidthPixels, _inspection.HeightPixels) &&
+            _inspection.Source == _description.Source && _inspection.Page == _description.Page &&
+            _inspection.Locator.Value == retrieval.Locator.Value &&
             validStride &&
-            parameters_.PixelX < inspection_.WidthPixels && parameters_.PixelY < inspection_.HeightPixels &&
-            parameters_.WidthPixels <= inspection_.WidthPixels - parameters_.PixelX &&
-            parameters_.HeightPixels <= inspection_.HeightPixels - parameters_.PixelY &&
+            _parameters.PixelX < _inspection.WidthPixels && _parameters.PixelY < _inspection.HeightPixels &&
+            _parameters.WidthPixels <= _inspection.WidthPixels - _parameters.PixelX &&
+            _parameters.HeightPixels <= _inspection.HeightPixels - _parameters.PixelY &&
             GetRequestedRegistration().IsValid();
     }
 
@@ -300,25 +415,34 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     void TerrainImageAcquisition::AssociateCache(TerrainService& service)
     {
         Cache::TerrainCacheIdentity identity;
-        if (const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition))
+        if (const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&_description.Acquisition))
         {
-            if (service.CreateCaptureCacheIdentity(*capture, identity)) cacheKey_ = std::move(identity);
+            if (service.CreateCaptureCacheIdentity(*capture, identity)) _cacheKey = std::move(identity);
         }
         else
         {
-            const auto& retrieval = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition);
-            identity = {inspection_.Source, inspection_.Locator.Value,
-                inspection_.WidthPixels, inspection_.HeightPixels, TerrainImage::Encoding::Bc1,
-                inspection_.SRgb, retrieval.ImageRegistration, inspection_.Page};
-            if (identity.IsValid()) cacheKey_ = std::move(identity);
+            const auto& retrieval = std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition);
+            identity = {_inspection.Source, _inspection.Locator.Value,
+                _inspection.WidthPixels, _inspection.HeightPixels, TerrainImage::Encoding::Bc1,
+                _inspection.SRgb, retrieval.ImageRegistration, _inspection.Page};
+            std::string validationFailures;
+            if (identity.Validate(&validationFailures))
+            {
+                _cacheKey = std::move(identity);
+            }
+            else
+            {
+                service.ReportOperationalFailure("TerrainCacheAssociation", FailureIdentity(),
+                    validationFailures);
+            }
         }
-        phase_ = Phase::ReadCache;
+        _phase = Phase::ReadCache;
     }
 
     /** Shares cache admission while keeping retrieval and capture-batch recovery policies distinct. */
     void TerrainImageAcquisition::ReadCache(TerrainService& service)
     {
-        const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition);
+        const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&_description.Acquisition);
         if (capture && capture->Persistence ==
             ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient)
         {
@@ -330,16 +454,26 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
                     Fail("Transient captured terrain page failed canonical image extraction.");
                     return;
                 }
-                phase_ = Phase::ValidateDelivery;
+                _phase = Phase::ValidateDelivery;
                 return;
             }
             WaitForCaptureOutputOrReportUnavailable(service, *capture,
                 "Transient capture output is not retained yet.");
             return;
         }
-        if (cacheKey_)
+        if (_cacheKey)
         {
             const auto result = ReadCachedImage(service);
+            if (result.Status != TerrainService::CacheStatus::Hit &&
+                result.Status != TerrainService::CacheStatus::Miss)
+            {
+                const std::string reason = CacheFailureReason(result);
+                service.ReportOperationalFailure("TerrainCacheRead", FailureIdentity(), reason);
+            }
+            else if (result.Status == TerrainService::CacheStatus::Hit || result.Status == TerrainService::CacheStatus::Miss)
+            {
+                service.ReportOperationalRecovery("TerrainCacheRead", FailureIdentity());
+            }
             if (!service.IsRequestCurrent(*this) || result.Status == TerrainService::CacheStatus::Hit)
                 return;
             if (capture)
@@ -356,15 +490,15 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             ReportCaptureCacheUnavailable("Capture cache identity is incompatible with the existing page cache.");
             return;
         }
-        phase_ = Phase::Retrieve;
+        _phase = Phase::Retrieve;
     }
 
     /** Extracts exact image demand without consulting or writing the persistent page cache. */
     bool TerrainImageAcquisition::PrepareTransientCaptureImage(const TerrainImage& page)
     {
-        auto image = TerrainService::ExtractImage(page, parameters_.PixelX, parameters_.PixelY,
-            parameters_.WidthPixels, parameters_.HeightPixels);
-        if (!image || image->GetIdentity() != description_.Source ||
+        auto image = TerrainService::ExtractImage(page, _parameters.PixelX, _parameters.PixelY,
+            _parameters.WidthPixels, _parameters.HeightPixels);
+        if (!image || image->GetIdentity() != _description.Source ||
             image->GetRegistration().Origin.X != GetRequestedRegistration().Origin.X ||
             image->GetRegistration().Origin.Y != GetRequestedRegistration().Origin.Y ||
             image->GetRegistration().U.X != GetRequestedRegistration().U.X ||
@@ -372,7 +506,7 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             image->GetRegistration().V.X != GetRequestedRegistration().V.X ||
             image->GetRegistration().V.Y != GetRequestedRegistration().V.Y)
             return false;
-        preparedImage_ = std::make_shared<const TerrainImage>(*image);
+        _preparedImage = std::make_shared<const TerrainImage>(*image);
         return true;
     }
 
@@ -382,13 +516,13 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         if (const auto* imageTrace = service.GetImageRequestTrace()) trace = &imageTrace->Cache;
 #endif
-        const auto& key = *cacheKey_;
+        const auto& key = *_cacheKey;
         const auto alignedTile = IsCacheChunk();
         std::vector<std::uint8_t> bitmap;
         std::vector<std::uint8_t> payload;
         const auto result = alignedTile ?
-            service.TryLoadCacheTile(key, parameters_.PixelX / Cache::TerrainCacheIdentity::TileDimension,
-                parameters_.PixelY / Cache::TerrainCacheIdentity::TileDimension, payload, trace) :
+            service.TryLoadCacheTile(key, _parameters.PixelX / Cache::TerrainCacheIdentity::TileDimension,
+                _parameters.PixelY / Cache::TerrainCacheIdentity::TileDimension, payload, trace) :
             service.TryLoadCachePage(key, bitmap, payload, trace);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         if (const auto* imageTrace = service.GetImageRequestTrace(); imageTrace && imageTrace->ReadResult)
@@ -399,33 +533,33 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         if (alignedTile)
         {
             bitmap.push_back(payload.empty() ? 0u : 1u);
-            preparedImage_ = std::make_shared<const TerrainImage>(key.Source, parameters_.WidthPixels,
-                parameters_.HeightPixels, GetRequestedRegistration(), key.SRgb, key.Encoding,
+            _preparedImage = std::make_shared<const TerrainImage>(key.Source, _parameters.WidthPixels,
+                _parameters.HeightPixels, GetRequestedRegistration(), key.SRgb, key.Encoding,
                 std::move(bitmap), std::move(payload));
         }
         else
         {
             const TerrainImage page(key.Source, key.Width, key.Height, key.Registration, key.SRgb, key.Encoding,
                 std::move(bitmap), std::move(payload));
-            auto image = TerrainService::ExtractImage(page, parameters_.PixelX, parameters_.PixelY,
-                parameters_.WidthPixels, parameters_.HeightPixels);
+            auto image = TerrainService::ExtractImage(page, _parameters.PixelX, _parameters.PixelY,
+                _parameters.WidthPixels, _parameters.HeightPixels);
             if (!image)
             {
                 Fail("Cached terrain page failed canonical image extraction.");
                 return result;
             }
-            preparedImage_ = std::make_shared<const TerrainImage>(*image);
+            _preparedImage = std::make_shared<const TerrainImage>(*image);
         }
-        phase_ = Phase::ValidateDelivery;
+        _phase = Phase::ValidateDelivery;
         return result;
     }
 
     /** Ends capture image demand as an explicit unavailable cache-only request. */
     void TerrainImageAcquisition::ReportCaptureCacheUnavailable(std::string reason)
     {
-        delivery_.State = TerrainImageDelivery::Availability::Unavailable;
-        delivery_.Error = std::move(reason);
-        phase_ = Phase::Done;
+        _delivery.State = TerrainImageDelivery::Availability::Unavailable;
+        _delivery.Error = std::move(reason);
+        _phase = Phase::Done;
         ReleaseSource();
     }
 
@@ -437,8 +571,8 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         if (state == TerrainService::CaptureOutputState::AwaitingBatchAdmission ||
             state == TerrainService::CaptureOutputState::Generating)
         {
-            delivery_.Error = std::move(reason);
-            phase_ = Phase::WaitForCaptureBatch;
+            _delivery.Error = std::move(reason);
+            _phase = Phase::WaitForCaptureBatch;
             return;
         }
         ReportCaptureCacheUnavailable(std::move(reason));
@@ -448,7 +582,7 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     void TerrainImageAcquisition::WaitForCaptureBatch(TerrainService& service)
     {
         const auto* definition = std::get_if<ITerrainDataProvider::CaptureDefinition>(
-            &description_.Acquisition);
+            &_description.Acquisition);
         if (!definition)
         {
             Fail("Capture batch wait lost its capture definition.");
@@ -460,12 +594,12 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
             return;
         if (state == TerrainService::CaptureOutputState::CacheReady)
         {
-            delivery_.Error.clear();
-            phase_ = Phase::ReadCache;
+            _delivery.Error.clear();
+            _phase = Phase::ReadCache;
             return;
         }
         std::string reason = "Capture batch ended before the requested image became available.";
-        if (!delivery_.Error.empty()) reason = std::move(delivery_.Error);
+        if (!_delivery.Error.empty()) reason = std::move(_delivery.Error);
         ReportCaptureCacheUnavailable(std::move(reason));
     }
 
@@ -483,13 +617,13 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     bool TerrainImageAcquisition::CanReuseSource(const TerrainService& service) const noexcept
     {
         const auto& retainedImage = service.GetRetainedSourceImage();
-        if (service.GetRetainedSourceProvider() != parameters_.Provider || !retainedImage ||
-            !SameInspection(service.GetRetainedSourceInspection(), inspection_)) return false;
+        if (service.GetRetainedSourceProvider() != _parameters.Provider || !retainedImage ||
+            !SameInspection(service.GetRetainedSourceInspection(), _inspection)) return false;
         const auto& image = *retainedImage;
         const auto& actual = image.GetRegistration();
-        const auto& expected = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition).ImageRegistration;
-        return image.GetIdentity() == inspection_.Source && image.GetWidthPixels() == inspection_.WidthPixels &&
-            image.GetHeightPixels() == inspection_.HeightPixels && image.IsSRgb() == inspection_.SRgb &&
+        const auto& expected = std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition).ImageRegistration;
+        return image.GetIdentity() == _inspection.Source && image.GetWidthPixels() == _inspection.WidthPixels &&
+            image.GetHeightPixels() == _inspection.HeightPixels && image.IsSRgb() == _inspection.SRgb &&
             actual.Origin.X == expected.Origin.X && actual.Origin.Y == expected.Origin.Y &&
             actual.U.X == expected.U.X && actual.U.Y == expected.U.Y &&
             actual.V.X == expected.V.X && actual.V.Y == expected.V.Y;
@@ -500,55 +634,66 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     {
         if (CanReuseSource(service))
         {
-            sourceImage_ = service.GetRetainedSourceImage();
-            phase_ = Phase::Admit;
+            _sourceImage = service.GetRetainedSourceImage();
+            _phase = _cacheKey ? Phase::Store : Phase::Admit;
             return;
         }
-        const auto retrieval = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition);
-        const auto inspection = inspection_;
+        const auto retrieval = std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition);
+        const auto inspection = _inspection;
         SourceIngestion ingestion(inspection, retrieval.ImageRegistration);
         const auto status = retrieval.Capability->Retrieve(inspection, ingestion);
         if (!service.IsRequestCurrent(*this) || !AcceptStatus(status)) return;
-        sourceImage_ = ingestion.GetImage();
-        if (!sourceImage_)
+        _sourceImage = ingestion.GetImage();
+        if (!_sourceImage)
         {
-            Fail("Successful terrain retrieval did not supply exactly one valid terrain image.");
+            const std::string reason = ingestion.FailureReason().empty()
+                ? "Successful terrain retrieval did not supply exactly one valid terrain image."
+                : ingestion.FailureReason();
+            Fail(reason);
             return;
         }
-        service.SetRetainedSource(parameters_.Provider, sourceImage_, inspection_);
-        phase_ = Phase::Store;
+        service.SetRetainedSource(_parameters.Provider, _sourceImage, _inspection);
+        _phase = Phase::Store;
     }
 
     /** Service cache ownership handles complete page persistence; usable data survives write failure. */
     void TerrainImageAcquisition::Store(TerrainService& service)
     {
-        if (cacheKey_)
+        if (_cacheKey)
         {
-            const auto image = sourceImage_;
+            const auto image = _sourceImage;
             const TerrainService::CacheTrace* trace = nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             if (const auto* imageTrace = service.GetImageRequestTrace()) trace = &imageTrace->Cache;
 #endif
-            const auto result = service.StoreCachePage(*cacheKey_, *image, trace);
+            const auto result = service.StoreCachePage(*_cacheKey, *image, trace);
             if (!service.IsRequestCurrent(*this)) return;
             if (result.Status != TerrainService::CacheStatus::Stored)
-                cacheWarning_ = "Terrain cache persistence did not complete; status " +
-                    std::to_string(static_cast<int>(result.Status)) + ".";
+            {
+                _cacheWarning = "Terrain cache persistence did not complete; reason = " +
+                    CacheFailureReason(result) + ".";
+                service.ReportOperationalFailure("TerrainCacheWrite", FailureIdentity(),
+                    CacheFailureReason(result));
+            }
+            else
+            {
+                service.ReportOperationalRecovery("TerrainCacheWrite", FailureIdentity());
+            }
         }
-        phase_ = Phase::Admit;
+        _phase = Phase::Admit;
     }
 
     /** Reuses M2b extraction: compressed block copies preserve exact logical registration and extent. */
     void TerrainImageAcquisition::Admit()
     {
-        auto image = TerrainService::ExtractImage(*sourceImage_, parameters_.PixelX, parameters_.PixelY,
-            parameters_.WidthPixels, parameters_.HeightPixels);
+        auto image = TerrainService::ExtractImage(*_sourceImage, _parameters.PixelX, _parameters.PixelY,
+            _parameters.WidthPixels, _parameters.HeightPixels);
         if (!image) Fail("Retrieved terrain rectangle failed canonical BC1 extraction.");
         else
         {
-            preparedImage_ = std::make_shared<const TerrainImage>(*image);
-            sourceImage_.reset();
-            phase_ = Phase::ValidateDelivery;
+            _preparedImage = std::make_shared<const TerrainImage>(*image);
+            _sourceImage.reset();
+            _phase = Phase::ValidateDelivery;
         }
     }
 
@@ -574,15 +719,15 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
     /** A cache hit or retrieval from an earlier callback cannot authorize publication of a changed source. */
     void TerrainImageAcquisition::ValidateDelivery(TerrainService& service)
     {
-        if (const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition))
+        if (const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&_description.Acquisition))
         {
             if (!service.IsRequestCurrent(*this)) return;
-            const auto& image = *preparedImage_;
+            const auto& image = *_preparedImage;
             const auto& registration = image.GetRegistration();
             const auto expectedRegistration = GetRequestedRegistration();
             if (image.GetIdentity() != capture->Source ||
-                image.GetWidthPixels() != parameters_.WidthPixels ||
-                image.GetHeightPixels() != parameters_.HeightPixels || image.GetEncoding() != capture->OutputEncoding ||
+                image.GetWidthPixels() != _parameters.WidthPixels ||
+                image.GetHeightPixels() != _parameters.HeightPixels || image.GetEncoding() != capture->OutputEncoding ||
                 image.IsSRgb() != capture->SRgb ||
                 registration.Origin.X != expectedRegistration.Origin.X ||
                 registration.Origin.Y != expectedRegistration.Origin.Y ||
@@ -594,63 +739,63 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
                 Fail("Cached capture image no longer matches its admitted definition or encoding.");
                 return;
             }
-            Publish(service, preparedImage_);
+            Publish(service, _preparedImage);
             return;
         }
-        const auto retrieval = std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition);
+        const auto retrieval = std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition);
         const auto current = retrieval.Capability->Inspect(retrieval.Locator);
         if (!service.IsRequestCurrent(*this)) return;
         if (current.State == ITerrainSourceRetrieval::Status::Unavailable)
         {
-            delivery_.Error = "Terrain source not yet available for publication.";
+            _delivery.Error = "Terrain source not yet available for publication.";
             return;
         }
         if (!AcceptStatus(current.State)) return;
-        if (!SameInspection(inspection_, current))
+        if (!SameInspection(_inspection, current))
         {
             Withdraw();
-            delivery_.Error = "Terrain source changed before publication.";
+            _delivery.Error = "Terrain source changed before publication.";
             return;
         }
-        Publish(service, preparedImage_);
+        Publish(service, _preparedImage);
     }
 
     /** Final service stamp check separates CPU image ownership from later viewport GPU receipt ownership. */
     void TerrainImageAcquisition::Publish(TerrainService& service, std::shared_ptr<const TerrainImage> image)
     {
         if (!service.IsRequestCurrent(*this)) return;
-        delivery_.Image = std::move(image);
-        delivery_.Error = std::move(cacheWarning_);
-        delivery_.State = TerrainImageDelivery::Availability::Ready;
+        _delivery.Image = std::move(image);
+        _delivery.Error = std::move(_cacheWarning);
+        _delivery.State = TerrainImageDelivery::Availability::Ready;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto* trace = service.GetImageRequestTrace();
         if (trace && trace->Progress)
             trace->Progress(trace->Cache.Context, true);
 #endif
-        phase_ = Phase::Done;
+        _phase = Phase::Done;
         ReleaseSource();
     }
 
     /** Affine subimage coverage is derived from logical pixels, excluding BC1 block padding. */
     TerrainImage::Registration TerrainImageAcquisition::GetRequestedRegistration() const noexcept
     {
-        const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&description_.Acquisition);
+        const auto* capture = std::get_if<ITerrainDataProvider::CaptureDefinition>(&_description.Acquisition);
         const auto& original = capture ? capture->ImageRegistration :
-            std::get<ITerrainDataProvider::RetrievalSource>(description_.Acquisition).ImageRegistration;
-        const double width = capture ? capture->WidthPixels : inspection_.WidthPixels;
-        const double height = capture ? capture->HeightPixels : inspection_.HeightPixels;
-        const double u = parameters_.WidthPixels / width;
-        const double v = parameters_.HeightPixels / height;
-        return {original.ImageToWorld(parameters_.PixelX / width, parameters_.PixelY / height),
+            std::get<ITerrainDataProvider::RetrievalSource>(_description.Acquisition).ImageRegistration;
+        const double width = capture ? capture->WidthPixels : _inspection.WidthPixels;
+        const double height = capture ? capture->HeightPixels : _inspection.HeightPixels;
+        const double u = _parameters.WidthPixels / width;
+        const double v = _parameters.HeightPixels / height;
+        return {original.ImageToWorld(_parameters.PixelX / width, _parameters.PixelY / height),
             {original.U.X * u, original.U.Y * u}, {original.V.X * v, original.V.Y * v}};
     }
 
     /** A compatible record supplies one 256-square image at a chunk-aligned pixel origin. */
     bool TerrainImageAcquisition::IsCacheChunk() const noexcept
     {
-        return parameters_.WidthPixels == Cache::TerrainCacheIdentity::TileDimension &&
-            parameters_.HeightPixels == Cache::TerrainCacheIdentity::TileDimension &&
-            parameters_.PixelX % Cache::TerrainCacheIdentity::TileDimension == 0 &&
-            parameters_.PixelY % Cache::TerrainCacheIdentity::TileDimension == 0;
+        return _parameters.WidthPixels == Cache::TerrainCacheIdentity::TileDimension &&
+            _parameters.HeightPixels == Cache::TerrainCacheIdentity::TileDimension &&
+            _parameters.PixelX % Cache::TerrainCacheIdentity::TileDimension == 0 &&
+            _parameters.PixelY % Cache::TerrainCacheIdentity::TileDimension == 0;
     }
 }

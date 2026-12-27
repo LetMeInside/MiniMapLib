@@ -17,7 +17,7 @@
 namespace MiniMapLib::Services::Map::Buildings
 {
 	/** Stores the fixed integer coordinate assigned by the owning service. */
-	BuildingMapSection::BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMapLib::Services::ILog* log)
+	BuildingMapSection::BuildingMapSection(std::int64_t gridX, std::int64_t gridY, MiniMapLib::Services::ILog& log)
 		: _log(log)
 		, gridX_(gridX)
 		, gridY_(gridY)
@@ -193,9 +193,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		int status,
 		const Visuals::SectionFailureDetails& failure) const noexcept
 	{
-		if (auto* log = _log)
-		{
-			MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
+		MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Warn,
 				"MiniMap: Section failure GridX=%lld GridY=%lld sourceHash=%s0x%016llx "
 				"stage=%s condition=%s status=%d statusName=%s ordinal=%lld descriptorIndex=%lld surfaceIndex=%lld "
 				"expected=%llu actual=%llu operationStatus=%d publicationCount=%lld",
@@ -205,7 +203,6 @@ namespace MiniMapLib::Services::Map::Buildings
 				failure.Stage, failure.Condition, status, failure.StatusName != nullptr ? failure.StatusName : "-",
 				failure.PublicationOrdinal, failure.DescriptorIndex, failure.SurfaceIndex,
 				failure.Expected, failure.Actual, failure.OperationStatus, failure.PublicationCount);
-		}
 	}
 
 	/** Reports the old drawable owner and scene generations before a Section presentation is withdrawn. */
@@ -221,9 +218,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			return;
 		}
-		if (auto* log = _log)
-		{
-			MiniMapLib::Services::Logf(*log, MiniMapLib::Services::Level::Warn,
+		MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Warn,
 				"MiniMap: BuildingMapPresentationTrace event=withdrawal grid=(%lld,%lld) "
 				"transition=%s previousHash=%s0x%016llx nextHash=%s0x%016llx "
 				"completed=%d completedHash=0x%016llx preparing=%d preparingHash=0x%016llx "
@@ -241,7 +236,6 @@ namespace MiniMapLib::Services::Map::Buildings
 				static_cast<unsigned long long>(geometry->SplineTriangles.size()),
 				static_cast<unsigned long long>(geometry->OverlayTriangles.size()),
 				demanded.has_value() ? (*demanded ? "1" : "0") : "unknown");
-		}
 	}
 #endif
 

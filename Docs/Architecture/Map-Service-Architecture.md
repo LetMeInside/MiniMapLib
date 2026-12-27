@@ -85,3 +85,16 @@ Service, viewport mutation, collector, sprite-manager and scheduling operations 
 Image-change handlers are synchronous coordinate-only callbacks. They must not destroy the service, change registrations or recursively advance scheduling. Drawable enumeration likewise borrows geometry only for its callback; it is not the render-thread snapshot API.
 
 Unavailable acquisition is not an empty Section, a pending sprite is not a completed image, and failed upload is not a new atlas revision. Cleanup preserves uncertain ownership instead of retrying ambiguous backend operations blindly.
+
+## Mandatory operational logging
+
+Every operational service that can reject admission, fail acquisition, lose a native receipt, or retire owned work must have access to the consumer's existing `MiniMapLib::Services::ILog`. Consumers must create their logger before service initialization and keep it alive until all service workers, callbacks, receipts, and retirement acknowledgments have drained. A null callback, absent logger, or no-op logger is an integration defect.
+
+Operational failures and recoveries must be reported in Debug and Release. Development-only timing and trace output may remain conditional. Expected pending readiness, cache misses, cancellation, optional capability absence, and normal no-op results must remain distinguishable from failures. Existing host callbacks may bridge the same `ILog` facility; they must not create a second diagnostic system.
+
+Initialize the one real `MiniMapLib::Services::ILog` through `Library::Initialize(ILog&)` before any operational work. Library propagates it to its owned services. Independently constructed services may use the same `Initialize(ILog&)` contract. Keep the logger alive through initialization, asynchronous work, callbacks, retirement, and destruction. Services report directly through that logger; service diagnostics are not routed through native callback fields. Operational reporting is unconditional in Debug and Release. The no-argument `Library()` constructor remains intact; logger-backed initialization is mandatory. A consumer reports rejection through its native logger before shared initialization succeeds.
+# Operational logging ownership
+
+`Library::Initialize(ILog&)` is the one consumer-facing Library initialization entry point. Library-owned Terrain and Building services receive the same borrowed logger before operational admission. The consumer owns the logger and keeps it alive through initialization, asynchronous work, callbacks, retirement, and service destruction. Independently constructed services use the same `ILog` instance through their existing initialization contract. Services log their own operational failures directly; native bindings do not forward diagnostics back into the consumer logger. Library constructs and initializes at most one optional Building service per instance from existing consumer dependencies and retains its ownership until acknowledged retirement.
+
+The removal of logger callback members from Terrain and Building bindings and Terrain profiling state is an intentional public source and ABI change. Consumers must rebuild against both canonical MiniMapLib archives. The `ILog` abstraction, severity levels, `Logf` helper, build configurations, and version identifiers are unchanged.

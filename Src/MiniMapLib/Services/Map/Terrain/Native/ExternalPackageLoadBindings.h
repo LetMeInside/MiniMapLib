@@ -5,11 +5,6 @@
 #include <cstdint>
 #include <cstdarg>
 
-namespace MiniMapLib::Services
-{
-    class ILog;
-}
-
 class FName;
 class FPackagePath;
 struct FDelegateAllocation;
@@ -112,7 +107,6 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         using FindWorldInPackage = void* (*)(void* context, void* package);
         using RetainObject = void (*)(void* context, void* object);
         using ReleaseObject = void (*)(void* context, void* object);
-        using DiagnosticLogProvider = MiniMapLib::Services::ILog* (*)(void* context);
 
         void* Context = nullptr;
         GameThreadQuery IsGameThread = nullptr;
@@ -120,7 +114,6 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         FindWorldInPackage FindWorld = nullptr;
         RetainObject Retain = nullptr;
         ReleaseObject Release = nullptr;
-        DiagnosticLogProvider GetDiagnosticLog = nullptr;
 
         /** Checks the host callbacks needed to retain and retire package results. */
         bool IsComplete() const noexcept
@@ -136,8 +129,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
                 IsGarbageCollectingAndLocking == other.IsGarbageCollectingAndLocking &&
                 FindWorld == other.FindWorld &&
                 Retain == other.Retain &&
-                Release == other.Release &&
-                GetDiagnosticLog == other.GetDiagnosticLog;
+                Release == other.Release;
         }
     };
 }

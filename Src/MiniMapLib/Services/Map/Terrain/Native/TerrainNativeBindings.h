@@ -728,24 +728,12 @@ namespace MiniMapLib::Services::Map::Terrain::Native
     /** Creates the host's one request carrier without exposing its concrete callback representation. */
     using PackageLoadFactory = std::unique_ptr<IPackageLoadRequest> (*)();
 
-    /** Preserves the host logger's Info, Warning and Error levels across the neutral callback. */
-    enum class DiagnosticSeverity : std::uint8_t
-    {
-        Info,
-        Warning,
-        Error
-    };
-
     /** Groups the Terrain host capabilities that share the current native-binding lifetime.
-     * Context pointers are borrowed and must remain valid through private-session retirement.
+     * Native operation contexts are borrowed and must remain valid through private-session retirement.
      */
     struct TerrainBindings final
     {
         PackageLoadFactory CreatePackageLoadRequest = nullptr;
-        using DiagnosticLogFunction = void (*)(void* context,
-            DiagnosticSeverity severity, const char* message);
-        void* DiagnosticContext = nullptr;
-        DiagnosticLogFunction LogDiagnostic = nullptr;
         WorldPartitionAccess WorldPartitions{};
         ObjectOwnershipAccess Objects{};
         WorldAccess Worlds{};

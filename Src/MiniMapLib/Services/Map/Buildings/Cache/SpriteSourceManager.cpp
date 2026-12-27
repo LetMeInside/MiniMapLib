@@ -111,6 +111,12 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 #endif
 			if (GetAtlasAdmission(key) == AtlasAdmission::CapacityExceeded)
 			{
+				if (_logger != nullptr)
+				{
+					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+						"Building sprite atlas admission failed, sourceKey = %.*s, reason = atlasCapacityExceeded",
+						static_cast<int>((std::min)(key.Bytes().size(), std::size_t(240))), key.Bytes().data());
+				}
 				result.Result = Status::Unavailable;
 				result.Payload.reset();
 				return result;
@@ -148,7 +154,18 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 			return result;
 		}
 		const bool captureRequired = loaded.Status == SpriteDiskCache::LoadStatus::Missing ||
-			loaded.Status == SpriteDiskCache::LoadStatus::Invalid;
+			loaded.Status == SpriteDiskCache::LoadStatus::Invalid ||
+			loaded.Status == SpriteDiskCache::LoadStatus::IOError ||
+			loaded.Status == SpriteDiskCache::LoadStatus::Loaded;
+		if (loaded.Status != SpriteDiskCache::LoadStatus::Missing)
+		{
+			const char* status = loaded.Status == SpriteDiskCache::LoadStatus::Invalid ? "invalid" :
+				loaded.Status == SpriteDiskCache::LoadStatus::IOError ? "ioError" :
+				loaded.Status == SpriteDiskCache::LoadStatus::Unavailable ? "unavailable" :
+				"loadedWithoutPayload";
+			ReportDiskLoadFailure(key, status, loaded.Win32Error,
+				static_cast<long>(loaded.CodecError), loaded.FileSystemError);
+		}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		using LookupRoute = SpriteResult::LookupEvidence::LookupRoute;
 		const std::uint8_t lookupRoute = static_cast<std::uint8_t>(
@@ -171,6 +188,21 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		return result;
 	}
 
+	/** Reports a cache read failure with source identity and available native error values. */
+	void SpriteSourceManager::ReportDiskLoadFailure(const OwnedSpriteKey& key, const char* status,
+		std::uint32_t win32Error, long codecError, const std::error_code& filesystemError) const
+	{
+		const std::string filesystemReason = filesystemError ? filesystemError.message() : "none";
+		const std::size_t sourceLength = (std::min)(key.Bytes().size(), std::size_t(240));
+		if (_logger != nullptr)
+		{
+			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				"Building sprite cache read failed, sourceKey = %.*s, status = %s, win32Error = %u, codecError = 0x%08lX, filesystemError = %d, filesystemReason = %s",
+				static_cast<int>(sourceLength), key.Bytes().data(), status,
+				static_cast<unsigned int>(win32Error), codecError, filesystemError.value(), filesystemReason.c_str());
+		}
+	}
+
 	/** Adopts one disk result and retrieves the shared resident owner without another cache read. */
 	SpriteSourceManager::SpriteResult SpriteSourceManager::AdoptDiskPayload(
 		const OwnedSpriteKey& key,
@@ -178,6 +210,12 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 	{
 		if (!Adopt(key, std::move(payload)))
 		{
+			if (_logger != nullptr)
+			{
+				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					"Building sprite cache adoption failed, sourceKey = %.*s, reason = loadedPayloadRejected",
+					static_cast<int>((std::min)(key.Bytes().size(), std::size_t(240))), key.Bytes().data());
+			}
 			SpriteResult result{Status::Unavailable, nullptr};
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			result.Diagnostics.Route = SpriteResult::LookupEvidence::LookupRoute::LoadedPayloadCouldNotBeAdopted;
@@ -187,6 +225,12 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		const auto adopted = payloadsByKey_.find(key.Bytes());
 		if (adopted == payloadsByKey_.end())
 		{
+			if (_logger != nullptr)
+			{
+				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					"Building sprite cache adoption failed, sourceKey = %.*s, reason = adoptedPayloadNotResident",
+					static_cast<int>((std::min)(key.Bytes().size(), std::size_t(240))), key.Bytes().data());
+			}
 			SpriteResult result{Status::Unavailable, nullptr};
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			result.Diagnostics.Route = SpriteResult::LookupEvidence::LookupRoute::AdoptedPayloadNotFound;
@@ -520,12 +564,32 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 			++diagnostics_.RejectedPublications;
 		}
 	#endif
+		const char* uploadStatus = upload == MiniMapLib::Services::UploadState::OwnershipUncertain
+			? "ownershipUncertain"
+			: upload == MiniMapLib::Services::UploadState::Unavailable ? "unavailable" : "rejected";
+		if (_logger != nullptr)
+		{
+			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				"Building atlas publication failed, width = %u, height = %u, uploadStatus = %s",
+				atlasWidth_, atlasHeight_, uploadStatus);
+		}
 		bool releaseUncertain = false;
 		if (candidate.HasRecord() && upload != MiniMapLib::Services::UploadState::OwnershipUncertain)
 		{
 			const MiniMapLib::Services::ReleaseState release = textures_->Release(candidate);
 			releaseUncertain = release != MiniMapLib::Services::ReleaseState::Empty &&
 				release != MiniMapLib::Services::ReleaseState::Returned;
+			if (releaseUncertain)
+			{
+				const char* releaseStatus = release == MiniMapLib::Services::ReleaseState::OwnershipUncertain
+					? "ownershipUncertain" : "unavailableRetained";
+				if (_logger != nullptr)
+				{
+					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+						"Building atlas upload receipt release failed, width = %u, height = %u, releaseStatus = %s",
+						atlasWidth_, atlasHeight_, releaseStatus);
+				}
+			}
 		}
 		if (upload == MiniMapLib::Services::UploadState::OwnershipUncertain || releaseUncertain)
 		{
@@ -706,6 +770,19 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 				#endif
 					ownershipUncertain_ = true;
 					retired->OwnershipUncertain = true;
+				}
+				if (retired->_reportedFailure != result)
+				{
+					const char* releaseStatus = result == MiniMapLib::Services::ReleaseState::OwnershipUncertain
+						? "ownershipUncertain" : "unavailableRetained";
+					const auto size = retired->Owner.Size();
+					if (_logger != nullptr)
+					{
+						MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+							"Building atlas texture retirement failed, width = %u, height = %u, releaseStatus = %s",
+							size ? size->width : 0u, size ? size->height : 0u, releaseStatus);
+					}
+					retired->_reportedFailure = result;
 				}
 				++retired;
 			}

@@ -3,6 +3,7 @@
 
 #include <MiniMapLib/Services/Map/Terrain/Native/ExternalPackageLoadBindings.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
+#include <MiniMapLib/Services/Log.h>
 #include <memory>
 
 namespace MiniMapLib::Services::Map::Terrain::Native
@@ -22,9 +23,9 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         UnrealExternalPackageLoadRequest(const UnrealExternalPackageLoadRequest&) = delete;
         UnrealExternalPackageLoadRequest& operator=(const UnrealExternalPackageLoadRequest&) = delete;
 
-        /** Installs immutable qualified native and host facts before requests are created. */
+        /** Installs immutable native facts and borrows the required logger through package request retirement. */
         static bool Configure(const ExternalPackageLoadBindings& bindings,
-            const ExternalPackageLoadHostAccess& hostAccess);
+            const ExternalPackageLoadHostAccess& hostAccess, MiniMapLib::Services::ILog& logger);
 
         /** Returns the stable native ABI facts retained by this adapter process. */
         static const ExternalPackageLoadBindings& RequireNativeBindings();
@@ -69,6 +70,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
 
         static ExternalPackageLoadBindings _nativeBindings;
         static ExternalPackageLoadHostAccess _hostAccess;
+        static MiniMapLib::Services::ILog* _logger;
         static bool _configured;
 
         std::shared_ptr<State> _state;

@@ -132,9 +132,9 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
         TerrainImageProcessing& operator=(const TerrainImageProcessing&) = delete;
 
         /** Starts the dormant worker and allows a later restart after a completed Stop. */
-        bool Start();
+        bool Start(std::string& failureReason);
         /** Accepts one owned job only when no job or result occupies the exchange slot. */
-        bool TrySubmit(Job&& job);
+        bool TrySubmit(Job&& job, std::string& failureReason);
         /** Moves a completed result without waiting; false means the worker has not completed. */
         bool TryTakeResult(Result& result);
         /** Reports whether the job/result exchange slot is occupied. */

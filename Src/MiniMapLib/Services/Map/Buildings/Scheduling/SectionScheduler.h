@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -235,12 +236,14 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			 * @param section Section receiving failure diagnostics for the borrowed descriptor.
 			 * @param publication Selected immutable publication supplying the diagnostic content hash.
 			 * @param output Receives spans borrowing this result's segment and surface vectors.
+			 * @param logger Existing scheduler logger used at validation failure origins.
 			 * @return True when a complete neutral input was composed and its owned arrays are available.
 			 */
 			bool BorrowRenderInput(
 				const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 				const BuildingCandidatePublication& publication,
-				Visuals::BuildingSplineRenderInput& output) const noexcept;
+				Visuals::BuildingSplineRenderInput& output,
+				MiniMapLib::Services::ILog& logger) const noexcept;
 		};
 
 		/** Owns per-occurrence evidence without owning its publication.
@@ -279,6 +282,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			 * @param splinePreparations Final moved owner of the curve and surface values being borrowed.
 			 * @param scratch Receives sorted spline descriptors whose spans refer into those owned values.
 			 * @param output Receives the established sorted-spline input span.
+			 * @param logger Existing scheduler logger used at validation failure origins.
 			 * @return True when this publication's prepared scene is CompleteSceneInputs.
 			 */
 			bool BorrowRenderSceneInput(
@@ -286,7 +290,8 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
 				std::span<const SplineRenderInputPreparationResult> splinePreparations,
 				std::vector<Visuals::BuildingSplineRenderInput>& scratch,
-				Visuals::BuildingRenderSceneInput& output) const;
+				Visuals::BuildingRenderSceneInput& output,
+				MiniMapLib::Services::ILog& logger) const;
 		};
 
 		/** Reports successful image adoption or confirmed-empty completion without owning image bytes.
@@ -472,7 +477,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			std::filesystem::path buildingsCacheDirectory,
 			Cache::SpriteSourceManager* spriteSourceManager,
 			Capture::ICaptureExecutor* captureExecutor,
-			MiniMapLib::Services::ILog* log);
+			MiniMapLib::Services::ILog& log);
 		/** Retains the exact existing owner for equal content and replaces it for changed content.
 		 * Equal ContentHash retains the Section's existing prepared occurrence storage.
 		 * @param section Service-owned Section whose unfinished state is accessed directly.
@@ -546,9 +551,10 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		/** Returns the renderer used by the plugin's direct engine callback. */
 
 		/** Clears the configured sprite cache without changing acquisition-session state.
+		 * @param error Receives the underlying file-system error when clearing fails.
 		 * @return True when the manager-owned disk cache clears its directory without error.
 		 */
-		bool ClearCache();
+		bool ClearCache(std::error_code& error);
 		/** Advances one existing sprite renderer operation and drains available feedback.
 		 * Called only for an admitted gameplay scheduling tick on the serialized game thread.
 		 */
@@ -804,22 +810,26 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section) noexcept;
 		/** Rejects retained spline values that contain unsupported borrowed texture inputs.
 		 * @param preparation Existing owned spline preparation to inspect.
+		 * @param logger Existing scheduler logger used at the validation failure origin.
 		 * @return True only for the current solid-color policy with no borrowed texture pixels.
 		 */
 		static bool HasOnlyRetainableSplineAppearances(
 			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::uint64_t sourceContentHash,
-			const SectionScenePreparationResult& preparation) noexcept;
+			const SectionScenePreparationResult& preparation,
+			MiniMapLib::Services::ILog& logger) noexcept;
 		/** Builds the stable sorted spline array after sprite ownership has settled in the Section.
 		 * @param retained Spline storage receiving its final descriptors.
 		 * @param publicationOwner Exact owner used to validate the completed scene before spline view creation.
+		 * @param logger Existing scheduler logger used at validation failure origins.
 		 * @return True when the retained scene inputs are internally complete and stable.
 		 */
 		static bool InitializeRetainedSceneInputs(
 			::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			SectionScenePreparationResult& preparation,
 			RetainedSectionScene& retained,
-			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner);
+			const std::shared_ptr<const BuildingCandidatePublication>& publicationOwner,
+			MiniMapLib::Services::ILog& logger);
 		/** Validates completion after the existing numerical render call.
 		 * @param commitResult Result containing the numerical status and receiving validation failure.
 		 * @return True only for a Complete numerical result.
@@ -1023,13 +1033,15 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		 * @param candidateData Borrowed occurrences from the retained publication.
 		 * @param sourceData Aligned borrowed source records from the same publication.
 		 * @param output Receives source-ordered per-occurrence evidence.
+		 * @param logger Existing scheduler logger used at validation failure origins.
 		 */
 		static bool InitializeKnownSpriteOccurrences(
 			const ::MiniMapLib::Services::Map::Buildings::BuildingMapSection& section,
 			std::uint64_t sourceContentHash,
 			const BuildingCandidateData& candidateData,
 			const BuildingCandidateSourceData& sourceData,
-			KnownSpritePreparationResult& output);
+			KnownSpritePreparationResult& output,
+			MiniMapLib::Services::ILog& logger);
 		/** Acquires one valid sprite subject and appends a drawable input when placement is known.
 		 * @param publicationOrdinal Corresponding ordinal in the retained candidate publication.
 		 * @param requirement Borrowed neutral source key and optional validated placement.
@@ -1131,7 +1143,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		const double sectionSizeMapUnits_;
 		const std::uint32_t sectionResolutionPixels_;
 		const std::filesystem::path diagnosticsDirectory_;
-		MiniMapLib::Services::ILog* _log = nullptr;
+		MiniMapLib::Services::ILog& _log;
 		Cache::SpriteSourceManager* spriteSourceManager_ = nullptr;
 		std::unique_ptr<BuildingScheduler> buildingScheduler_;
 	};

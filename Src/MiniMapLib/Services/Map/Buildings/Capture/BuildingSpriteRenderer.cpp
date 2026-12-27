@@ -17,6 +17,7 @@
 #include <chrono>
 #endif
 #include <cmath>
+#include <exception>
 #include <limits>
 #include <iterator>
 #include <string>
@@ -59,8 +60,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 
 	BuildingSpriteRenderer::BuildingSpriteRenderer(
         BuildingSpriteRendererBindings bindings,
-        double spriteCaptureDensityPixelsPerMapUnit)
+        double spriteCaptureDensityPixelsPerMapUnit,
+		MiniMapLib::Services::ILog& logger)
         : _bindings(std::move(bindings))
+		, _logger(logger)
         , spriteCaptureDensityPixelsPerMapUnit_(spriteCaptureDensityPixelsPerMapUnit)
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -187,13 +190,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	/** Reports lifecycle progress using scalar state only; it never inspects a UObject. */
 	void BuildingSpriteRenderer::ReportLifecycleDiagnostic(const char* event) const noexcept
 	{
-		auto* logger = _bindings.GetLogger ? Invoke(_bindings.GetLogger) : nullptr;
-		if (!logger)
-		{
-			return;
-		}
 		MiniMapLib::Services::Logf(
-			*logger,
+			_logger,
 			MiniMapLib::Services::Level::Info,
 			"MiniMap: capture_lifecycle event=%s state=%u substate=%u activeRequest=%u phase=%u readbackStarted=%u readbackRetired={hdr:%u final:%u} sceneSubmitted=%u fence=%u world=%u",
 			event,
@@ -492,10 +490,17 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		CaptureResult::Acceptance acceptance;
 		acceptance.Correlation = request.RequestIdentity;
-		if (capturerState_.load() != CapturerLifecycleState::Start ||
+		const CapturerLifecycleState lifecycleState = capturerState_.load();
+		if (lifecycleState != CapturerLifecycleState::Start ||
 			capturerSubState_ != CapturerSubState::Active || hasActiveRequest_ ||
 			!sharedWorldUsable_)
 		{
+			const char* reason = lifecycleState != CapturerLifecycleState::Start ?
+				"capturer is not in the Start state" :
+				capturerSubState_ != CapturerSubState::Active ? "capturer is not active" :
+				hasActiveRequest_ ? "another request is active" : "capture world is not usable";
+			ReportCaptureOperationFailure("request admission", request.SpriteRequirement.Bytes(),
+				request.RequestIdentity.RequestSequence, reason);
 			acceptance.Result = CaptureResult::Acceptance::Status::RejectedUnavailable;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			RecordAcceptanceStatus(acceptance.Result);
@@ -666,6 +671,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		if (admittedServiceIterations_ == (std::numeric_limits<std::uint64_t>::max)())
 		{
+			ReportCaptureOperationFailure("capture service iteration", "iteration counter exhausted");
 			FailRequest(CaptureResult::Completion::Failure::EngineOperationFailed);
 			return;
 		}
@@ -914,6 +920,12 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			(hdrReadbackExpected && !readbackWasSubmitted) ||
 			(!hdrReadbackExpected && (phase_ != Phase::RetirementRequired || resultEligible_)))
 		{
+			ReportCaptureOperationFailure("HDR scene retirement acknowledgement",
+				!readbackAndSceneRetired ? "readback and scene retirement were not confirmed" :
+				!sceneWorkSubmitted_ ? "submitted scene ownership is absent" :
+				!IsGameThread() ? "caller is not on the game thread" :
+				hdrReadbackExpected && !readbackWasSubmitted ? "HDR readback submission was not confirmed" :
+				"request phase does not permit HDR retirement acknowledgement");
 			return false;
 		}
 		sceneWorkSubmitted_ = false;
@@ -928,7 +940,14 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			return true;
 		}
 		const auto* nativeApi = &_bindings;
-		if (!nativeApi || !nativeApi->InitializeRenderTarget || !ConfigureCapture(true))
+		if (!nativeApi || !nativeApi->InitializeRenderTarget)
+		{
+			ReportCaptureOperationFailure("final color capture configuration",
+				"render target initialization binding is unavailable");
+			FailRequest(CaptureResult::Completion::Failure::EngineOperationFailed);
+			return false;
+		}
+		if (!ConfigureCapture(true))
 		{
 			FailRequest(CaptureResult::Completion::Failure::EngineOperationFailed);
 			return false;
@@ -951,19 +970,14 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		const auto reportFailure = [this, objectPath](const char* reason, bool includePath)
 		{
-			auto* logger = _bindings.GetLogger ? Invoke(_bindings.GetLogger) : nullptr;
-			if (!logger)
-			{
-				return;
-			}
 			if (!includePath)
 			{
-				MiniMapLib::Services::Logf(*logger, MiniMapLib::Services::Level::Warn,
+				MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
 					"MiniMap: capture subject unavailable reason=%s", reason);
 				return;
 			}
 			const std::size_t pathLength = (std::min)(objectPath.size(), std::size_t(240));
-			MiniMapLib::Services::Logf(*logger, MiniMapLib::Services::Level::Warn,
+			MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
 				"MiniMap: capture subject unavailable reason=%s classPath='%.*s'%s",
 				reason, static_cast<int>(pathLength), objectPath.data(),
 				objectPath.size() > pathLength ? "..." : "");
@@ -1022,12 +1036,22 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	/** Lazily creates, initializes, and retains the shared private world through individual host operations. */
 	bool BuildingSpriteRenderer::CreatePrivateWorld()
 	{
-		if (!_bindings.IsAvailable || !Invoke(_bindings.IsAvailable) || !_bindings.CreateWorld ||
-			!_bindings.InitializeWorld || !_bindings.UpdateWorldComponents || !_bindings.CleanupWorld ||
-			!_bindings.RetainObject || !_bindings.ReleaseObject || !_bindings.ConstructRenderFence ||
-			!_bindings.BeginRenderFence || !_bindings.PollRenderFence || !_bindings.DestroyRenderFence ||
-			!IsGameThread())
+		const char* unavailableReason = !_bindings.IsAvailable ? "IsAvailable binding is unavailable" :
+			!Invoke(_bindings.IsAvailable) ? "capture adapter reports unavailable" :
+			!_bindings.CreateWorld ? "CreateWorld binding is unavailable" :
+			!_bindings.InitializeWorld ? "InitializeWorld binding is unavailable" :
+			!_bindings.UpdateWorldComponents ? "UpdateWorldComponents binding is unavailable" :
+			!_bindings.CleanupWorld ? "CleanupWorld binding is unavailable" :
+			!_bindings.RetainObject ? "RetainObject binding is unavailable" :
+			!_bindings.ReleaseObject ? "ReleaseObject binding is unavailable" :
+			!_bindings.ConstructRenderFence ? "ConstructRenderFence binding is unavailable" :
+			!_bindings.BeginRenderFence ? "BeginRenderFence binding is unavailable" :
+			!_bindings.PollRenderFence ? "PollRenderFence binding is unavailable" :
+			!_bindings.DestroyRenderFence ? "DestroyRenderFence binding is unavailable" :
+			!IsGameThread() ? "caller is not on the game thread" : nullptr;
+		if (unavailableReason)
 		{
+			ReportCaptureOperationFailure("private capture world creation", unavailableReason);
 			return false;
 		}
 		const BuildingWorldInitialization initializationValues{};
@@ -1035,6 +1059,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			5, initializationValues, true));
 		if (!world)
 		{
+			ReportCaptureOperationFailure("private capture world creation", "UWorld::CreateWorld returned null");
 			return false;
 		}
 		privateWorld_ = world;
@@ -1082,15 +1107,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		const auto reportFailure = [this](const char* reason)
 		{
-			auto* logger = _bindings.GetLogger ? Invoke(_bindings.GetLogger) : nullptr;
-			if (!logger)
-			{
-				return;
-			}
 			const std::string_view objectPath = activeRequest_.SpriteRequirement.Bytes();
 			const std::size_t pathLength = (std::min)(objectPath.size(), std::size_t(240));
 			const char* pathText = objectPath.empty() ? "" : objectPath.data();
-			MiniMapLib::Services::Logf(*logger, MiniMapLib::Services::Level::Warn,
+			MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Warn,
 				"MiniMap: capture subject unavailable reason=%s classPath='%.*s'%s",
 				reason, static_cast<int>(pathLength), pathText,
 				objectPath.size() > pathLength ? "..." : "");
@@ -1140,6 +1160,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		if (!_bindings.GetActorBounds)
 		{
+			ReportCaptureOperationFailure("subject bounds acquisition", "GetActorBounds binding is unavailable");
 			return false;
 		}
 		double center[3]{};
@@ -1171,12 +1192,15 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		if (!g_captureFieldOffsets.IsValid)
 		{
+			ReportCaptureOperationFailure("capture resource creation", "capture field offsets are unavailable");
 			return false;
 		}
 		UClass* captureClass = FindResidentClass(L"/Script/Engine.SceneCaptureComponent2D");
 		UClass* targetClass = FindResidentClass(L"/Script/Engine.TextureRenderTarget2D");
 		if (!captureClass || !targetClass)
 		{
+			ReportCaptureOperationFailure("capture resource creation",
+				!captureClass ? "SceneCaptureComponent2D class is unavailable" : "TextureRenderTarget2D class is unavailable");
 			return false;
 		}
 		captureComponent_ = reinterpret_cast<USceneCaptureComponent2D*>(
@@ -1190,6 +1214,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const auto* nativeApi = &_bindings;
 		if (!nativeApi || !nativeApi->InitializeRenderTarget || !nativeApi->RegisterComponent || !nativeApi->SetWorldLocationAndRotation)
 		{
+			ReportCaptureOperationFailure("capture resource creation", "required render target or component binding is unavailable");
 			return false;
 		}
 		Invoke(nativeApi->InitializeRenderTarget, renderTarget_, 256, 256, 10, true);
@@ -1215,6 +1240,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		if (!g_captureFieldOffsets.IsValid || !captureComponent_ || !renderTarget_)
 		{
+			ReportCaptureOperationFailure("capture component configuration",
+				!g_captureFieldOffsets.IsValid ? "capture field offsets are unavailable" :
+				!captureComponent_ ? "capture component is unavailable" : "render target is unavailable");
 			return false;
 		}
 		ConfigureCaptureBaseSettings(finalColor);
@@ -1314,6 +1342,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		{
 			if (!nativeApi || !nativeApi->UnregisterComponent)
 			{
+				ReportCaptureOperationFailure("capture component unregistration",
+					"UnregisterComponent binding is unavailable");
 				return false;
 			}
 			Invoke(nativeApi->UnregisterComponent, captureComponent_);
@@ -1386,6 +1416,12 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		if (purpose == FencePurpose::None || fencePurpose_ != FencePurpose::None || !nativeApi ||
 			!nativeApi->ConstructRenderFence || !nativeApi->BeginRenderFence || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("render fence submission",
+				purpose == FencePurpose::None ? "fence purpose is not selected" :
+				fencePurpose_ != FencePurpose::None ? "another render fence is still owned" :
+				!nativeApi->ConstructRenderFence ? "ConstructRenderFence binding is unavailable" :
+				!nativeApi->BeginRenderFence ? "BeginRenderFence binding is unavailable" :
+				"caller is not on the game thread");
 			return false;
 		}
 		fencePurpose_ = purpose;
@@ -1401,6 +1437,12 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		if (purpose == FencePurpose::None || fencePurpose_ != purpose || !nativeApi ||
 			!nativeApi->PollRenderFence || !nativeApi->DestroyRenderFence || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("render fence poll",
+				purpose == FencePurpose::None ? "fence purpose is not selected" :
+				fencePurpose_ != purpose ? "owned fence purpose does not match the requested purpose" :
+				!nativeApi->PollRenderFence ? "PollRenderFence binding is unavailable" :
+				!nativeApi->DestroyRenderFence ? "DestroyRenderFence binding is unavailable" :
+				"caller is not on the game thread");
 			return false;
 		}
 		if (!Invoke(nativeApi->PollRenderFence, retirementFenceStorage_)) return false;
@@ -1416,6 +1458,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		if (purpose == FencePurpose::None || fencePurpose_ != purpose || !nativeApi ||
 			!nativeApi->WaitRenderFence || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("render fence wait",
+				purpose == FencePurpose::None ? "fence purpose is not selected" :
+				fencePurpose_ != purpose ? "owned fence purpose does not match the requested purpose" :
+				!nativeApi->WaitRenderFence ? "WaitRenderFence binding is unavailable" :
+				"caller is not on the game thread");
 			return false;
 		}
 		Invoke(nativeApi->WaitRenderFence, retirementFenceStorage_, false);
@@ -1432,6 +1479,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const auto* nativeApi = &_bindings;
 		if (!nativeApi || !nativeApi->ReleaseObject || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("native object release",
+				!nativeApi ? "native binding table is unavailable" :
+				!nativeApi->ReleaseObject ? "ReleaseObject binding is unavailable" :
+				"caller is not on the game thread");
 			return false;
 		}
 		Invoke(nativeApi->ReleaseObject, object);
@@ -1490,14 +1541,23 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	/** Creates and retains an object using the existing individual native spawn and root operations. */
 	UObject* BuildingSpriteRenderer::CreateRetainedObject(UClass* objectClass, void* outer)
 	{
-		if (!objectClass || !outer || !_bindings.SpawnObject || !_bindings.SetObjectFlags ||
-			!_bindings.RetainObject)
+		if (!objectClass)
 		{
+			return nullptr;
+		}
+		if (!outer || !_bindings.SpawnObject || !_bindings.SetObjectFlags || !_bindings.RetainObject)
+		{
+			ReportCaptureOperationFailure("native object creation",
+				!outer ? "native object outer is unavailable" :
+				!_bindings.SpawnObject ? "SpawnObject binding is unavailable" :
+				!_bindings.SetObjectFlags ? "SetObjectFlags binding is unavailable" :
+				"RetainObject binding is unavailable");
 			return nullptr;
 		}
 		void* object = Invoke(_bindings.SpawnObject, objectClass, outer);
 		if (!object)
 		{
+			ReportCaptureOperationFailure("native object creation", "SpawnObject returned null");
 			return nullptr;
 		}
 		Invoke(_bindings.SetObjectFlags, object, 0x40);
@@ -1509,20 +1569,35 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		if (lightIndex >= directionalLights_.size() || !privateWorld_ || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("directional light creation",
+				lightIndex >= directionalLights_.size() ? "light index is outside the configured rig" :
+				!privateWorld_ ? "private capture world is unavailable" : "caller is not on the game thread");
 			return false;
 		}
 		UClass* lightClass = FindResidentClass(L"/Script/Engine.DirectionalLightComponent");
+		if (!lightClass)
+		{
+			ReportCaptureOperationFailure("directional light class resolution",
+				"/Script/Engine.DirectionalLightComponent was not resident");
+			return false;
+		}
 		void* object = CreateRetainedObject(lightClass, privateWorld_);
 		directionalLights_[lightIndex] = reinterpret_cast<UDirectionalLightComponent*>(object);
 		directionalLightRegistered_[lightIndex] = false;
 		directionalLightDestroyed_[lightIndex] = false;
-		if (!object || !ConfigureDirectionalLight(lightIndex))
+		if (!object)
 		{
+			return false;
+		}
+		if (!ConfigureDirectionalLight(lightIndex))
+		{
+			ReportCaptureOperationFailure("directional light creation", "directional light configuration failed");
 			return false;
 		}
 		const auto* nativeApi = &_bindings;
 		if (!nativeApi || !nativeApi->RegisterComponent)
 		{
+			ReportCaptureOperationFailure("directional light registration", "RegisterComponent binding is unavailable");
 			return false;
 		}
 		Invoke(nativeApi->RegisterComponent, directionalLights_[lightIndex], privateWorld_, nullptr);
@@ -1541,6 +1616,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const auto* nativeApi = &_bindings;
 		if (!nativeApi || !nativeApi->UnregisterComponent || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("directional light unregistration",
+				lightIndex >= directionalLights_.size() ? "light index is outside the configured rig" :
+				!nativeApi ? "native binding table is unavailable" :
+				!nativeApi->UnregisterComponent ? "UnregisterComponent binding is unavailable" :
+				"caller is not on the game thread");
 			return false;
 		}
 		if (directionalLightRegistered_[lightIndex])
@@ -1561,6 +1641,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	{
 		if (!IsGameThread())
 		{
+			ReportCaptureOperationFailure("private capture world cleanup", "caller is not on the game thread");
 			return false;
 		}
 		for (std::size_t lightIndex = 0; lightIndex < directionalLights_.size(); ++lightIndex)
@@ -1677,8 +1758,15 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		const bool key = lightIndex == 0;
 		auto* light = directionalLights_[lightIndex];
+		if (!_bindings.SetWorldLocationAndRotation)
+		{
+			ReportCaptureOperationFailure("directional light configuration",
+				"SetWorldLocationAndRotation binding is unavailable");
+			return false;
+		}
 		if (!g_captureFieldOffsets.IsValid)
 		{
+			ReportCaptureOperationFailure("directional light configuration", "capture field offsets are unavailable");
 			return false;
 		}
 		const auto propertyOffset = [](CaptureFieldOffsets::Property property)
@@ -1753,6 +1841,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		BuildingSpriteReadback& readback = hdrPass ? hdrReadback_ : finalReadback_;
 		if (!readbackStarted_)
 		{
+			const char* startFailureReason = !sceneWorkSubmitted_ ? "no scene submission is owned" :
+				!renderTarget_ ? "render target is unavailable" :
+				!_bindings.GetRenderTargetResource ? "GetRenderTargetResource binding is unavailable" : nullptr;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			if (!sceneWorkSubmitted_ || !renderTarget_ ||
 				!StartReadbackForDiagnostics(hdrPass, readback))
@@ -1760,6 +1851,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			if (!sceneWorkSubmitted_ || !renderTarget_ || !_bindings.GetRenderTargetResource || !readback.Start(Invoke(_bindings.GetRenderTargetResource, renderTarget_), _bindings.Readback))
 #endif
 			{
+				ReportCaptureOperationFailure(hdrPass ? "HDR readback start" : "final color readback start",
+					startFailureReason ? startFailureReason : "BuildingSpriteReadback::Start returned false");
 				FailRequest(CaptureResult::Completion::Failure::ReadbackFailed);
 				return;
 			}
@@ -1777,6 +1870,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		if (status != BuildingSpriteReadback::Status::Complete)
 		{
+			ReportCaptureOperationFailure(hdrPass ? "HDR readback advance" : "final color readback advance",
+				"BuildingSpriteReadback returned Failed");
 			RetireFailedReadback(readback);
 			return;
 		}
@@ -1791,9 +1886,14 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	/** Retires an unsuccessful pass only when the backend proves its resources are safe. */
 	void BuildingSpriteRenderer::RetireFailedReadback(BuildingSpriteReadback& readback)
 	{
-		if ((!readback.HasGpuCompletionAcknowledgement() && !readback.CanRetryBeforeSubmission()) ||
-			!readback.Reset())
+		if (!readback.HasGpuCompletionAcknowledgement() && !readback.CanRetryBeforeSubmission())
 		{
+			return;
+		}
+		if (!readback.Reset())
+		{
+			ReportCaptureOperationFailure("readback retirement",
+				"failed readback could not reset after safe native retirement");
 			return;
 		}
 		readbackStarted_ = false;
@@ -1810,13 +1910,22 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		{
 			hdrPixels_ = hdrReadback_.Pixels();
 		}
+		catch (const std::exception& exception)
+		{
+			ReportCaptureOperationFailure("HDR pixel ownership", exception.what());
+			RetireFailedReadback(hdrReadback_);
+			return;
+		}
 		catch (...)
 		{
+			ReportCaptureOperationFailure("HDR pixel ownership", "unknown exception while copying readback pixels");
 			RetireFailedReadback(hdrReadback_);
 			return;
 		}
 		if (!hdrReadback_.Reset())
 		{
+			ReportCaptureOperationFailure("HDR readback reset",
+				"completed readback could not reset after native retirement");
 			return;
 		}
 		readbackStarted_ = false;
@@ -1836,6 +1945,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		ProcessFinalCapture();
 		if (!finalReadback_.Reset())
 		{
+			ReportCaptureOperationFailure("final color readback reset",
+				"completed readback could not reset after native retirement");
 			return;
 		}
 		readbackStarted_ = false;
@@ -1869,6 +1980,13 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 #endif
 		if (result.Result != Cache::SpriteProcessingResult::Status::Processed || !result.Payload)
 		{
+			const char* reason = result.Result == Cache::SpriteProcessingResult::Status::EmptyCapture
+				? "sprite processor found no opaque pixels" :
+				result.Result == Cache::SpriteProcessingResult::Status::InvalidInput
+					? "sprite processor rejected capture input" :
+				result.Result == Cache::SpriteProcessingResult::Status::ProcessingFailure
+					? "sprite processor reported processing failure" : "sprite processor returned no payload";
+			ReportCaptureOperationFailure("sprite processing", reason);
 			pendingFailure_ = result.Result == Cache::SpriteProcessingResult::Status::EmptyCapture
 				? CaptureResult::Completion::Failure::InvalidCapture
 				: CaptureResult::Completion::Failure::ProcessingFailed;
@@ -1998,6 +2116,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		if (!privateWorldInitialized_)
 		{
+			ReportCaptureOperationFailure("private capture world initialization", "world initialization did not complete");
 			sharedWorldUsable_ = false;
 			FailRequest(CaptureResult::Completion::Failure::EngineOperationFailed);
 			return;
@@ -2056,6 +2175,24 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		phase_ = Phase::Terminal;
 	}
 
+	/** Logs the exact operation failure while the active blueprint identity is still retained. */
+	void BuildingSpriteRenderer::ReportCaptureOperationFailure(const char* operation, const char* reason)
+	{
+		ReportCaptureOperationFailure(operation, activeRequest_.SpriteRequirement.Bytes(),
+			activeRequest_.RequestIdentity.RequestSequence, reason);
+	}
+
+	/** Logs a concrete capture failure with the identity retained at its detection site. */
+	void BuildingSpriteRenderer::ReportCaptureOperationFailure(const char* operation,
+		std::string_view sourceKey, std::uint64_t requestSequence, const char* reason)
+	{
+		const std::size_t loggedLength = (std::min)(sourceKey.size(), std::size_t(240));
+		MiniMapLib::Services::Logf(_logger, MiniMapLib::Services::Level::Error,
+			"Building sprite capture operation failed, operation = %s, sourceKey = %.*s, requestSequence = %llu, reason = %s",
+			operation, static_cast<int>(loggedLength), sourceKey.empty() ? "" : sourceKey.data(),
+			static_cast<unsigned long long>(requestSequence), reason);
+	}
+
 	/** Captures one scene and retains all connected resources until BM-07 retires its work. */
 	bool BuildingSpriteRenderer::SubmitCaptureScene()
 	{
@@ -2064,10 +2201,15 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 #endif
 		if (!captureComponent_ || !captureComponentRegistered_ || !_bindings.CaptureScene || !IsGameThread())
 		{
+			ReportCaptureOperationFailure("scene capture submission",
+				!captureComponent_ ? "capture component is unavailable" :
+				!captureComponentRegistered_ ? "capture component is not registered" :
+				!_bindings.CaptureScene ? "CaptureScene binding is unavailable" : "caller is not on the game thread");
 			return false;
 		}
 		if (!BuildingSpriteReadback::InitializeNativeCapture(_bindings.Readback))
 		{
+			ReportCaptureOperationFailure("scene capture submission", "native readback initialization failed");
 			return false;
 		}
 		hdrReadback_.ClearGpuCompletionAcknowledgement();
@@ -2087,6 +2229,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const auto* nativeApi = &_bindings;
 		if (!nativeApi || !nativeApi->DestroyComponent)
 		{
+			ReportCaptureOperationFailure("native component destruction",
+				!nativeApi ? "native binding table is unavailable" : "DestroyComponent binding is unavailable");
 			return false;
 		}
 		Invoke(nativeApi->DestroyComponent, component, false);
@@ -2119,6 +2263,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		if (!g_captureFieldOffsets.IsValid || !renderTarget_ || !captureComponent_ ||
 			!_bindings.SetShowFlagSettings)
 		{
+			ReportCaptureOperationFailure("capture show flag configuration",
+				!g_captureFieldOffsets.IsValid ? "capture field offsets are unavailable" :
+				!renderTarget_ ? "render target is unavailable" :
+				!captureComponent_ ? "capture component is unavailable" :
+				"SetShowFlagSettings binding is unavailable");
 			return false;
 		}
 		const wchar_t* flagNames[16] =

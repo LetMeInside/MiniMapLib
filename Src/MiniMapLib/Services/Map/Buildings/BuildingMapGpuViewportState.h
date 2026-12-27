@@ -121,6 +121,15 @@ namespace MiniMapLib::Services::Map::Buildings
 			const BuildingMapSection& section,
 			const BuildingMapSectionPresentation::Geometry& geometry,
 			std::uint64_t sourceContentHash) noexcept;
+		/** Reports first spline publication or first ordinary geometry appearance. */
+		static void ReportGeometryAppearance(const BuildingMapSection& section,
+			const BuildingMapSectionPresentation::Geometry& geometry,
+			std::uint64_t sourceContentHash, bool splineAppearance) noexcept;
+		/** Reports a sealed replacement that contains fewer published triangles. */
+		static void ReportGeometryReplacement(const BuildingMapSection& section,
+			const BuildingMapSectionPresentation::Geometry& previousGeometry,
+			const BuildingMapSectionPresentation::Geometry& geometry,
+			std::uint64_t sourceContentHash) noexcept;
 #endif
 		/** Advances one admitted Section draw-layout assembly until its shared deadline. */
 		static bool AdvanceSectionGeometryPublication(

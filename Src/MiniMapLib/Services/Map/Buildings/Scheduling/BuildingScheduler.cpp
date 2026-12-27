@@ -9,6 +9,7 @@
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <chrono>
 #endif
+#include <algorithm>
 #include <utility>
 
 #include "../Cache/SpriteDiskCache.h"
@@ -62,6 +63,12 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		{
 			if (spriteSourceManager_ == nullptr)
 			{
+				if (_logger != nullptr)
+				{
+					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+						"Building sprite lookup failed, sourceKey = %s, reason = sourceManagerUnavailable",
+						key.Bytes().c_str());
+				}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 				++diagnostics_.MissingCpuSourceManager;
 #endif
@@ -96,6 +103,17 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	{
 		if (sessionActive_ || captureExecutor_ == nullptr || !captureExecutor_->RequestStart())
 		{
+			if (!sessionActive_)
+			{
+				const char* reason = captureExecutor_ == nullptr
+					? "captureExecutorUnavailable" : "captureStartRequestRejected";
+				if (_logger != nullptr)
+				{
+					MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+						"Building capture session start failed, reason = %s",
+						reason);
+				}
+			}
 			return false;
 		}
 		ClearSessionState();
@@ -207,9 +225,14 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			if (feedback.Error == Capture::CaptureResult::Completion::Failure::StaleRequest ||
 				feedback.Error == Capture::CaptureResult::Completion::Failure::None)
 			{
+				if (feedback.Error == Capture::CaptureResult::Completion::Failure::None)
+				{
+					ReportCaptureFailure(feedback);
+				}
 				spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
 				return;
 			}
+			ReportCaptureFailure(feedback);
 			status->MarkTerminalFailure(feedback.RequestIdentity);
 			return;
 		case Capture::CaptureFeedback::Outcome::Cancelled:
@@ -225,28 +248,26 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	{
 		if (spriteSourceManager_ == nullptr || !feedback.Payload || feedback.Payload->Pixels().empty())
 		{
+			ReportCapturePublicationFailure(feedback.SpriteRequirement,
+				"capture returned no valid processed payload");
 			spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
 			return;
 		}
 
+		const bool adopted = spriteSourceManager_->Adopt(feedback.SpriteRequirement,
+			std::move(feedback.Payload));
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		DiagnosticsDurationScope adoptionTimer(diagnostics_.CapturePayloadAdoption);
-		if (!spriteSourceManager_->Adopt(feedback.SpriteRequirement, std::move(feedback.Payload)))
-		{
-			adoptionTimer.Finish();
-			++diagnostics_.CaptureAdoptionOutcomeCounts[1];
-			spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
-			return;
-		}
 		adoptionTimer.Finish();
-		++diagnostics_.CaptureAdoptionOutcomeCounts[0];
-#else
-		if (!spriteSourceManager_->Adopt(feedback.SpriteRequirement, std::move(feedback.Payload)))
+		++diagnostics_.CaptureAdoptionOutcomeCounts[adopted ? 0 : 1];
+#endif
+		if (!adopted)
 		{
+			ReportCapturePublicationFailure(feedback.SpriteRequirement,
+				"processed payload adoption was rejected");
 			spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
 			return;
 		}
-#endif
 
 		const Cache::SpriteSourceManager::SpriteResult publishedSource =
 			spriteSourceManager_->GetSprite(feedback.SpriteRequirement);
@@ -256,6 +277,8 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		if (publishedSource.Result != Cache::SpriteSourceManager::Status::Ready ||
 			publishedSource.Payload == nullptr)
 		{
+			ReportCapturePublicationFailure(feedback.SpriteRequirement,
+				"adopted payload could not be resolved");
 			spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
 			return;
 		}
@@ -270,17 +293,9 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 #else
 		spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
 #endif
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		PersistReadySprite(feedback.SpriteRequirement, *publishedSource.Payload);
-#else
-		if (spriteDiskCache_ != nullptr)
-		{
-			(void)spriteDiskCache_->TryWrite(feedback.SpriteRequirement, *publishedSource.Payload);
-		}
-#endif
 	}
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Persists a published CPU payload independently from readiness and capture status. */
 	void BuildingScheduler::PersistReadySprite(
 		const Cache::OwnedSpriteKey& key,
@@ -288,19 +303,75 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	{
 		if (spriteDiskCache_ == nullptr)
 		{
+			if (_logger != nullptr)
+			{
+				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					"Building sprite cache write failed, sourceKey = %s, status = unavailable",
+					key.Bytes().c_str());
+			}
 			return;
 		}
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		DiagnosticsDurationScope persistenceTimer(diagnostics_.SpritePersistence);
+#endif
 		const Cache::SpriteDiskCache::WriteStatus persistenceStatus =
 			spriteDiskCache_->TryWrite(key, payload);
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		persistenceTimer.Finish();
 		const auto persistenceIndex = static_cast<std::size_t>(persistenceStatus);
 		if (persistenceIndex < diagnostics_.SpritePersistenceStatusCounts.size())
 		{
 			++diagnostics_.SpritePersistenceStatusCounts[persistenceIndex];
 		}
-	}
 #endif
+		if (persistenceStatus != Cache::SpriteDiskCache::WriteStatus::Persisted)
+		{
+			const char* status = persistenceStatus == Cache::SpriteDiskCache::WriteStatus::Invalid
+				? "invalid"
+				: persistenceStatus == Cache::SpriteDiskCache::WriteStatus::IOError
+					? "ioError"
+					: "unavailable";
+			if (_logger != nullptr)
+			{
+				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					"Building sprite cache write failed, sourceKey = %s, status = %s",
+					key.Bytes().c_str(), status);
+			}
+		}
+	}
+
+	/** Reports a failed transition from captured pixels to a published sprite source. */
+	void BuildingScheduler::ReportCapturePublicationFailure(
+		const Cache::OwnedSpriteKey& key,
+		const char* reason) const noexcept
+	{
+		if (_logger != nullptr)
+		{
+			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				"Building sprite publication failed, sourceKey = %s, reason = %s",
+				key.Bytes().c_str(), reason != nullptr ? reason : "unknown");
+		}
+	}
+
+	/** Reports a terminal renderer failure at the scheduler ownership boundary. */
+	void BuildingScheduler::ReportCaptureFailure(const Capture::CaptureFeedback& feedback) const noexcept
+	{
+		using Failure = Capture::CaptureResult::Completion::Failure;
+		const char* failure = feedback.Error == Failure::SubjectUnavailable ? "subjectUnavailable" :
+			feedback.Error == Failure::EngineOperationFailed ? "engineOperationFailed" :
+			feedback.Error == Failure::ReadbackFailed ? "readbackFailed" :
+			feedback.Error == Failure::InvalidCapture ? "invalidCapture" :
+			feedback.Error == Failure::ProcessingFailed ? "processingFailed" :
+			feedback.Error == Failure::RetirementFailed ? "retirementFailed" :
+			feedback.Error == Failure::StaleRequest ? "staleRequest" : "none";
+		if (_logger != nullptr)
+		{
+			MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+				"Building sprite capture failed, sourceKey = %s, requestSequence = %llu, reason = %s",
+				feedback.SpriteRequirement.Bytes().c_str(),
+				static_cast<unsigned long long>(feedback.RequestIdentity.RequestSequence), failure);
+		}
+	}
 
 	/** Clears session-local requests, feedback and status without touching native renderer state. */
 	void BuildingScheduler::ClearSessionState() noexcept
@@ -320,8 +391,22 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		DiagnosticsDurationScope enqueueTimer(diagnostics_.EnqueueCaptureRequest);
 #endif
-		if (!sessionActive_ || captureExecutor_ == nullptr || nextRequestSequence_ == 0)
+		if (!sessionActive_)
 		{
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+			++diagnostics_.UnavailableEnqueueReturns;
+#endif
+			return RequirementStatus::Unavailable;
+		}
+		if (captureExecutor_ == nullptr || nextRequestSequence_ == 0)
+		{
+			const char* reason = captureExecutor_ == nullptr ? "captureExecutorUnavailable" : "requestSequenceExhausted";
+			if (_logger != nullptr)
+			{
+				MiniMapLib::Services::Logf(*_logger, MiniMapLib::Services::Level::Error,
+					"Building sprite capture request failed, sourceKey = %s, reason = %s",
+					key.Bytes().c_str(), reason);
+			}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			++diagnostics_.UnavailableEnqueueReturns;
 #endif

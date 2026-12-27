@@ -59,8 +59,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		bool TakeDiagnosticsSnapshot(DiagnosticsSnapshot& output) noexcept;
 #endif
 
-		/** Creates inert plugin-lifetime renderer state at the service-configured map scale. */
-		explicit BuildingSpriteRenderer(BuildingSpriteRendererBindings bindings, double spriteCaptureDensityPixelsPerMapUnit);
+		/** Creates inert renderer state borrowing the required logger for its service lifetime. */
+		explicit BuildingSpriteRenderer(
+			BuildingSpriteRendererBindings bindings,
+			double spriteCaptureDensityPixelsPerMapUnit,
+			MiniMapLib::Services::ILog& logger);
 		/** Does not perform native cleanup; lifecycle work is processed by the engine callback. */
 		~BuildingSpriteRenderer() = default;
 		/** Publishes one admission-validated immutable field contract before renderer construction. */
@@ -295,6 +298,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		bool WaitForSubmittedReadback(BuildingSpriteReadback& readback);
 		/** Marks a failed request terminal only after safe pre-submission cleanup. */
 		void FailRequest(CaptureResult::Completion::Failure failure);
+		/** Logs one concrete native capture failure with its blueprint key and request sequence. */
+		void ReportCaptureOperationFailure(const char* operation, const char* reason);
+		/** Logs one rejected queued request before its feedback loses the detailed admission cause. */
+		void ReportCaptureOperationFailure(const char* operation, std::string_view sourceKey,
+			std::uint64_t requestSequence, const char* reason);
 		/** Creates and registers one configured directional light. */
 		bool CreateDirectionalLight(std::size_t lightIndex);
 		/** Configures the source-backed key/fill light values. */
@@ -347,6 +355,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 #endif
 
 		BuildingSpriteRendererBindings _bindings{};
+		MiniMapLib::Services::ILog& _logger;
 		/** Invokes one validated host operation with the renderer's borrowed binding context. */
 		template<class Function, class... Arguments>
 		auto Invoke(Function function, Arguments&&... arguments) const

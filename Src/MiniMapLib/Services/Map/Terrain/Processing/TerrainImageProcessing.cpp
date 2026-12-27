@@ -24,8 +24,9 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
     }
 
     /** Starts the dormant worker after plugin initialization, never during static DLL construction. */
-    bool TerrainImageProcessing::Start()
+    bool TerrainImageProcessing::Start(std::string& failureReason)
     {
+        failureReason.clear();
         std::lock_guard lock(mutex_);
         if (started_)
             return true;
@@ -35,27 +36,54 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
             thread_ = std::thread(&TerrainImageProcessing::Run, this);
             started_ = true;
         }
+        catch (const std::exception& exception)
+        {
+            failureReason = exception.what();
+            return false;
+        }
         catch (...)
         {
+            failureReason = "worker thread creation raised an unknown exception";
             return false;
         }
         return true;
     }
 
     /** Admits exactly one owned job and wakes the sleeping worker. */
-    bool TerrainImageProcessing::TrySubmit(Job&& job)
+    bool TerrainImageProcessing::TrySubmit(Job&& job, std::string& failureReason)
     {
+        failureReason.clear();
         std::lock_guard lock(mutex_);
-        if (!started_ || stopping_ || occupied_)
+        if (!started_)
+        {
+            failureReason = "Terrain image processing worker is not started";
             return false;
+        }
+        if (stopping_)
+        {
+            failureReason = "Terrain image processing worker is stopping";
+            return false;
+        }
+        if (occupied_)
+        {
+            failureReason = "Terrain image processing worker already owns a pending job or result";
+            return false;
+        }
         try
         {
             job_.emplace(std::move(job));
             occupied_ = true;
         }
+        catch (const std::exception& exception)
+        {
+            job_.reset();
+            failureReason = exception.what();
+            return false;
+        }
         catch (...)
         {
             job_.reset();
+            failureReason = "worker job admission raised an unknown exception";
             return false;
         }
         wake_.notify_one();
@@ -120,7 +148,7 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
             {
                 result = Process(std::move(*job));
             }
-            catch (...)
+            catch (const std::exception& exception)
             {
                 result.RequestId = job->RequestId;
                 result.WorldId = std::move(job->WorldId);
@@ -138,11 +166,23 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
 #endif
                 try
                 {
-                    result.ProcessingError = "Terrain processing worker caught an exception.";
+                    result.ProcessingError = std::string("Terrain processing worker raised an exception: ") +
+                        exception.what();
                 }
                 catch (...)
                 {
+                    result.ProcessingError = "Terrain processing worker exception detail could not be stored.";
                 }
+            }
+            catch (...)
+            {
+                result.RequestId = job->RequestId;
+                result.WorldId = std::move(job->WorldId);
+                result.Generation = job->Generation;
+                result.PassIndex = job->PassIndex;
+                result.CacheIdentity = std::move(job->CacheIdentity);
+                result.ProcessingFailed = true;
+                result.ProcessingError = "Terrain processing worker caught an unknown exception.";
             }
             std::lock_guard lock(mutex_);
             result_.emplace(std::move(result));
@@ -194,10 +234,10 @@ namespace MiniMapLib::Services::Map::Terrain::Processing
                 result.ProcessingError = "Terrain image conversion, masking or encoding rejected its input.";
             }
         }
-        catch (const std::exception&)
+        catch (const std::exception& exception)
         {
             result.ProcessingFailed = true;
-            result.ProcessingError = "Terrain image processing raised an exception.";
+            result.ProcessingError = std::string("Terrain image processing raised an exception: ") + exception.what();
         }
         catch (...)
         {

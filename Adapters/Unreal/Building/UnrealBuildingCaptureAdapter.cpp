@@ -4,6 +4,7 @@
 #include <Unreal/GpuReadback/UnrealGpuReadbackAdapter.h>
 #include <Unreal/PrivateWorld/UnrealPrivateWorldAdapter.h>
 #include <MiniMapLib/Services/Map/Native/NativeOrthographicRenderer.h>
+#include <MiniMapLib/Services/Log.h>
 #include <Unreal/TextureReference/UnrealTextureReferenceAdapter.h>
 #include <Components/ActorComponent.h>
 #include <Components/DirectionalLightComponent.h>
@@ -19,6 +20,7 @@
 #include <UObject/UnrealType.h>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <new>
 #include <utility>
 
@@ -31,28 +33,74 @@ namespace MiniMapLib::Adapters::Unreal::Building
     struct UnrealBuildingCaptureAdapter::State final
     {
         TMap<void*, TStrongObjectPtr<UObject>> _retainedObjects;
+        Services::ILog& _logger;
+
+        /** Borrows the one owner logger through capture callbacks and retirement. */
+        explicit State(Services::ILog& logger) : _logger(logger) {}
     };
 
     /** Builds a complete shared renderer table only after native fields and UBT rendering initialize. */
-    std::unique_ptr<UnrealBuildingCaptureAdapter> UnrealBuildingCaptureAdapter::Create()
+    std::unique_ptr<UnrealBuildingCaptureAdapter> UnrealBuildingCaptureAdapter::Create(
+        Services::ILog& logger, std::string& failureReason)
     {
-        if (!IsInGameThread() || !Native::NativeOrthographicRenderer::InitializeNativeUbt())
+        failureReason = "unavailable";
+        try
         {
-            return {};
+            const auto reportFailure = [&logger](const char* operation, const std::string& reason)
+            {
+                Services::Logf(logger, Services::Level::Error,
+                    "Building capture adapter initialization failed, operation = %s, reason = %s",
+                    operation, reason.c_str());
+            };
+            if (!IsInGameThread())
+            {
+                failureReason = "Building capture adapter requires the game thread";
+                reportFailure("game thread admission", failureReason);
+                return {};
+            }
+            const char* rendererFailureReason = nullptr;
+            if (!Native::NativeOrthographicRenderer::InitializeNativeUbt(&rendererFailureReason))
+            {
+                failureReason = rendererFailureReason
+                    ? rendererFailureReason
+                    : "native orthographic renderer initialization rejected";
+                reportFailure("native orthographic renderer initialization", failureReason);
+                return {};
+            }
+            auto adapter = std::unique_ptr<UnrealBuildingCaptureAdapter>(new UnrealBuildingCaptureAdapter(logger));
+            if (!adapter->ResolveCaptureFieldOffsets(failureReason))
+            {
+                reportFailure("capture field resolution", failureReason);
+                return {};
+            }
+            if (!adapter->_bindings.IsComplete())
+            {
+                failureReason = "Building capture bindings incomplete";
+                reportFailure("capture binding validation", failureReason);
+                return {};
+            }
+            failureReason.clear();
+            return adapter;
         }
-        auto adapter = std::unique_ptr<UnrealBuildingCaptureAdapter>(new UnrealBuildingCaptureAdapter());
-        if (!adapter->_fieldOffsets.IsValid || !adapter->_bindings.IsComplete())
+        catch (const std::exception& exception)
         {
-            return {};
+            Services::Logf(logger, Services::Level::Error,
+                "Building capture adapter initialization failed, operation = exception, reason = %s",
+                exception.what());
+            throw;
         }
-        return adapter;
+        catch (...)
+        {
+            Services::Logf(logger, Services::Level::Error,
+                "Building capture adapter initialization failed, operation = exception, reason = unknown exception");
+            throw;
+        }
     }
 
     /** Allocates one stable callback state and fills every existing Building renderer operation. */
-    UnrealBuildingCaptureAdapter::UnrealBuildingCaptureAdapter()
-        : _state(std::make_shared<State>())
+    UnrealBuildingCaptureAdapter::UnrealBuildingCaptureAdapter(Services::ILog& logger)
+        : _state(std::make_shared<State>(logger))
     {
-        ResolveCaptureFieldOffsets();
         auto& bindings = _bindings;
         bindings.Context = _state.get();
         bindings.IsAvailable = &IsNativeAvailable;
@@ -84,7 +132,6 @@ namespace MiniMapLib::Adapters::Unreal::Building
         bindings.PollRenderFence = &PollRenderFence;
         bindings.WaitRenderFence = &WaitRenderFence;
         bindings.DestroyRenderFence = &DestroyRenderFence;
-        bindings.GetLogger = &GetLogger;
         auto& readback = bindings.Readback;
         readback.Context = _state.get();
         readback.IsAvailable = &IsNativeAvailable;
@@ -115,16 +162,26 @@ namespace MiniMapLib::Adapters::Unreal::Building
 
     /** Resolves one declared native property without assuming object layout offsets. */
     bool UnrealBuildingCaptureAdapter::ResolvePropertyOffset(void* classType,
-        const wchar_t* propertyName, std::int32_t& output)
+        const wchar_t* propertyName, std::int32_t& output, std::string& failureReason)
     {
+        const FString propertyText(propertyName ? propertyName : L"unavailable");
+        auto* ownerClass = static_cast<UClass*>(classType);
         if (!classType || !propertyName)
         {
+            failureReason = "expected class or property name unavailable";
             return false;
         }
-        const FString name(propertyName);
-        FProperty* property = FindFProperty<FProperty>(static_cast<UClass*>(classType), FName(*name));
-        if (!property || property->GetOffset_ForInternal() < 0)
+        FProperty* property = FindFProperty<FProperty>(ownerClass, FName(*propertyText));
+        const std::string ownerName(TCHAR_TO_UTF8(*ownerClass->GetPathName()));
+        const std::string fieldName(TCHAR_TO_UTF8(*propertyText));
+        if (!property)
         {
+            failureReason = "expected class " + ownerName + ", property " + fieldName + ", failed validation = reflected property missing";
+            return false;
+        }
+        if (property->GetOffset_ForInternal() < 0)
+        {
+            failureReason = "expected class " + ownerName + ", property " + fieldName + ", failed validation = reflected byte offset negative";
             return false;
         }
         output = property->GetOffset_ForInternal();
@@ -133,31 +190,42 @@ namespace MiniMapLib::Adapters::Unreal::Building
 
     /** Resolves one native packed boolean's owning byte and one-bit mask. */
     bool UnrealBuildingCaptureAdapter::ResolveBitField(void* classType, const wchar_t* propertyName,
-        CaptureOffsets::ResolvedBitField& output)
+        CaptureOffsets::ResolvedBitField& output, std::string& failureReason)
     {
+        const FString propertyText(propertyName ? propertyName : L"unavailable");
+        auto* ownerClass = static_cast<UClass*>(classType);
         if (!classType || !propertyName)
         {
+            failureReason = "expected class or property name unavailable";
             return false;
         }
-        const FString name(propertyName);
-        FBoolProperty* property = FindFProperty<FBoolProperty>(static_cast<UClass*>(classType), FName(*name));
+        FBoolProperty* property = FindFProperty<FBoolProperty>(ownerClass, FName(*propertyText));
+        const std::string ownerName(TCHAR_TO_UTF8(*ownerClass->GetPathName()));
+        const std::string fieldName(TCHAR_TO_UTF8(*propertyText));
         if (!property)
         {
+            failureReason = "expected class " + ownerName + ", property " + fieldName + ", failed validation = reflected boolean property missing or has incompatible type";
             return false;
         }
         const std::uint8_t mask = property->GetFieldMask();
         if (mask == 0 || (mask & (mask - 1)) != 0)
         {
+            failureReason = "expected class " + ownerName + ", property " + fieldName + ", failed validation = reflected boolean mask is not one bit";
             return false;
         }
         output.Offset = property->GetOffset_ForInternal();
         output.Mask = mask;
-        return output.Offset >= 0;
+        if (output.Offset < 0)
+        {
+            failureReason = "expected class " + ownerName + ", property " + fieldName + ", failed validation = reflected byte offset negative";
+            return false;
+        }
+        return true;
     }
 
     /** Resolves the nested actor component tick bit using reflected struct-relative offsets. */
     bool UnrealBuildingCaptureAdapter::ResolveTickCapability(void* classType,
-        CaptureOffsets::ResolvedBitField& output)
+        CaptureOffsets::ResolvedBitField& output, std::string& failureReason)
     {
         auto* actorComponentClass = static_cast<UClass*>(classType);
         FStructProperty* tickProperty = actorComponentClass
@@ -168,15 +236,23 @@ namespace MiniMapLib::Adapters::Unreal::Building
             : nullptr;
         if (!tickProperty || !canEverTick)
         {
+            failureReason = !tickProperty
+                ? "expected class /Script/Engine.ActorComponent, property PrimaryComponentTick, failed validation = reflected struct property missing or has incompatible type"
+                : "expected class /Script/Engine.ActorComponent.PrimaryComponentTick, property bCanEverTick, failed validation = reflected boolean property missing or has incompatible type";
             return false;
         }
         output.Offset = tickProperty->GetOffset_ForInternal() + canEverTick->GetOffset_ForInternal();
         output.Mask = canEverTick->GetFieldMask();
-        return output.Offset >= 0 && output.Mask != 0;
+        if (output.Offset < 0 || output.Mask == 0 || (output.Mask & (output.Mask - 1)) != 0)
+        {
+            failureReason = "expected class /Script/Engine.ActorComponent.PrimaryComponentTick, property bCanEverTick, failed validation = nested byte offset or one bit mask invalid";
+            return false;
+        }
+        return true;
     }
 
     /** Resolves every class field and bitfield required by shared capture setup. */
-    bool UnrealBuildingCaptureAdapter::ResolveCaptureFieldOffsets()
+    bool UnrealBuildingCaptureAdapter::ResolveCaptureFieldOffsets(std::string& failureReason)
     {
         auto* actorComponent = UActorComponent::StaticClass();
         auto* sceneComponent = USceneComponent::StaticClass();
@@ -186,12 +262,31 @@ namespace MiniMapLib::Adapters::Unreal::Building
         auto* target2D = UTextureRenderTarget2D::StaticClass();
         auto* lightBase = FindObject<UClass>(nullptr, TEXT("/Script/Engine.LightComponentBase"));
         auto* directionalLight = UDirectionalLightComponent::StaticClass();
+        const std::array<std::pair<UClass*, const char*>, 8> requiredClasses{{
+            {actorComponent, "/Script/Engine.ActorComponent"},
+            {sceneComponent, "/Script/Engine.SceneComponent"},
+            {captureComponent, "/Script/Engine.SceneCaptureComponent"},
+            {captureComponent2D, "/Script/Engine.SceneCaptureComponent2D"},
+            {target, "/Script/Engine.TextureRenderTarget"},
+            {target2D, "/Script/Engine.TextureRenderTarget2D"},
+            {lightBase, "/Script/Engine.LightComponentBase"},
+            {directionalLight, "/Script/Engine.DirectionalLightComponent"}}};
+        for (const auto& requiredClass : requiredClasses)
+        {
+            if (!requiredClass.first)
+            {
+                failureReason = std::string("expected class ") + requiredClass.second +
+                    ", failed validation = native class unresolved";
+                _fieldOffsets.IsValid = false;
+                return false;
+            }
+        }
         auto& propertyOffsets = _fieldOffsets.Properties;
         const bool propertiesResolved = ResolveAllPropertyOffsets(actorComponent, sceneComponent,
             captureComponent, captureComponent2D, target, target2D, lightBase, directionalLight,
-            propertyOffsets);
-        const bool bitsResolved = ResolveAllBitFields(actorComponent, captureComponent, target2D,
-            lightBase, directionalLight, _fieldOffsets.BitFields);
+            propertyOffsets, failureReason);
+        const bool bitsResolved = propertiesResolved && ResolveAllBitFields(actorComponent, captureComponent,
+            captureComponent2D, target2D, lightBase, directionalLight, _fieldOffsets.BitFields, failureReason);
         _fieldOffsets.IsValid = propertiesResolved && bitsResolved;
         return _fieldOffsets.IsValid;
     }
@@ -200,7 +295,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
     bool UnrealBuildingCaptureAdapter::ResolveAllPropertyOffsets(void* actorComponentPointer,
         void* sceneComponentPointer, void* captureComponentPointer, void* captureComponent2DPointer,
         void* targetPointer, void* target2DPointer, void* lightBasePointer, void* directionalLightPointer,
-        std::array<std::int32_t, CaptureOffsets::PropertyCount>& output)
+        std::array<std::int32_t, CaptureOffsets::PropertyCount>& output, std::string& failureReason)
     {
         auto* actorComponent = static_cast<UClass*>(actorComponentPointer);
         auto* sceneComponent = static_cast<UClass*>(sceneComponentPointer);
@@ -225,7 +320,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
             {directionalLight, L"ForwardShadingPriority"}, {directionalLight, L"LightSourceAngle"}}};
         for (std::size_t index = 0; index < properties.size(); ++index)
         {
-            if (!ResolvePropertyOffset(properties[index].first, properties[index].second, output[index]))
+            if (!ResolvePropertyOffset(properties[index].first, properties[index].second, output[index], failureReason))
             {
                 return false;
             }
@@ -235,12 +330,14 @@ namespace MiniMapLib::Adapters::Unreal::Building
 
     /** Resolves every packed boolean field through the native reflected property metadata. */
     bool UnrealBuildingCaptureAdapter::ResolveAllBitFields(void* actorComponentPointer,
-        void* captureComponentPointer, void* target2DPointer, void* lightBasePointer,
+        void* captureComponentPointer, void* captureComponent2DPointer, void* target2DPointer, void* lightBasePointer,
         void* directionalLightPointer,
-        std::array<CaptureOffsets::ResolvedBitField, CaptureOffsets::BitFieldCount>& output)
+        std::array<CaptureOffsets::ResolvedBitField, CaptureOffsets::BitFieldCount>& output,
+        std::string& failureReason)
     {
         auto* actorComponent = static_cast<UClass*>(actorComponentPointer);
         auto* captureComponent = static_cast<UClass*>(captureComponentPointer);
+        auto* captureComponent2D = static_cast<UClass*>(captureComponent2DPointer);
         auto* target2D = static_cast<UClass*>(target2DPointer);
         auto* lightBase = static_cast<UClass*>(lightBasePointer);
         auto* directionalLight = static_cast<UClass*>(directionalLightPointer);
@@ -251,9 +348,9 @@ namespace MiniMapLib::Adapters::Unreal::Building
             {lightBase, L"CastShadows"}, {lightBase, L"CastStaticShadows"},
             {lightBase, L"CastDynamicShadows"}, {lightBase, L"bAffectTranslucentLighting"},
             {captureComponent, L"bCaptureEveryFrame"}, {captureComponent, L"bCaptureOnMovement"},
-            {captureComponent, L"bMainViewFamily"}, {captureComponent, L"bMainViewResolution"},
-            {captureComponent, L"bMainViewCamera"},
-            {captureComponent, L"bInheritMainViewCameraPostProcessSettings"},
+            {captureComponent2D, L"bMainViewFamily"}, {captureComponent2D, L"bMainViewResolution"},
+            {captureComponent2D, L"bMainViewCamera"},
+            {captureComponent2D, L"bInheritMainViewCameraPostProcessSettings"},
             {target2D, L"bSupportsUAV"}, {target2D, L"bAutoGenerateMips"},
             {directionalLight, L"bAtmosphereSunLight"},
             {directionalLight, L"bPerPixelAtmosphereTransmittance"},
@@ -264,13 +361,13 @@ namespace MiniMapLib::Adapters::Unreal::Building
         {
             if (index == 0)
             {
-                if (!ResolveTickCapability(actorComponent, output[index]))
+                if (!ResolveTickCapability(actorComponent, output[index], failureReason))
                 {
                     return false;
                 }
                 continue;
             }
-            if (!ResolveBitField(fields[index].first, fields[index].second, output[index]))
+            if (!ResolveBitField(fields[index].first, fields[index].second, output[index], failureReason))
             {
                 return false;
             }
@@ -631,9 +728,4 @@ namespace MiniMapLib::Adapters::Unreal::Building
         static_cast<FRenderCommandFence*>(storage)->~FRenderCommandFence();
     }
 
-    /** Returns no logger so the shared renderer uses its optional no-log path. */
-    Services::ILog* UnrealBuildingCaptureAdapter::GetLogger(void*)
-    {
-        return nullptr;
-    }
 }

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -62,7 +63,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		std::filesystem::path buildingsCacheDirectory,
 		Cache::SpriteSourceManager* spriteSourceManager,
 		Capture::ICaptureExecutor* captureExecutor,
-		MiniMapLib::Services::ILog* log)
+		MiniMapLib::Services::ILog& log)
 		: _log(log)
 		, sectionScheduler_(new SectionScheduler(
 			sectionSizeMapUnits,
@@ -70,7 +71,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			std::move(buildingsCacheDirectory),
 			spriteSourceManager,
 			captureExecutor,
-			log))
+			_log))
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		ResetDiagnostics();
@@ -828,11 +829,6 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 		{
 			return;
 		}
-		MiniMapLib::Services::ILog* log = _log;
-		if (log == nullptr)
-		{
-			return;
-		}
 		const char* failureReason = omissions.OrdinarySpriteGeometryFailureCount != 0 &&
 			omissions.SplineContributorCount == 0 && !omissions.HasNumericalClippingFailure
 			? "OrdinarySpriteGeometryFailure"
@@ -849,7 +845,7 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 			? "completed with terminal omissions"
 			: "completed after isolated geometry failures";
 		MiniMapLib::Services::Logf(
-			*log,
+			_log,
 			MiniMapLib::Services::Level::Warn,
 			"MiniMap: BuildingMap Section grid=(%lld,%lld) %s splineOmissions=%llu firstSplineOmission=%llu reason=%s numericalClipCandidateFailures=%llu firstClipFailure=(ordinal=%llu,descriptor=%llu,surface=%llu,status=%d) ordinarySpriteGeometryOmissions=%llu firstOrdinarySpriteOmission=%llu",
 			static_cast<long long>(coordinate.GridX),
@@ -903,7 +899,25 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 	/** Delegates explicit building-cache clearing to the owned SectionScheduler. */
 	bool SectionSchedulingCoordinator::ClearCache()
 	{
-		return sectionScheduler_ != nullptr && sectionScheduler_->ClearCache();
+		if (sectionScheduler_ == nullptr)
+		{
+			MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+				"MiniMap Building cache clearing failed, reason = SectionScheduler is unavailable");
+			return false;
+		}
+
+		std::error_code error;
+		if (sectionScheduler_->ClearCache(error))
+		{
+			return true;
+		}
+
+		const std::string reason = error
+			? error.message()
+			: "sprite disk cache is unavailable";
+		MiniMapLib::Services::Logf(_log, MiniMapLib::Services::Level::Error,
+			"MiniMap Building cache clearing failed, reason = %s", reason.c_str());
+		return false;
 	}
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS

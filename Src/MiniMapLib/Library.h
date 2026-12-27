@@ -3,7 +3,11 @@
 
 #include <memory>
 #include <filesystem>
+#include <cstdint>
+#include <span>
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeHandles.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapService.h>
 
 #define MINIMAPLIB_VERSION "0.1.0"
 
@@ -24,7 +28,7 @@ namespace MiniMapLib
 	/** Owns integrated mapping services and applies their shared lifecycle policy.
 	 * The object is stationary and must outlive all borrowed service references.
 	 * The host supplies consumer-specific values and native integration; Library owns
-	 * service installation, progression, retirement and shared cache coordination.
+	 * Building construction, service progression, retirement and shared cache coordination.
 	 */
 	class Library final
 	{
@@ -47,18 +51,26 @@ namespace MiniMapLib
 		/** Keeps the owner address stable for all borrowed service references. */
 		Library& operator=(Library&&) = delete;
 
-		/** Returns the installed Building service; throws if host initialization has not installed it. */
+		/** Returns the Library-owned Building service; throws before optional Building initialization. */
 		MiniMapLib::Services::Map::Buildings::BuildingMapService& Buildings();
 
 		/** Returns the always-present inert or configured Terrain service. */
 		MiniMapLib::Services::Map::Terrain::TerrainService& Terrain() noexcept;
 
-		/** Transfers the single constructed Building service into stable Library ownership. */
-		MiniMapLib::Services::Map::Buildings::BuildingMapService& InstallBuildingService(
-			std::unique_ptr<MiniMapLib::Services::Map::Buildings::BuildingMapService> service);
+		/** Initializes the Library with its one mandatory consumer logger before operational work. */
+		bool Initialize(MiniMapLib::Services::ILog& logger) noexcept;
 
-		/** Releases the named Building service only if initialization was rejected or exit is acknowledged. */
-		bool RemoveBuildingService(MiniMapLib::Services::Map::Buildings::BuildingMapService* expected) noexcept;
+		/** Constructs, initializes, and owns the optional Building service using existing consumer dependencies. */
+		MiniMapLib::Services::Map::Buildings::BuildingMapService& InitializeBuildingService(
+			double sectionSizeMapUnits,
+			std::uint32_t sectionResolutionPixels,
+			double spriteCaptureDensityPixelsPerMapUnit,
+			std::filesystem::path cacheRoot,
+			std::span<const MiniMapLib::Services::Map::Buildings::SplinePolicy> splinePolicies,
+			MiniMapLib::Services::Map::Buildings::BuildingMapService::CollectorFactory collectorFactory,
+			MiniMapLib::Services::Map::Buildings::Capture::BuildingSpriteRendererBindings captureBindings,
+			MiniMapLib::Services::ITextureBackend* textures,
+			bool (*atlasExportEnabled)());
 
 		/** Validates the shared root, clears service-owned subtrees when required, then opens Terrain IO.
 		 * @param applicationRoot Host-selected shared cache root.
@@ -82,7 +94,7 @@ namespace MiniMapLib
 		 */
         bool ClearCachesOnExit(bool clearRequested, bool ownersDrained, bool& clearAttempted);
 
-		/** Requests the installed Building renderer's one-time initialization. */
+		/** Requests the initialized Building renderer's one-time native initialization. */
 		bool RequestBuildingInitialization();
 
 		/** Starts the Library-owned Building session for host-resolved map dimensions. */
@@ -101,8 +113,7 @@ namespace MiniMapLib
 		bool RetireTerrainWorld(MiniMapLib::Services::Map::Terrain::Native::WorldHandle world);
 
 		/** Requests one nonblocking initialization-failure exit and releases only after acknowledgment. */
-		bool RetireBuildingAfterInitializationFailure(
-			MiniMapLib::Services::Map::Buildings::BuildingMapService* expected);
+		bool RetireBuildingAfterInitializationFailure();
 
 	private:
         /** Reports whether every configured and persisted owned cache subtree was cleared. */
@@ -131,6 +142,8 @@ namespace MiniMapLib
 		bool RetireBuildingStopSynchronously();
 		/** Requests permanent exit and completes the established synchronous retirement. */
 		bool RequestBuildingExitAndRetireSynchronously();
+		/** Reports whether the required consumer logger has been configured. */
+		bool HasLogger() const noexcept;
 		class State;
 		std::unique_ptr<State> _state;
 	};

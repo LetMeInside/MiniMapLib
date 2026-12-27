@@ -13,12 +13,24 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include <MiniMapLib/Services/Textures.h>
+#include <MiniMapLib/Services/Log.h>
 #include <MiniMapLib/Services/Map/Buildings/BuildingMapDiagnostics.h>
+
+namespace MiniMapLib::Services::Map::Buildings
+{
+	class BuildingMapService;
+}
+
+namespace MiniMapLib::Services::Map::Buildings::Scheduling
+{
+	class BuildingScheduler;
+}
 
 namespace MiniMapLib::Services::Map::Buildings::Cache
 {
@@ -103,7 +115,8 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		 * @param buildingsCacheDirectory Absolute directory used for compatible sprite files.
 		 * @param textures Backend used for game-thread atlas submission and explicit release.
 		 */
-		explicit SpriteSourceManager(std::filesystem::path buildingsCacheDirectory, MiniMapLib::Services::ITextureBackend* textures, bool (*atlasExportEnabled)());
+		SpriteSourceManager(std::filesystem::path buildingsCacheDirectory,
+			MiniMapLib::Services::ITextureBackend* textures, bool (*atlasExportEnabled)());
 		/** Releases CPU owners without issuing backend operations. */
 		~SpriteSourceManager();
 		/** Prevents copies from duplicating resident payload ownership. */
@@ -181,6 +194,8 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		void Clear() noexcept;
 
 	private:
+		friend class ::MiniMapLib::Services::Map::Buildings::BuildingMapService;
+		friend class ::MiniMapLib::Services::Map::Buildings::Scheduling::BuildingScheduler;
 		static constexpr std::uint32_t PublicationBatchSourceThreshold = 8;
 		static constexpr std::chrono::milliseconds PublicationMaximumLatency{250};
 		/** Packs newly admitted sources in deterministic order and grows once if required. */
@@ -223,6 +238,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		void RetireTexture(
 			MiniMapLib::Services::OwnedTexture& texture,
 			std::weak_ptr<const void> lease);
+		/** Reports one non-miss disk read failure with its key and native status details. */
+		void ReportDiskLoadFailure(const OwnedSpriteKey& key, const char* status,
+			std::uint32_t win32Error, long codecError, const std::error_code& filesystemError) const;
 		/** Resolves the resident-first path before entering disk retrieval. */
 		SpriteResult GetSpriteCore(const OwnedSpriteKey& key);
 		/** Loads one missing key, adopts valid data and records exact Debug lookup evidence. */
@@ -238,6 +256,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 
 		std::unique_ptr<SpriteDiskCache> spriteDiskCache_;
 		MiniMapLib::Services::ITextureBackend* textures_ = nullptr;
+		MiniMapLib::Services::ILog* _logger = nullptr;
 		bool (*atlasExportEnabled_)() = nullptr;
 		std::unordered_map<std::string, std::shared_ptr<const ProcessedSpritePayload>> payloadsByKey_;
 		std::unordered_map<std::string, AtlasSpriteEntry> atlasEntriesByKey_;
@@ -264,6 +283,7 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 			MiniMapLib::Services::OwnedTexture Owner;
 			std::weak_ptr<const void> Lease;
 			bool OwnershipUncertain = false;
+		MiniMapLib::Services::ReleaseState _reportedFailure = MiniMapLib::Services::ReleaseState::Empty;
 		};
 		std::list<RetiredTexture> retiredTextures_;
 		MiniMapLib::Services::OwnedTexture unresolvedTexture_;

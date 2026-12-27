@@ -7,6 +7,7 @@
 #include <MiniMapLib/Services/Map/Terrain/TerrainImageDelivery.h>
 #include <MiniMapLib/Services/Map/Terrain/TerrainCacheTypes.h>
 #include <MiniMapLib/Services/Map/Terrain/Native/TerrainNativeBindings.h>
+#include <MiniMapLib/Services/Log.h>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -17,6 +18,8 @@
 #include <vector>
 #include <filesystem>
 #include <utility>
+#include <map>
+#include <mutex>
 
 namespace MiniMapLib::Services::Map::Terrain
 {
@@ -44,12 +47,12 @@ namespace MiniMapLib::Services::Map::Terrain
             Registration() noexcept = default;
 
             /** Reports whether the issuing service still owns this registration's identity. */
-            bool IsRegistered() const noexcept { return !identity_.expired(); }
+            bool IsRegistered() const noexcept { return !_identity.expired(); }
 
             /** Compares issuing-registration identities, including expired handles, without dereferencing owners. */
             bool operator==(const Registration& other) const noexcept
             {
-                return !identity_.owner_before(other.identity_) && !other.identity_.owner_before(identity_);
+                return !_identity.owner_before(other._identity) && !other._identity.owner_before(_identity);
             }
 
         private:
@@ -57,11 +60,11 @@ namespace MiniMapLib::Services::Map::Terrain
 
             /** Borrows the identity held by the issuing service; does not retain a provider. */
             explicit Registration(const std::shared_ptr<const RegistrationIdentity>& identity)
-                : identity_(identity)
+                : _identity(identity)
             {
             }
 
-            std::weak_ptr<const RegistrationIdentity> identity_;
+            std::weak_ptr<const RegistrationIdentity> _identity;
         };
 
         /** Identifies an application gameplay world incarnation, not source content or a native UWorld. */
@@ -117,6 +120,13 @@ namespace MiniMapLib::Services::Map::Terrain
 
         /** Creates an inert service; constructs no provider and registers no runtime callbacks. */
         TerrainService();
+        /** Binds one logger for the complete service lifetime; another logger cannot replace it. */
+        bool SetLogger(Services::ILog& logger) noexcept;
+        /** Reports one actionable operational failure with stable bounded suppression. */
+        void ReportOperationalFailure(std::string_view operation, std::string_view identity,
+            std::string_view reason) const noexcept;
+        /** Clears one failure identity after its operation succeeds. */
+        void ReportOperationalRecovery(std::string_view operation, std::string_view identity) const noexcept;
         /** Prevents duplicating registration identity/session ownership. */
         TerrainService(const TerrainService&) = delete;
         /** Prevents replacing a service's registrations through assignment. */
@@ -223,11 +233,6 @@ namespace MiniMapLib::Services::Map::Terrain
         void RejectPrivateCaptureBatchAdmission(
             const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
             std::string reason);
-        /** Rejects admission while forwarding the existing host diagnostic binding. */
-        void RejectPrivateCaptureBatchAdmission(
-            const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
-            std::string reason, Native::TerrainBindings diagnosticBindings);
-
         using CacheActivity = TerrainCacheActivity;
         using CacheTrace = TerrainCacheTrace;
 
@@ -295,8 +300,8 @@ namespace MiniMapLib::Services::Map::Terrain
             friend class TerrainService;
             /** Shares the stable request owner retained by the service until withdrawal/invalidation. */
             explicit ImageRequest(std::shared_ptr<Acquisition::TerrainImageAcquisition> state)
-                : state_(std::move(state)) {}
-            std::shared_ptr<Acquisition::TerrainImageAcquisition> state_;
+                : _state(std::move(state)) {}
+            std::shared_ptr<Acquisition::TerrainImageAcquisition> _state;
         };
 
         /** Queues provider-defined acquisition without source/IO operations. Invalid input returns a Failed handle.
@@ -370,6 +375,8 @@ namespace MiniMapLib::Services::Map::Terrain
 
     private:
         friend class Acquisition::TerrainImageAcquisition;
+        /** Returns whether the one required consumer logger has been configured. */
+        bool HasLogger() const noexcept;
         /** Checks existing session, selected registration and delivery stamp before/after external operations. */
         bool IsRequestCurrent(const Acquisition::TerrainImageAcquisition& request) const noexcept;
         /** Withdraws all CPU requests and the single retained full-source image, with no IO/native calls. */
@@ -439,6 +446,29 @@ namespace MiniMapLib::Services::Map::Terrain
         struct TransientCapturePage;
         /** Borrows the current logical page while its batch remains active. */
         const ITerrainDataProvider::CaptureDefinition* GetCurrentBatchPage() const noexcept;
+        /** Reports every independently checkable service/session identity violation for one request. */
+        bool ValidateImageRequestContext(const ImageRequestParameters& parameters) const;
+        /** Reports active session and world generation mismatches separately. */
+        bool ValidateImageRequestSession(const ImageRequestParameters& parameters) const;
+        /** Reports selection, provider and region mismatches separately. */
+        bool ValidateImageRequestSelection(const ImageRequestParameters& parameters) const;
+        /** Reports every independently checkable pixel rectangle and generation violation. */
+        bool ValidateImageRequestRectangle(const ImageRequestParameters& parameters) const;
+        /** Logs one failed request admission, rolls back inserted queue entries and preserves propagation.
+         * @param operation The allocation, insertion or commit operation that failed.
+         * @param requestGeneration Scalar request identity captured before ownership transfer.
+         * @param reason Available exception text, or a stable unknown-exception description.
+         * @param requestOwnerInserted Whether the primary owner queue received this request.
+         * @param pendingRequestInserted Whether the pending queue received this request.
+         */
+        void HandleRequestAdmissionFailure(const char* operation, std::uint64_t requestGeneration,
+            const char* reason, bool requestOwnerInserted, bool pendingRequestInserted) noexcept;
+        /** Allocates and atomically admits a request after logger availability was established. */
+        ImageRequest AdmitImageRequest(ImageRequestParameters parameters);
+        /** Reports finite sample position, dimensions, and each BC1 coordinate alignment requirement. */
+        bool ValidateImageRequestPixelRectangle(const ImageRequestParameters& parameters) const;
+        /** Reports zero or reused request generations without skipping rectangle validation. */
+        bool ValidateImageRequestGeneration(const ImageRequestParameters& parameters) const;
         /** Applies one additional slab and mask, leaving inherited page settings intact. */
         static void ApplyAdditionalPass(ITerrainDataProvider::CaptureDefinition& definition,
             const ITerrainDataProvider::CaptureDefinition::CapturePass& pass);
@@ -501,9 +531,6 @@ namespace MiniMapLib::Services::Map::Terrain
             Cache::TerrainCacheIdentity& identity, std::wstring& filename) const;
         /** Returns false after copying one static private-streaming admission rejection code. */
         static bool RejectPrivateStreaming(std::string* rejectionReason, const char* reason);
-        /** Formats a complete message and forwards its original severity through the current terrain binding. */
-        void LogFormattedDiagnostic(const Native::TerrainBindings& bindings,
-            Native::DiagnosticSeverity severity, const char* format, ...) const noexcept;
         /** Submits converted residency values, captures detailed rejection evidence and preserves cleanup ownership. */
         bool SubmitPrivateStreaming(Capture::PrivateStreamingDefinition definition,
             const ITerrainDataProvider::CaptureDefinition& residencyDefinition,
@@ -555,6 +582,9 @@ namespace MiniMapLib::Services::Map::Terrain
             std::shared_ptr<const TerrainImage> image, CacheResult cache);
         /** Transfers readback pixels into the sole worker using copied definition/cache/export values. */
         void SubmitPendingImageProcessing();
+        /** Builds and admits one worker job from the current session and readback buffers. */
+        bool SubmitImageProcessingJob(std::unique_ptr<std::uint16_t[]>&& pixels, std::size_t pixelCount,
+            std::unique_ptr<float[]>&& sceneDepthPixels, std::size_t sceneDepthPixelCount);
         /** Admits owned color and optional scene-depth buffers to the sole CPU worker. */
         bool TrySubmitImageProcessing(std::unique_ptr<std::uint16_t[]>&& pixels, std::size_t pixelCount,
             std::unique_ptr<float[]>&& sceneDepthPixels, std::size_t sceneDepthPixelCount);
@@ -601,7 +631,7 @@ namespace MiniMapLib::Services::Map::Terrain
             const ITerrainDataProvider::CaptureDefinition& right) noexcept;
         /** Owns service implementation state without exposing registry or capture definitions. */
         struct State;
-        std::unique_ptr<State> state_;
+        std::unique_ptr<State> _state;
     };
 }
 

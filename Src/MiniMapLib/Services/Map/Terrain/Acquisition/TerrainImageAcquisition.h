@@ -85,16 +85,23 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         bool CanReuseSource(const TerrainService& service) const noexcept;
         /** Allows direct cache reads only for one exactly aligned canonical tile. */
         bool IsCacheChunk() const noexcept;
-        std::optional<Cache::TerrainCacheIdentity> cacheKey_;
-        TerrainService::ImageRequestParameters parameters_;
-        std::shared_ptr<ITerrainDataProvider> provider_;
-        ITerrainDataProvider::SourceQuery query_;
-        ITerrainDataProvider::SourceDescription description_;
-        ITerrainSourceRetrieval::Inspection inspection_;
-        std::shared_ptr<const TerrainImage> sourceImage_;
-        std::shared_ptr<const TerrainImage> preparedImage_;
-        std::string cacheWarning_;
-        TerrainImageDelivery delivery_;
-        Phase phase_ = Phase::Describe;
+        /** Builds a stable current-world and region identity for bounded operational reports. */
+        std::string FailureIdentity() const;
+        /** Names the existing cache result without exposing unstable numeric status values. */
+        static const char* CacheStatusName(TerrainService::CacheStatus status) noexcept;
+        /** Preserves the cache status and any underlying filesystem error for operational reporting. */
+        static std::string CacheFailureReason(const TerrainService::CacheResult& result);
+        std::optional<Cache::TerrainCacheIdentity> _cacheKey;
+        TerrainService::ImageRequestParameters _parameters;
+        std::shared_ptr<ITerrainDataProvider> _provider;
+        ITerrainDataProvider::SourceQuery _query;
+        ITerrainDataProvider::SourceDescription _description;
+        ITerrainSourceRetrieval::Inspection _inspection;
+        std::shared_ptr<const TerrainImage> _sourceImage;
+        std::shared_ptr<const TerrainImage> _preparedImage;
+        std::string _cacheWarning;
+        bool _failureReported = false;
+        TerrainImageDelivery _delivery;
+        Phase _phase = Phase::Describe;
     };
 }

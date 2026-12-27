@@ -64,13 +64,21 @@ namespace MiniMapLib::Services::Map::Terrain
             /** Requires a finite invertible basis, finite inverse coefficients and finite image corners. */
             bool IsValid() const noexcept
             {
-                if (!Origin.IsFinite() || !U.IsFinite() || !V.IsFinite()) return false;
-                const double determinant = U.X * V.Y - V.X * U.Y;
-                return std::isfinite(determinant) && determinant != 0.0 &&
-                    std::isfinite(U.X / determinant) && std::isfinite(U.Y / determinant) &&
-                    std::isfinite(V.X / determinant) && std::isfinite(V.Y / determinant) &&
-                    ImageToWorld(1.0, 0.0).IsFinite() && ImageToWorld(0.0, 1.0).IsFinite() &&
-                    ImageToWorld(1.0, 1.0).IsFinite();
+                return Validate(nullptr);
+            }
+
+            /** Checks every independent registration requirement and optionally appends all failures.
+             * @param failures Receives every violated coordinate, determinant or corner requirement when supplied.
+             * @return True when the basis and its inverse are finite and nondegenerate.
+             */
+            bool Validate(std::string* failures) const
+            {
+                bool valid = true;
+                if (!ValidateInputCoordinates(failures)) valid = false;
+                const bool basisFinite = U.IsFinite() && V.IsFinite();
+                if (!ValidateBasis(failures, basisFinite)) valid = false;
+                if (!ValidateImageCorners(failures, basisFinite)) valid = false;
+                return valid;
             }
 
             /** Maps normalized image-edge u/v to world XY; extrapolation may produce nonfinite results. */
@@ -99,10 +107,83 @@ namespace MiniMapLib::Services::Map::Terrain
                 return image && image->X >= 0.0 && image->X < 1.0 &&
                     image->Y >= 0.0 && image->Y < 1.0;
             }
+
+        private:
+            /** Appends one diagnostic while preserving existing caller text. */
+            static void AppendFailure(std::string* failures, const std::string& failure)
+            {
+                if (!failures) return;
+                if (!failures->empty()) failures->append("; ");
+                failures->append(failure);
+            }
+
+            /** Validates each supplied origin and basis coordinate independently. */
+            bool ValidateInputCoordinates(std::string* failures) const
+            {
+                bool valid = true;
+                valid = ValidateCoordinate("originX", Origin.X, failures) && valid;
+                valid = ValidateCoordinate("originY", Origin.Y, failures) && valid;
+                valid = ValidateCoordinate("uX", U.X, failures) && valid;
+                valid = ValidateCoordinate("uY", U.Y, failures) && valid;
+                valid = ValidateCoordinate("vX", V.X, failures) && valid;
+                valid = ValidateCoordinate("vY", V.Y, failures) && valid;
+                return valid;
+            }
+
+            /** Reports a nonfinite coordinate with its actual value. */
+            static bool ValidateCoordinate(const char* name, double value, std::string* failures)
+            {
+                if (std::isfinite(value)) return true;
+                if (failures)
+                {
+                    AppendFailure(failures,
+                        std::string(name) + " = " + std::to_string(value) + ", expected = finite");
+                }
+                return false;
+            }
+
+            /** Validates determinant and inverse coefficients when basis arithmetic is meaningful. */
+            bool ValidateBasis(std::string* failures, bool basisFinite) const
+            {
+                if (!basisFinite) return true;
+                const double determinant = U.X * V.Y - V.X * U.Y;
+                if (!std::isfinite(determinant))
+                {
+                    if (failures) AppendFailure(failures, "determinant = nonfinite, expected = finite");
+                    return false;
+                }
+                if (determinant == 0.0)
+                {
+                    if (failures) AppendFailure(failures, "determinant = 0, expected = nonzero");
+                    return false;
+                }
+                bool valid = true;
+                valid = ValidateCoordinate("inverseUX", U.X / determinant, failures) && valid;
+                valid = ValidateCoordinate("inverseUY", U.Y / determinant, failures) && valid;
+                valid = ValidateCoordinate("inverseVX", V.X / determinant, failures) && valid;
+                valid = ValidateCoordinate("inverseVY", V.Y / determinant, failures) && valid;
+                return valid;
+            }
+
+            /** Checks all image corners after finite origin and basis prerequisites pass. */
+            bool ValidateImageCorners(std::string* failures, bool basisFinite) const
+            {
+                if (!Origin.IsFinite() || !basisFinite) return true;
+                const Point upperRight = ImageToWorld(1.0, 0.0);
+                const Point lowerLeft = ImageToWorld(0.0, 1.0);
+                const Point lowerRight = ImageToWorld(1.0, 1.0);
+                bool valid = true;
+                valid = ValidateCoordinate("upperRightX", upperRight.X, failures) && valid;
+                valid = ValidateCoordinate("upperRightY", upperRight.Y, failures) && valid;
+                valid = ValidateCoordinate("lowerLeftX", lowerLeft.X, failures) && valid;
+                valid = ValidateCoordinate("lowerLeftY", lowerLeft.Y, failures) && valid;
+                valid = ValidateCoordinate("lowerRightX", lowerRight.X, failures) && valid;
+                valid = ValidateCoordinate("lowerRightY", lowerRight.Y, failures) && valid;
+                return valid;
+            }
         };
 
         static constexpr std::uint32_t ChunkDimension = 256;
-        static constexpr std::uint32_t MaximumDimensionPixels = 16384;
         static constexpr std::size_t MaximumPayloadBytes = 64u * 1024u * 1024u;
         static constexpr std::size_t MaximumCompressedBytes = MaximumPayloadBytes;
 
@@ -149,20 +230,23 @@ namespace MiniMapLib::Services::Map::Terrain
         static std::optional<std::size_t> CalculateByteCount(std::uint32_t widthPixels,
             std::uint32_t heightPixels, Encoding encoding) noexcept
         {
-            if (widthPixels == 0 || heightPixels == 0 ||
-                widthPixels > MaximumDimensionPixels || heightPixels > MaximumDimensionPixels)
+            if (widthPixels == 0 || heightPixels == 0)
             {
                 return std::nullopt;
             }
             if (encoding == Encoding::Rgba8)
             {
+                const std::size_t maximumPixels = MaximumPayloadBytes / 4u;
+                if (widthPixels > maximumPixels / heightPixels) return std::nullopt;
                 const std::size_t pixels = static_cast<std::size_t>(widthPixels) * heightPixels;
-                if (pixels > MaximumPayloadBytes / 4u) return std::nullopt;
                 return pixels * 4u;
             }
             if (encoding != Encoding::Bc1) return std::nullopt;
-            const std::size_t blocksX = (static_cast<std::size_t>(widthPixels) + 3u) / 4u;
-            const std::size_t blocksY = (static_cast<std::size_t>(heightPixels) + 3u) / 4u;
+            const std::size_t blocksX = static_cast<std::size_t>(widthPixels / 4u) +
+                (widthPixels % 4u == 0u ? 0u : 1u);
+            const std::size_t blocksY = static_cast<std::size_t>(heightPixels / 4u) +
+                (heightPixels % 4u == 0u ? 0u : 1u);
+            if (blocksX > MaximumPayloadBytes / 8u) return std::nullopt;
             const std::size_t rowBytes = blocksX * 8u;
             if (blocksY > MaximumPayloadBytes / rowBytes) return std::nullopt;
             return rowBytes * blocksY;
