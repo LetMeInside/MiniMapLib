@@ -17,6 +17,7 @@
 #include <chrono>
 #endif
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <limits>
 #include <iterator>
@@ -1170,6 +1171,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			std::isfinite(center[2] + extent[2] + 1000.0) && std::isfinite(orthographicWidth) && orthographicWidth > 0.0f;
 		if (!validBounds)
 		{
+			char reason[256]{};
+			std::snprintf(reason, sizeof(reason),
+				"invalid isolated actor bounds, center = (%.9g, %.9g, %.9g), extent = (%.9g, %.9g, %.9g), orthoWidth = %.9g, expected = finite center and positive XY extents",
+				center[0], center[1], center[2], extent[0], extent[1], extent[2], static_cast<double>(orthographicWidth));
+			ReportCaptureOperationFailure("ValidateSubjectBounds", reason);
 			center[0] = 0.0;
 			center[1] = 0.0;
 			center[2] = 0.0;
@@ -1977,19 +1983,55 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 #endif
 		if (result.Result != Cache::SpriteProcessingResult::Status::Processed || !result.Payload)
 		{
-			const char* reason = result.Result == Cache::SpriteProcessingResult::Status::EmptyCapture
-				? "sprite processor found no opaque pixels" :
-				result.Result == Cache::SpriteProcessingResult::Status::InvalidInput
+			if (result.Result == Cache::SpriteProcessingResult::Status::EmptyCapture)
+			{
+				ReportEmptyCaptureSampleEvidence();
+			}
+			else
+			{
+				const char* reason = result.Result == Cache::SpriteProcessingResult::Status::InvalidInput
 					? "sprite processor rejected capture input" :
 				result.Result == Cache::SpriteProcessingResult::Status::ProcessingFailure
 					? "sprite processor reported processing failure" : "sprite processor returned no payload";
-			ReportCaptureOperationFailure("sprite processing", reason);
+				ReportCaptureOperationFailure("sprite processing", reason);
+			}
 			pendingFailure_ = result.Result == Cache::SpriteProcessingResult::Status::EmptyCapture
 				? CaptureResult::Completion::Failure::InvalidCapture
 				: CaptureResult::Completion::Failure::ProcessingFailed;
 			return;
 		}
 		pendingPayload_ = std::move(result.Payload);
+	}
+
+	/** Reports final RGB presence and raw HDR inverse-opacity coverage for an empty sprite. */
+	void BuildingSpriteRenderer::ReportEmptyCaptureSampleEvidence() const
+	{
+		std::uint16_t minimumInverseOpacity = (std::numeric_limits<std::uint16_t>::max)();
+		std::uint16_t maximumInverseOpacity = 0;
+		std::size_t inverseOpacityBelowOneCount = 0;
+		std::size_t nonzeroFinalRgbBitPatternCount = 0;
+		constexpr std::size_t pixelCount = 256u * 256u;
+		const auto& finalPixels = finalReadback_.Pixels();
+		for (std::size_t pixel = 0; pixel < pixelCount; ++pixel)
+		{
+			const std::size_t alphaIndex = pixel * 4 + 3;
+			const std::uint16_t inverseOpacity = hdrPixels_[alphaIndex];
+			minimumInverseOpacity = (std::min)(minimumInverseOpacity, inverseOpacity);
+			maximumInverseOpacity = (std::max)(maximumInverseOpacity, inverseOpacity);
+			inverseOpacityBelowOneCount += inverseOpacity < 0x3c00 ? 1u : 0u;
+			const std::size_t colorIndex = pixel * 4;
+			nonzeroFinalRgbBitPatternCount += finalPixels[colorIndex] != 0 ||
+				finalPixels[colorIndex + 1] != 0 || finalPixels[colorIndex + 2] != 0 ? 1u : 0u;
+		}
+		char reason[192]{};
+		std::snprintf(reason, sizeof(reason),
+			"no opaque pixels, hdrInverseOpacityMinBits = %04X, hdrInverseOpacityMaxBits = %04X, "
+			"hdrInverseOpacityBelowOnePixels = %llu, finalNonzeroRgbBitPatterns = %llu",
+			static_cast<unsigned int>(minimumInverseOpacity),
+			static_cast<unsigned int>(maximumInverseOpacity),
+			static_cast<unsigned long long>(inverseOpacityBelowOneCount),
+			static_cast<unsigned long long>(nonzeroFinalRgbBitPatternCount));
+		ReportCaptureOperationFailure("empty capture sample evidence", reason);
 	}
 
 	/** Detaches submitted capture resources, orders their release fence, and waits without blocking. */
@@ -2173,7 +2215,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	}
 
 	/** Logs the exact operation failure while the active blueprint identity is still retained. */
-	void BuildingSpriteRenderer::ReportCaptureOperationFailure(const char* operation, const char* reason)
+	void BuildingSpriteRenderer::ReportCaptureOperationFailure(const char* operation, const char* reason) const
 	{
 		ReportCaptureOperationFailure(operation, activeRequest_.SpriteRequirement.Bytes(),
 			activeRequest_.RequestIdentity.RequestSequence, reason);
@@ -2181,7 +2223,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 
 	/** Logs a concrete capture failure with the identity retained at its detection site. */
 	void BuildingSpriteRenderer::ReportCaptureOperationFailure(const char* operation,
-		std::string_view sourceKey, std::uint64_t requestSequence, const char* reason)
+		std::string_view sourceKey, std::uint64_t requestSequence, const char* reason) const
 	{
 		const std::size_t loggedLength = (std::min)(sourceKey.size(), std::size_t(240));
 		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Error,

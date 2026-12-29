@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace MiniMapLib::Services::Map::Buildings
@@ -60,6 +61,20 @@ namespace MiniMapLib::Services::Map::Buildings
 
 		/** Rebuilds only on a queued Section, range or atlas publication transition. */
 		void RefreshPresentationSnapshot(Cache::SpriteSourceManager& atlas);
+		/** Observes every retained texture identity before this exact snapshot submits any batch. */
+		MiniMapLib::Services::TextureReadiness ObserveSnapshotReadiness(
+			const PresentationSnapshot& snapshot) const noexcept;
+		/** Keeps the last ready snapshot drawable while one complete replacement is pending. */
+		std::shared_ptr<const PresentationSnapshot> GetReadyPresentationSnapshot(
+			const std::shared_ptr<const PresentationSnapshot>& snapshot) const noexcept;
+		/** Submits one batch and logs exceptions with its texture, geometry sizes, and draw context. */
+		MiniMapLib::Services::TexturedTriangleResult SubmitCanvasBatch(
+			MiniMapLib::Services::ICanvas& canvas,
+			MiniMapLib::Services::DrawLayer layer,
+			MiniMapLib::Services::Texture texture,
+			std::span<const MiniMapLib::Services::TexturedTriangleVertex> vertices,
+			std::span<const std::uint16_t> indices,
+			const char* context) const;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Records snapshot adoption once for each sampled presentation owned by the new snapshot. */
 		static void RecordSnapshotAdoption(const PresentationSnapshot& snapshot) noexcept;
@@ -348,6 +363,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		void ClearPresentationSnapshot() noexcept;
 
 		std::atomic<std::shared_ptr<const PresentationSnapshot>> _presentationSnapshot;
+		mutable std::atomic<std::shared_ptr<const PresentationSnapshot>> _lastDrawableSnapshot;
 		BuildingMapGpuViewport& _viewport;
 	};
 }

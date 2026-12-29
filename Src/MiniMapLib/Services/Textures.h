@@ -19,6 +19,8 @@ namespace MiniMapLib::Services
     };
     enum class UploadState { Complete, Rejected, Unavailable, OwnershipUncertain };
     enum class ReleaseState { Empty, Returned, UnavailableRetained, OwnershipUncertain };
+    /** Reports nonblocking readiness of one borrowed draw identity. */
+    enum class TextureReadiness { Ready, Pending, Failed };
     struct FreeSlots { Status status; std::uint32_t count = 0; };
 
     class ITextureBackend;
@@ -76,6 +78,12 @@ namespace MiniMapLib::Services
         virtual ~ITextureBackend() = default;
         // Passive interface/lifetime prerequisites, not GPU readiness.
         virtual bool Available() const noexcept = 0;
+        /**
+         * Observes one exact borrowed draw identity without waiting for GPU work.
+         * @param texture Non-owning identity whose lease remains held by its caller.
+         * @return Ready, Pending, or Failed; Failed is logged by the backend at the detection origin.
+         */
+        virtual TextureReadiness ObserveReadiness(Texture texture) const noexcept = 0;
         // Observation and acquisition require a game-thread callback outside rendering.
         virtual FreeSlots ObserveFreeSlots() noexcept = 0;
         virtual UploadState UploadRGBA(std::span<const std::uint8_t>, TextureSize,

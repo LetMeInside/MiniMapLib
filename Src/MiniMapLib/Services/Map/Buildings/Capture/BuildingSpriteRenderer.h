@@ -285,6 +285,8 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		void CompleteHdrReadback();
 		/** Processes final-color samples and begins request-resource retirement. */
 		void CompleteFinalReadback();
+		/** Logs raw color and inverse-opacity evidence for one empty processed capture. */
+		void ReportEmptyCaptureSampleEvidence() const;
 		/** Fails a pass only after its readback backend reports safe native retirement. */
 		void RetireFailedReadback(BuildingSpriteReadback& readback);
 		/** Processes both packed captures into the immutable BM-02 payload. */
@@ -298,10 +300,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		/** Marks a failed request terminal only after safe pre-submission cleanup. */
 		void FailRequest(CaptureResult::Completion::Failure failure);
 		/** Logs one concrete native capture failure with its blueprint key and request sequence. */
-		void ReportCaptureOperationFailure(const char* operation, const char* reason);
+		void ReportCaptureOperationFailure(const char* operation, const char* reason) const;
 		/** Logs one rejected queued request before its feedback loses the detailed admission cause. */
 		void ReportCaptureOperationFailure(const char* operation, std::string_view sourceKey,
-			std::uint64_t requestSequence, const char* reason);
+			std::uint64_t requestSequence, const char* reason) const;
 		/** Creates and registers one configured directional light. */
 		bool CreateDirectionalLight(std::size_t lightIndex);
 		/** Configures the source-backed key/fill light values. */

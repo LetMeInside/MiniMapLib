@@ -454,6 +454,11 @@ namespace MiniMapLib::Native
             if (failureReason) *failureReason = "renderer-engine-extensions-layout-unverified";
             return false;
         }
+        if (!bindings.memoryMalloc)
+        {
+            if (failureReason) *failureReason = "renderer-native-memory-allocator-missing";
+            return false;
+        }
         if (!bindings.rendererGetRendererModule || !bindings.rendererFamilyValuesConstruct ||
             !bindings.rendererFamilyConstruct || !bindings.rendererFamilyDestroy ||
             !bindings.rendererViewConstruct || !bindings.rendererCanvasConstruct ||
@@ -626,7 +631,7 @@ namespace MiniMapLib::Native
         const FSceneViewExtensions* manager, TArray<FSceneViewExtensionRef>* extensions,
         const FSceneViewExtensionContext& context)
     {
-        *extensions = manager->GatherActiveExtensions(context);
+        new (extensions) TArray<FSceneViewExtensionRef>(manager->GatherActiveExtensions(context));
     }
 
     /** Returns the scene owned by the supplied registered scene component. */

@@ -11,6 +11,7 @@
 #include <MiniMapLib/Services/Log.h>
 #include <limits>
 #include <exception>
+#include <utility>
 
 using MiniMapLib::Services::Map::Terrain::Native::PackageHandle;
 using MiniMapLib::Services::Map::Terrain::Native::PackageLoadResult;
@@ -42,6 +43,46 @@ struct UnrealPackageLoadRequest::State final
         return true;
     }
 
+    /** Resolves the authored source and the distinct destination for one private load. */
+    static bool ResolveNamesAndSourcePath(std::int32_t sourceComparisonIndex, std::uint32_t sourceNumber,
+        std::int32_t instanceComparisonIndex, std::uint32_t instanceNumber,
+        FName& destinationName, FPackagePath& sourcePath)
+    {
+        FName sourceName;
+        if (!MakeName(sourceComparisonIndex, sourceNumber, sourceName) ||
+            !MakeName(instanceComparisonIndex, instanceNumber, destinationName) ||
+            sourceName == destinationName)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap private world package load submission failed, operation = ResolvePackageNames, sourceNameIndex = %d, sourceNameNumber = %u, destinationNameIndex = %d, destinationNameNumber = %u, reason = source and destination must be valid distinct native names",
+                sourceComparisonIndex, sourceNumber, instanceComparisonIndex, instanceNumber);
+            return false;
+        }
+        if (!FPackagePath::TryFromPackageName(sourceName, sourcePath))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "MiniMap private world package load submission failed, operation = TryFromPackageName, sourceNameIndex = %u, sourceNameNumber = %u",
+                static_cast<unsigned int>(sourceName.GetComparisonIndex().ToUnstableInt()),
+                static_cast<unsigned int>(sourceName.GetNumber()));
+            return false;
+        }
+        return true;
+    }
+
+    /** Records a failed native completion condition with the callback identities still in scope. */
+    void LogCompletionFailure(const char* operation, FName packageName, UPackage* package,
+        EAsyncLoadingResult::Type nativeResult, const char* reason) const
+    {
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package load completion failed, operation = %s, nativeResult = %u, expectedNameIndex = %u, expectedNameNumber = %u, callbackNameIndex = %u, callbackNameNumber = %u, package = %p, world = %p, reason = %s",
+            operation, static_cast<unsigned int>(nativeResult),
+            static_cast<unsigned int>(_destinationName.GetComparisonIndex().ToUnstableInt()),
+            static_cast<unsigned int>(_destinationName.GetNumber()),
+            static_cast<unsigned int>(packageName.GetComparisonIndex().ToUnstableInt()),
+            static_cast<unsigned int>(packageName.GetNumber()), static_cast<void*>(package),
+            static_cast<void*>(_world.Get()), reason);
+    }
+
     /** Retains only callback-supplied package objects and resolves UWorld within that package. */
     void CompletePackageLoad(const FName& packageName, UPackage* package,
         EAsyncLoadingResult::Type nativeResult)
@@ -49,31 +90,23 @@ struct UnrealPackageLoadRequest::State final
         if (package)
         {
             _package.Reset(package);
-            _world.Reset(FindObject<UWorld>(package, *package->GetName(), true));
+            _world.Reset(UWorld::FindWorldInPackage(package));
         }
         const bool succeeded = nativeResult == EAsyncLoadingResult::Succeeded &&
             package && packageName == _destinationName && _world.Get();
         _result = nativeResult == EAsyncLoadingResult::Canceled
             ? PackageLoadResult::Cancelled
             : (succeeded ? PackageLoadResult::Succeeded : PackageLoadResult::Failed);
-        if (_result == PackageLoadResult::Failed)
+        if (_result == PackageLoadResult::Failed && !_cancelled)
         {
-            const char* nativeResultName = nativeResult == EAsyncLoadingResult::Succeeded
-                ? "Succeeded" : nativeResult == EAsyncLoadingResult::Canceled ? "Canceled" : "Other";
-            const char* failureOperation = nativeResult != EAsyncLoadingResult::Succeeded
-                ? "native asynchronous package load" : !package ? "callback package resolution" :
-                packageName != _destinationName ? "callback package identity validation" :
-                !_world.Get() ? "FindObject<UWorld> in callback package" : "package completion validation";
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "MiniMap private world package load completion failed, operation = %s, nativeResult = %s, nativeResultValue = %u, expectedNameIndex = %u, expectedNameNumber = %u, callbackNameIndex = %u, callbackNameNumber = %u, packagePresent = %s, worldPresent = %s",
-                failureOperation,
-                nativeResultName,
-                static_cast<unsigned int>(nativeResult),
-                static_cast<unsigned int>(_destinationName.GetComparisonIndex().ToUnstableInt()),
-                static_cast<unsigned int>(_destinationName.GetNumber()),
-                static_cast<unsigned int>(packageName.GetComparisonIndex().ToUnstableInt()),
-                static_cast<unsigned int>(packageName.GetNumber()),
-                package ? "true" : "false", _world.Get() ? "true" : "false");
+            if (nativeResult != EAsyncLoadingResult::Succeeded)
+                LogCompletionFailure("LoadPackageAsync", packageName, package, nativeResult, "native result was not Succeeded");
+            if (packageName != _destinationName)
+                LogCompletionFailure("ValidateCallbackPackageName", packageName, package, nativeResult, "callback destination name differed");
+            if (!package)
+                LogCompletionFailure("ResolveCallbackPackage", packageName, package, nativeResult, "callback package was null");
+            else if (!_world.Get())
+                LogCompletionFailure("FindWorldInPackage", packageName, package, nativeResult, "callback package had no world");
         }
         _completed = true;
     }
@@ -97,34 +130,35 @@ bool UnrealPackageLoadRequest::Submit(std::int32_t sourceComparisonIndex, std::u
 {
     if (_state || !IsInGameThread())
     {
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package load submission failed, operation = Submit, requestPresent = %u, gameThread = %u",
+            static_cast<unsigned>(_state != nullptr), static_cast<unsigned>(IsInGameThread()));
         return false;
     }
-    FName sourceName;
     FName destinationName;
-    if (!State::MakeName(sourceComparisonIndex, sourceNumber, sourceName) ||
-        !State::MakeName(instanceComparisonIndex, instanceNumber, destinationName) ||
-        sourceName == destinationName)
-    {
-        return false;
-    }
     FPackagePath sourcePath;
-    if (!FPackagePath::TryFromPackageName(sourceName, sourcePath))
+    if (!State::ResolveNamesAndSourcePath(sourceComparisonIndex, sourceNumber,
+            instanceComparisonIndex, instanceNumber, destinationName, sourcePath))
+        return false;
+
+    if (const auto* existingType = UWorld::WorldTypePreLoadMap.Find(destinationName))
     {
         MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-            "MiniMap private world package load submission failed, operation = TryFromPackageName, sourceNameIndex = %u, sourceNameNumber = %u",
-            static_cast<unsigned int>(sourceName.GetComparisonIndex().ToUnstableInt()),
-            static_cast<unsigned int>(sourceName.GetNumber()));
+            "MiniMap private world package load submission failed, operation = AssociatePreloadWorldType, destinationNameIndex = %d, destinationNameNumber = %u, existingWorldType = %u, reason = expected an unassociated private destination",
+            instanceComparisonIndex, instanceNumber, static_cast<unsigned>(*existingType));
         return false;
     }
 
-    _state = std::make_shared<State>();
-    _state->_destinationName = destinationName;
-    _nativeRetired = false;
+    auto state = std::make_shared<State>();
+    state->_destinationName = destinationName;
     const auto completion = FLoadPackageAsyncDelegate::CreateLambda(
-        [state = _state](const FName& packageName, UPackage* package, EAsyncLoadingResult::Type result)
+        [state](const FName& packageName, UPackage* package, EAsyncLoadingResult::Type result)
         {
             state->CompletePackageLoad(packageName, package, result);
         });
+    UWorld::WorldTypePreLoadMap.Add(destinationName, EWorldType::GamePreview);
+    _state = std::move(state);
+    _nativeRetired = false;
     _requestId = LoadPackageAsync(sourcePath, destinationName, completion,
         PKG_None, INDEX_NONE, 0, nullptr, LOAD_None);
     if (_requestId <= 0)
@@ -165,6 +199,20 @@ bool UnrealPackageLoadRequest::PollNativeRetirement() noexcept
     {
         return false;
     }
+    const auto* type = UWorld::WorldTypePreLoadMap.Find(_state->_destinationName);
+    if (type && *type == EWorldType::GamePreview)
+    {
+        UWorld::WorldTypePreLoadMap.Remove(_state->_destinationName);
+    }
+    else
+    {
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package retirement failed, operation = ReleasePreloadWorldType, destinationNameIndex = %u, destinationNameNumber = %u, observedWorldType = %d, expectedWorldType = %u",
+            static_cast<unsigned>(_state->_destinationName.GetComparisonIndex().ToUnstableInt()),
+            static_cast<unsigned>(_state->_destinationName.GetNumber()),
+            type ? static_cast<int>(*type) : -1, static_cast<unsigned>(EWorldType::GamePreview));
+        _state->_result = PackageLoadResult::Failed;
+    }
     _nativeRetired = true;
     return true;
 }
@@ -196,14 +244,36 @@ bool UnrealPackageLoadRequest::TransferRetainedObjects(RetainedPackageObjects& o
     const ObjectOwnershipAccess& ownership)
 {
     if (!_nativeRetired || !_state || _state->_transferred || !_state->_package.Get() || !_state->_world.Get() ||
-        !ownership.Retain)
+        !ownership.Retain || !ownership.Release)
     {
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package transfer failed, operation = TransferRetainedObjects, retired = %u, statePresent = %u, alreadyTransferred = %u, packagePresent = %u, worldPresent = %u, retainBound = %u, releaseBound = %u",
+            static_cast<unsigned>(_nativeRetired), static_cast<unsigned>(_state != nullptr),
+            static_cast<unsigned>(_state && _state->_transferred),
+            static_cast<unsigned>(_state && _state->_package.Get()), static_cast<unsigned>(_state && _state->_world.Get()),
+            static_cast<unsigned>(ownership.Retain != nullptr), static_cast<unsigned>(ownership.Release != nullptr));
         return false;
     }
     auto* package = _state->_package.Get();
     auto* world = _state->_world.Get();
-    ownership.Retain(ownership.Context, MiniMapLib::Services::Map::Terrain::Native::ObjectHandleBase::FromOpaque(package));
-    ownership.Retain(ownership.Context, MiniMapLib::Services::Map::Terrain::Native::ObjectHandleBase::FromOpaque(world));
+    const auto packageObject = MiniMapLib::Services::Map::Terrain::Native::ObjectHandleBase::FromOpaque(package);
+    const auto worldObject = MiniMapLib::Services::Map::Terrain::Native::ObjectHandleBase::FromOpaque(world);
+    bool retainedPackage = false;
+    try
+    {
+        ownership.Retain(ownership.Context, packageObject);
+        retainedPackage = true;
+        ownership.Retain(ownership.Context, worldObject);
+    }
+    catch (...)
+    {
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "MiniMap private world package transfer failed, operation = %s, package = %p, world = %p, reason = retain threw",
+            retainedPackage ? "RetainWorld" : "RetainPackage", static_cast<void*>(package), static_cast<void*>(world));
+        if (retainedPackage)
+            ownership.Release(ownership.Context, packageObject);
+        return false;
+    }
     objects = {PackageHandle::FromOpaque(package), WorldHandle::FromOpaque(world)};
     _state->_transferred = true;
     _state->_package.Reset();

@@ -129,6 +129,109 @@ namespace MiniMapLib::Services::Map::Buildings
 		}
 	}
 
+	/** Observes the exact snapshot's retained atlas and spline texture identities without waiting. */
+	MiniMapLib::Services::TextureReadiness BuildingMapGpuViewportState::ObserveSnapshotReadiness(
+		const PresentationSnapshot& snapshot) const noexcept
+	{
+		BuildingMapService* service = _viewport.service_;
+		MiniMapLib::Services::ITextureBackend* textures = service != nullptr ? service->_textures : nullptr;
+		if (textures == nullptr)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building snapshot texture readiness failed, operation = ObserveReadiness, reason = texture backend is unavailable, atlasTexture = %llu, splineWhiteTexture = %llu",
+				static_cast<unsigned long long>(snapshot.AtlasTexture.id),
+				static_cast<unsigned long long>(snapshot.SplineWhiteTexture.id));
+			return MiniMapLib::Services::TextureReadiness::Failed;
+		}
+		bool pending = false;
+		bool failed = false;
+		const auto observe = [textures, &pending, &failed](MiniMapLib::Services::Texture texture)
+		{
+			if (texture.id == 0)
+			{
+				return;
+			}
+			const auto readiness = textures->ObserveReadiness(texture);
+			pending = pending || readiness == MiniMapLib::Services::TextureReadiness::Pending;
+			failed = failed || readiness == MiniMapLib::Services::TextureReadiness::Failed;
+		};
+		observe(snapshot.AtlasTexture);
+		if (snapshot.SplineWhiteTexture.id != snapshot.AtlasTexture.id)
+		{
+			observe(snapshot.SplineWhiteTexture);
+		}
+		return failed ? MiniMapLib::Services::TextureReadiness::Failed :
+			pending ? MiniMapLib::Services::TextureReadiness::Pending :
+				MiniMapLib::Services::TextureReadiness::Ready;
+	}
+
+	/** Retains a drawable immutable snapshot only while its complete replacement is pending. */
+	std::shared_ptr<const BuildingMapGpuViewportState::PresentationSnapshot>
+		BuildingMapGpuViewportState::GetReadyPresentationSnapshot(
+			const std::shared_ptr<const PresentationSnapshot>& snapshot) const noexcept
+	{
+		const MiniMapLib::Services::TextureReadiness readiness = ObserveSnapshotReadiness(*snapshot);
+		if (readiness == MiniMapLib::Services::TextureReadiness::Ready)
+		{
+			_lastDrawableSnapshot.store(snapshot, std::memory_order_release);
+			return snapshot;
+		}
+		if (readiness == MiniMapLib::Services::TextureReadiness::Failed)
+		{
+			_lastDrawableSnapshot.store({}, std::memory_order_release);
+			return {};
+		}
+		const auto previous = _lastDrawableSnapshot.load(std::memory_order_acquire);
+		if (!previous || previous == snapshot)
+		{
+			return {};
+		}
+		const MiniMapLib::Services::TextureReadiness previousReadiness = ObserveSnapshotReadiness(*previous);
+		if (previousReadiness == MiniMapLib::Services::TextureReadiness::Failed)
+		{
+			_lastDrawableSnapshot.store({}, std::memory_order_release);
+			return {};
+		}
+		if (previousReadiness == MiniMapLib::Services::TextureReadiness::Ready)
+		{
+			return previous;
+		}
+		return {};
+	}
+
+	/** Submits one batch and preserves exception details at the Building canvas boundary. */
+	MiniMapLib::Services::TexturedTriangleResult BuildingMapGpuViewportState::SubmitCanvasBatch(
+		MiniMapLib::Services::ICanvas& canvas,
+		MiniMapLib::Services::DrawLayer layer,
+		MiniMapLib::Services::Texture texture,
+		std::span<const MiniMapLib::Services::TexturedTriangleVertex> vertices,
+		std::span<const std::uint16_t> indices,
+		const char* context) const
+	{
+		try
+		{
+			return canvas.TexturedTriangles(layer, texture, vertices, indices);
+		}
+		catch (const std::exception& exception)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building canvas submission failed, operation = TexturedTriangles, context = %s, texture = %llu, vertexCount = %llu, indexCount = %llu, reason = %s",
+				context, static_cast<unsigned long long>(texture.id),
+				static_cast<unsigned long long>(vertices.size()),
+				static_cast<unsigned long long>(indices.size()), exception.what());
+			throw;
+		}
+		catch (...)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building canvas submission failed, operation = TexturedTriangles, context = %s, texture = %llu, vertexCount = %llu, indexCount = %llu, reason = unknown exception",
+				context, static_cast<unsigned long long>(texture.id),
+				static_cast<unsigned long long>(vertices.size()),
+				static_cast<unsigned long long>(indices.size()));
+			throw;
+		}
+	}
+
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Stamps the imminent release store for newly adopted sampled draw buffers. */
 	void BuildingMapGpuViewportState::RecordSnapshotAdoption(const PresentationSnapshot& snapshot) noexcept
@@ -795,18 +898,23 @@ namespace MiniMapLib::Services::Map::Buildings
 #endif
 			return;
 		}
+		const auto drawableSnapshot = GetReadyPresentationSnapshot(snapshot);
+		if (!drawableSnapshot)
+		{
+			return;
+		}
 		CanvasTransform callbackTransform = transform;
 		callbackTransform.Projection.A = transform.Cosine * transform.PixelsPerWorldUnitX;
 		callbackTransform.Projection.B = -transform.Sine * transform.PixelsPerWorldUnitX;
 		callbackTransform.Projection.C = transform.Sine * transform.PixelsPerWorldUnitY;
 		callbackTransform.Projection.D = transform.Cosine * transform.PixelsPerWorldUnitY;
 		canvas.PushClip(layer, callbackTransform.ClipMinimum, callbackTransform.ClipMaximum, true);
-		DrawSpriteCategory(canvas, layer, callbackTransform, snapshot->AtlasTexture,
-			snapshot->AtlasSize, snapshot->Sections, false);
-		DrawSplineTriangles(canvas, layer, callbackTransform, snapshot->SplineWhiteTexture,
-			snapshot->SplineWhiteTextureLease, snapshot->Sections);
-		DrawSpriteCategory(canvas, layer, callbackTransform, snapshot->AtlasTexture,
-			snapshot->AtlasSize, snapshot->Sections, true);
+		DrawSpriteCategory(canvas, layer, callbackTransform, drawableSnapshot->AtlasTexture,
+			drawableSnapshot->AtlasSize, drawableSnapshot->Sections, false);
+		DrawSplineTriangles(canvas, layer, callbackTransform, drawableSnapshot->SplineWhiteTexture,
+			drawableSnapshot->SplineWhiteTextureLease, drawableSnapshot->Sections);
+		DrawSpriteCategory(canvas, layer, callbackTransform, drawableSnapshot->AtlasTexture,
+			drawableSnapshot->AtlasSize, drawableSnapshot->Sections, true);
 		canvas.PopClip(layer);
 	}
 
@@ -952,10 +1060,11 @@ namespace MiniMapLib::Services::Map::Buildings
 							? Performance::Clock::now() : Performance::Clock::time_point{};
 						Performance::Timer canvasSubmission(!overlayLast && pass != nullptr
 							? &pass->OrdinaryCanvasSubmission : nullptr);
-						bool submissionAccepted = false;
+						MiniMapLib::Services::TexturedTriangleResult submissionResult =
+							MiniMapLib::Services::TexturedTriangleResult::Failed;
 						try
 						{
-							submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+							submissionResult = canvas.TexturedTriangles(layer, texture, vertices, indices);
 						}
 						catch (const std::exception& exception)
 						{
@@ -976,12 +1085,13 @@ namespace MiniMapLib::Services::Map::Buildings
 							throw;
 						}
 						canvasSubmission.Finish();
-						if (!submissionAccepted)
+						if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Failed)
 #else
-						bool submissionAccepted = false;
+						MiniMapLib::Services::TexturedTriangleResult submissionResult =
+							MiniMapLib::Services::TexturedTriangleResult::Failed;
 						try
 						{
-							submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+							submissionResult = canvas.TexturedTriangles(layer, texture, vertices, indices);
 						}
 						catch (const std::exception& exception)
 						{
@@ -1001,21 +1111,16 @@ namespace MiniMapLib::Services::Map::Buildings
 								static_cast<unsigned long long>(indices.size()));
 							throw;
 						}
-						if (!submissionAccepted)
+						if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Failed)
 #endif
 						{
-							MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-								"Building atlas canvas submission failed, operation = TexturedTriangles, reason = rejected, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
-								overlayLast ? 1u : 0u,
-								static_cast<unsigned long long>(vertices.size()),
-								static_cast<unsigned long long>(indices.size()));
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 							if (pass != nullptr) ++pass->FailedSubmissions;
 #endif
-							throw std::runtime_error("MiniMap: bulk textured-triangle submission rejected");
+							throw std::runtime_error("MiniMap: textured-triangle canvas reported Failed");
 						}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-						if (pass != nullptr)
+						if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Recorded && pass != nullptr)
 						{
 							pass->Submitted += indices.size() / 3;
 						}
@@ -1023,15 +1128,18 @@ namespace MiniMapLib::Services::Map::Buildings
 						{
 							pass->CanvasSample.Add(Performance::Milliseconds(Performance::Clock::now() - batchStarted));
 						}
-						for (auto* timingOwner : pendingTimingOwners)
+						if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Recorded)
 						{
-							timingOwner->RecordFirstSubmission();
-						}
-						pendingTimingOwners.clear();
-						if (timingPending)
-						{
-							timingRecorded = true;
-							timingPending = false;
+							for (auto* timingOwner : pendingTimingOwners)
+							{
+								timingOwner->RecordFirstSubmission();
+							}
+							pendingTimingOwners.clear();
+							if (timingPending)
+							{
+								timingRecorded = true;
+								timingPending = false;
+							}
 						}
 						sampleCurrentBatch = false;
 #endif
@@ -1087,10 +1195,11 @@ namespace MiniMapLib::Services::Map::Buildings
 				? Performance::Clock::now() : Performance::Clock::time_point{};
 			Performance::Timer canvasSubmission(!overlayLast && pass != nullptr
 				? &pass->OrdinaryCanvasSubmission : nullptr);
-			bool submissionAccepted = false;
+			MiniMapLib::Services::TexturedTriangleResult submissionResult =
+				MiniMapLib::Services::TexturedTriangleResult::Failed;
 			try
 			{
-				submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+				submissionResult = canvas.TexturedTriangles(layer, texture, vertices, indices);
 			}
 			catch (const std::exception& exception)
 			{
@@ -1111,12 +1220,13 @@ namespace MiniMapLib::Services::Map::Buildings
 				throw;
 			}
 			canvasSubmission.Finish();
-			if (!submissionAccepted)
+			if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Failed)
 #else
-			bool submissionAccepted = false;
+			MiniMapLib::Services::TexturedTriangleResult submissionResult =
+				MiniMapLib::Services::TexturedTriangleResult::Failed;
 			try
 			{
-				submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+				submissionResult = canvas.TexturedTriangles(layer, texture, vertices, indices);
 			}
 			catch (const std::exception& exception)
 			{
@@ -1136,21 +1246,16 @@ namespace MiniMapLib::Services::Map::Buildings
 					static_cast<unsigned long long>(indices.size()));
 				throw;
 			}
-			if (!submissionAccepted)
+			if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Failed)
 #endif
 			{
-				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-					"Building atlas canvas submission failed, operation = TexturedTriangles, reason = rejected, overlayLast = %u, vertexCount = %llu, indexCount = %llu",
-					overlayLast ? 1u : 0u,
-					static_cast<unsigned long long>(vertices.size()),
-					static_cast<unsigned long long>(indices.size()));
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 				if (pass != nullptr) ++pass->FailedSubmissions;
 #endif
-				throw std::runtime_error("MiniMap: bulk textured-triangle submission rejected");
+				throw std::runtime_error("MiniMap: textured-triangle canvas reported Failed");
 			}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-			if (pass != nullptr)
+			if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Recorded && pass != nullptr)
 			{
 				pass->Submitted += indices.size() / 3;
 			}
@@ -1158,11 +1263,14 @@ namespace MiniMapLib::Services::Map::Buildings
 			{
 				pass->CanvasSample.Add(Performance::Milliseconds(Performance::Clock::now() - batchStarted));
 			}
-			for (auto* timingOwner : pendingTimingOwners)
+			if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Recorded)
 			{
-				timingOwner->RecordFirstSubmission();
+				for (auto* timingOwner : pendingTimingOwners)
+				{
+					timingOwner->RecordFirstSubmission();
+				}
+				pendingTimingOwners.clear();
 			}
-			pendingTimingOwners.clear();
 #endif
 		}
 	}
@@ -1782,15 +1890,16 @@ namespace MiniMapLib::Services::Map::Buildings
 		const auto submissionStarted = pass != nullptr ? Performance::Clock::now() : Performance::Clock::time_point{};
 #endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		const bool submissionAccepted = canvas.TexturedTriangles(layer, texture, vertices, indices);
+		const auto submissionResult = SubmitCanvasBatch(canvas, layer, texture, vertices, indices, "spline");
 		if (pass != nullptr)
 		{
 			pass->SplineCanvasSubmission.Add(
 				Performance::Milliseconds(Performance::Clock::now() - submissionStarted));
 		}
-		if (!submissionAccepted)
+		if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Failed)
 #else
-		if (!canvas.TexturedTriangles(layer, texture, vertices, indices))
+		const auto submissionResult = SubmitCanvasBatch(canvas, layer, texture, vertices, indices, "spline");
+		if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Failed)
 #endif
 		{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1801,10 +1910,10 @@ namespace MiniMapLib::Services::Map::Buildings
 #endif
 			vertices.clear();
 			indices.clear();
-			throw std::runtime_error("MiniMap: bulk spline-triangle submission rejected");
+			throw std::runtime_error("MiniMap: spline-triangle canvas reported Failed");
 		}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-		if (pass != nullptr)
+		if (submissionResult == MiniMapLib::Services::TexturedTriangleResult::Recorded && pass != nullptr)
 		{
 			pass->Submitted += indices.size() / 3;
 		}
@@ -1817,6 +1926,7 @@ namespace MiniMapLib::Services::Map::Buildings
 	void BuildingMapGpuViewportState::ClearPresentationSnapshot() noexcept
 	{
 		_presentationSnapshot.store({}, std::memory_order_release);
+		_lastDrawableSnapshot.store({}, std::memory_order_release);
 	}
 
 	/** Delegates all registration state and behavior to the existing base viewport. */

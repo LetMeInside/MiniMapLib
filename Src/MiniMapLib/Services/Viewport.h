@@ -22,6 +22,8 @@ namespace MiniMapLib::Services
         Color color;
     };
     enum class DrawLayer { Window, Foreground };
+    /** Reports whether one complete textured batch was recorded, legitimately culled, or failed. */
+    enum class TexturedTriangleResult { Recorded, Culled, Failed };
     // Borrowed only for the synchronous RenderFn invocation. Never retain it.
     class ICanvas
     {
@@ -37,13 +39,14 @@ namespace MiniMapLib::Services
         virtual void Image(DrawLayer, Texture, Vec2 min, Vec2 max, Vec2 uvMin, Vec2 uvMax, Color tint) = 0;
         virtual void ImageQuad(DrawLayer, Texture, const Quad& positions, const Quad& uv, Color tint) = 0;
         /**
-         * Submits indexed textured triangles synchronously; true means the host recorded the full batch.
+         * Submits indexed textured triangles synchronously and reports the host's actual outcome.
+         * A Failed result must already have an actionable diagnostic at the host failure origin.
          * @param layer Canvas draw list that receives the batch.
          * @param texture Borrowed texture identity valid for the synchronous canvas call.
          * @param vertices Batch-local positions, normalized UVs and straight RGBA tints.
          * @param indices Batch-local 16-bit vertex indices in triangle order.
          */
-        virtual bool TexturedTriangles(DrawLayer layer, Texture texture,
+        virtual TexturedTriangleResult TexturedTriangles(DrawLayer layer, Texture texture,
             std::span<const TexturedTriangleVertex> vertices,
             std::span<const std::uint16_t> indices) = 0;
         virtual void FilledRect(DrawLayer, Vec2 min, Vec2 max, Color, float rounding) = 0;

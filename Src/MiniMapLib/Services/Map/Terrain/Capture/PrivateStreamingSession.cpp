@@ -223,6 +223,22 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             !bindings.LevelStreaming.FlushRequest)
             return RejectAdmission(rejectionReason, "level-streaming-binding-unavailable");
         const auto& privateWorld = bindings.PrivateWorld;
+        bool initializationBindingsComplete = true;
+        const auto checkInitializationBinding = [&](const char* operation, bool available)
+        {
+            if (!available)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private streaming admission failed, operation = %s, generation = %llu, bindingPresent = 0, expectedBindingPresent = 1",
+                    operation, static_cast<unsigned long long>(generation));
+                initializationBindingsComplete = false;
+            }
+        };
+        checkInitializationBinding("GetNativeContext", privateWorld.GetNativeContext != nullptr);
+        checkInitializationBinding("InitializeWorld", privateWorld.InitializeWorld != nullptr);
+        checkInitializationBinding("UpdateWorldComponents", privateWorld.UpdateWorldComponents != nullptr);
+        if (!initializationBindingsComplete)
+            return RejectAdmission(rejectionReason, "private-world-initialization-binding-unavailable");
         if (!privateWorld.ResolveActorClass || !privateWorld.ResolveSceneComponentClass ||
             !privateWorld.ResolveStreamingSourceComponentClass || !privateWorld.ResolveWorldClass ||
             !privateWorld.ResolveWorldPartitionHlodRuntimeSubsystemClass || !privateWorld.HasClassFullName ||
@@ -653,6 +669,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         try
         {
             rootLoad_ = _bindings.CreatePackageLoadRequest();
+            if (!rootLoad_)
+            {
+                advancing_ = false;
+                Fail("CreatePackageLoadRequest returned no private root request carrier.");
+                return false;
+            }
             accepted = rootLoad_->Submit(definition_.SourcePackage.ComparisonIndex, definition_.SourcePackage.Number,
                 definition_.DestinationPackage.ComparisonIndex, definition_.DestinationPackage.Number);
         }
@@ -673,46 +695,116 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         return status_ != Status::Retiring;
     }
 
-    /** Validates one root package graph through the host's SDK-independent access tables. */
+    /** Checks retained package identity and resolves the root independently before any transfer. */
     bool PrivateStreamingSession::InspectRootObjects(RootObjects& objects) const
     {
+        const auto& worlds = _bindings.Worlds;
         objects.Package = rootLoad_->GetRetainedPackage();
-        if (!objects.Package)
+        const auto retainedWorld = rootLoad_->GetRetainedWorld();
+        const bool hasPackage = CheckRootObject("GetRetainedPackage", objects.Package.GetOpaque(), nullptr, true);
+        const bool hasWorld = CheckRootObject("GetRetainedWorld", retainedWorld.GetOpaque(), nullptr, true);
+        if (!hasPackage)
             return false;
-        const auto packageName = _bindings.Worlds.GetPackageName(_bindings.Worlds.Context, objects.Package);
-        if (packageName.ComparisonIndex != definition_.DestinationPackage.ComparisonIndex ||
-            packageName.Number != definition_.DestinationPackage.Number)
+        const auto packageName = worlds.GetPackageName(worlds.Context, objects.Package);
+        const auto& expected = definition_.DestinationPackage;
+        const bool packageMatches = packageName.ComparisonIndex == expected.ComparisonIndex &&
+            packageName.Number == expected.Number;
+        if (!packageMatches)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private root validation failed, operation = ValidateDestinationPackageName, generation = %llu, package = %p, observedNameIndex = %d, observedNameNumber = %u, expectedNameIndex = %d, expectedNameNumber = %u",
+                static_cast<unsigned long long>(generation_), objects.Package.GetOpaque(),
+                static_cast<int>(packageName.ComparisonIndex), static_cast<unsigned>(packageName.Number),
+                static_cast<int>(expected.ComparisonIndex), static_cast<unsigned>(expected.Number));
+        }
+        objects.World = worlds.FindWorldInPackage(worlds.Context, objects.Package);
+        const bool resolved = CheckRootObject("FindWorldInPackage", objects.World.GetOpaque(), nullptr, true);
+        if (!resolved)
             return false;
-        objects.World = _bindings.Worlds.FindWorldInPackage(_bindings.Worlds.Context, objects.Package);
-        if (!objects.World || objects.World != rootLoad_->GetRetainedWorld() || objects.World == gameplayWorld_)
+
+        bool valid = packageMatches && hasWorld;
+        if (hasWorld)
+            valid &= CheckRootObject("MatchRetainedWorld", objects.World.GetOpaque(), retainedWorld.GetOpaque());
+        const bool privateWorld = CheckRootFlag("IsGameplayWorld", objects.World == gameplayWorld_, false);
+        valid &= privateWorld;
+        if (privateWorld)
+        {
+            valid &= InspectRootWorld(objects.World, objects.Package);
+            valid &= InspectRootLevel(objects);
+        }
+        return valid;
+    }
+
+    /** Checks each world-level condition without short-circuiting the remaining observations. */
+    bool PrivateStreamingSession::InspectRootWorld(Native::WorldHandle world, Native::PackageHandle package) const
+    {
+        const auto& worlds = _bindings.Worlds;
+        const auto worldObject = Native::ObjectHandleBase::FromOpaque(world.GetOpaque());
+        bool valid = CheckRootObject("GetWorldOuter", worlds.GetOuter(worlds.Context, worldObject).GetOpaque(),
+            package.GetOpaque());
+        valid &= CheckRootFlag("IsGameWorld", worlds.IsGameWorld(worlds.Context, world), true);
+        valid &= CheckRootFlag("IsPreviewWorld", worlds.IsPreviewWorld(worlds.Context, world), true);
+        valid &= CheckRootFlag("HasNetworkDriver", worlds.HasNetworkDriver(worlds.Context, world), false);
+        valid &= CheckRootFlag("HasDemoNetworkDriver", worlds.HasDemoNetworkDriver(worlds.Context, world), false);
+        valid &= CheckRootFlag("HasOwningGameInstance", worlds.HasOwningGameInstance(worlds.Context, world), false);
+        return valid;
+    }
+
+    /** Checks dependent graph nodes only after the parent needed for each native call is present. */
+    bool PrivateStreamingSession::InspectRootLevel(RootObjects& objects) const
+    {
+        const auto& worlds = _bindings.Worlds;
+        const auto& partitions = _bindings.WorldPartitions;
+        objects.Level = worlds.GetPersistentLevel(worlds.Context, objects.World);
+        if (!CheckRootObject("GetPersistentLevel", objects.Level.GetOpaque(), nullptr, true))
             return false;
-        const auto worldObject = Native::ObjectHandleBase::FromOpaque(objects.World.GetOpaque());
-        const auto packageObject = Native::ObjectHandleBase::FromOpaque(objects.Package.GetOpaque());
-        if (_bindings.Worlds.GetOuter(_bindings.Worlds.Context, worldObject) != packageObject ||
-            !_bindings.Worlds.IsGameWorld(_bindings.Worlds.Context, objects.World) ||
-            !_bindings.Worlds.IsPreviewWorld(_bindings.Worlds.Context, objects.World) ||
-            _bindings.Worlds.HasNetworkDriver(_bindings.Worlds.Context, objects.World) ||
-            _bindings.Worlds.HasDemoNetworkDriver(_bindings.Worlds.Context, objects.World) ||
-            _bindings.Worlds.HasOwningGameInstance(_bindings.Worlds.Context, objects.World))
+        bool valid = CheckRootObject("GetPersistentLevelOuter",
+            worlds.GetOuter(worlds.Context, objects.Level).GetOpaque(), objects.World.GetOpaque());
+        valid &= CheckRootObject("GetLevelOwningWorld",
+            worlds.GetLevelOwningWorld(worlds.Context, objects.Level).GetOpaque(), objects.World.GetOpaque());
+        objects.Settings = worlds.GetWorldSettings(worlds.Context, objects.Level);
+        if (!CheckRootObject("GetWorldSettings", objects.Settings.GetOpaque(), nullptr, true))
             return false;
-        objects.Level = _bindings.Worlds.GetPersistentLevel(_bindings.Worlds.Context, objects.World);
-        if (!objects.Level || _bindings.Worlds.GetOuter(_bindings.Worlds.Context, objects.Level) != worldObject ||
-            _bindings.Worlds.GetLevelOwningWorld(_bindings.Worlds.Context, objects.Level) != objects.World)
-            return false;
-        objects.Settings = _bindings.Worlds.GetWorldSettings(_bindings.Worlds.Context, objects.Level);
-        if (!objects.Settings || _bindings.Worlds.GetOuter(_bindings.Worlds.Context, objects.Settings) != objects.Level)
-            return false;
-        objects.Partition = _bindings.Worlds.GetWorldPartition(_bindings.Worlds.Context, objects.Settings);
-        if (!objects.Partition)
+        valid &= CheckRootObject("GetWorldSettingsOuter",
+            worlds.GetOuter(worlds.Context, objects.Settings).GetOpaque(), objects.Level.GetOpaque());
+        objects.Partition = worlds.GetWorldPartition(worlds.Context, objects.Settings);
+        if (!CheckRootObject("GetWorldPartition", objects.Partition.GetOpaque(), nullptr, true))
             return false;
         const auto partitionObject = Native::ObjectHandleBase::FromOpaque(objects.Partition.GetOpaque());
-        if (_bindings.Worlds.GetOuter(_bindings.Worlds.Context, partitionObject) != objects.Settings)
+        valid &= CheckRootObject("GetWorldPartitionOuter",
+            worlds.GetOuter(worlds.Context, partitionObject).GetOpaque(), objects.Settings.GetOpaque());
+        valid &= CheckRootFlag("IsWorldPartitionInitialized",
+            partitions.IsInitialized(partitions.Context, objects.Partition), false);
+        objects.RuntimeHash = partitions.GetRuntimeHash(partitions.Context, objects.Partition);
+        if (!CheckRootObject("GetRuntimeHash", objects.RuntimeHash.GetOpaque(), nullptr, true))
             return false;
-        objects.RuntimeHash = _bindings.WorldPartitions.GetRuntimeHash(
-            _bindings.WorldPartitions.Context, objects.Partition);
-        return objects.RuntimeHash &&
-            _bindings.Worlds.GetOuter(_bindings.Worlds.Context, objects.RuntimeHash) == partitionObject &&
-            !_bindings.WorldPartitions.IsInitialized(_bindings.WorldPartitions.Context, objects.Partition);
+        valid &= CheckRootObject("GetRuntimeHashOuter",
+            worlds.GetOuter(worlds.Context, objects.RuntimeHash).GetOpaque(), objects.Partition.GetOpaque());
+        return valid;
+    }
+
+    /** Logs an exact handle mismatch or a required missing root object. */
+    bool PrivateStreamingSession::CheckRootObject(
+        const char* operation, void* observed, void* expected, bool mustExist) const
+    {
+        if (mustExist ? observed != nullptr : observed == expected)
+            return true;
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "Private root validation failed, operation = %s, generation = %llu, observed = %p, expected = %p, requiredNonNull = %u",
+            operation, static_cast<unsigned long long>(generation_), observed, expected, static_cast<unsigned>(mustExist));
+        return false;
+    }
+
+    /** Logs an exact classification or lifecycle mismatch. */
+    bool PrivateStreamingSession::CheckRootFlag(const char* operation, bool observed, bool expected) const
+    {
+        if (observed == expected)
+            return true;
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+            "Private root validation failed, operation = %s, generation = %llu, observed = %u, expected = %u",
+            operation, static_cast<unsigned long long>(generation_),
+            static_cast<unsigned>(observed), static_cast<unsigned>(expected));
+        return false;
     }
 
     /** Transfers callback ownership only after the retained graph passes every original identity check. */
@@ -725,11 +817,16 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         Native::RetainedPackageObjects transferred{};
         if (!rootLoad_->TransferRetainedObjects(transferred, _bindings.Objects))
             return false;
+        Native::RetainedPackageObjectAdopter::Adopt(transferred, _bindings.Objects, owners_);
+        const bool packageMatches = CheckRootObject("TransferRetainedPackage", transferred.Package.GetOpaque(),
+            rootObjects.Package.GetOpaque());
+        const bool worldMatches = CheckRootObject("TransferRetainedWorld", transferred.World.GetOpaque(),
+            rootObjects.World.GetOpaque());
+        if (!packageMatches || !worldMatches)
+            return false;
         package_ = transferred.Package;
         world_ = rootObjects.World;
         partition_ = rootObjects.Partition;
-        Native::RetainedPackageObjectAdopter::Adopt(transferred, _bindings.Objects, owners_);
-        Retain(Native::ObjectHandleBase::FromOpaque(rootObjects.World.GetOpaque()));
         Retain(rootObjects.Level);
         Retain(rootObjects.Settings);
         Retain(Native::ObjectHandleBase::FromOpaque(rootObjects.Partition.GetOpaque()));
@@ -746,6 +843,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         auto* nativeContext = _bindings.PrivateWorld.GetNativeContext(
             _bindings.PrivateWorld.Context);
+        if (!CheckRootObject("GetNativeContext", nativeContext, nullptr, true))
+            return false;
         if (!_bindings.WorldPartitions.IsStreamingEnabled(
             _bindings.WorldPartitions.Context, partition_))
         {
@@ -864,24 +963,22 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         return true;
     }
 
-    /** Revalidates world classification, package identity and persistent-level ownership after native initialization. */
+    /** Rechecks the same private world and its level/partition identities after native initialization. */
     bool PrivateStreamingSession::ValidateInitializedWorldGraph() const
     {
-        if (!_bindings.Worlds.IsGameWorld(_bindings.Worlds.Context, world_) ||
-            !_bindings.Worlds.IsPreviewWorld(_bindings.Worlds.Context, world_) ||
-            _bindings.Worlds.HasNetworkDriver(_bindings.Worlds.Context, world_) ||
-            _bindings.Worlds.HasDemoNetworkDriver(_bindings.Worlds.Context, world_) ||
-            _bindings.Worlds.HasOwningGameInstance(_bindings.Worlds.Context, world_))
+        const auto& worlds = _bindings.Worlds;
+        bool valid = InspectRootWorld(world_, package_);
+        const auto level = worlds.GetPersistentLevel(worlds.Context, world_);
+        if (!CheckRootObject("GetInitializedPersistentLevel", level.GetOpaque(), nullptr, true))
             return false;
-        const auto worldObject = Native::ObjectHandleBase::FromOpaque(world_.GetOpaque());
-        const auto packageObject = Native::ObjectHandleBase::FromOpaque(package_.GetOpaque());
-        if (_bindings.Worlds.GetOuter(_bindings.Worlds.Context, worldObject) != packageObject)
+        valid &= CheckRootObject("GetInitializedLevelOwningWorld",
+            worlds.GetLevelOwningWorld(worlds.Context, level).GetOpaque(), world_.GetOpaque());
+        const auto settings = worlds.GetWorldSettings(worlds.Context, level);
+        if (!CheckRootObject("GetInitializedWorldSettings", settings.GetOpaque(), nullptr, true))
             return false;
-        const auto level = _bindings.Worlds.GetPersistentLevel(_bindings.Worlds.Context, world_);
-        if (_bindings.Worlds.GetLevelOwningWorld(_bindings.Worlds.Context, level) != world_)
-            return false;
-        const auto settings = _bindings.Worlds.GetWorldSettings(_bindings.Worlds.Context, level);
-        return _bindings.Worlds.GetWorldPartition(_bindings.Worlds.Context, settings) == partition_;
+        valid &= CheckRootObject("GetInitializedWorldPartition",
+            worlds.GetWorldPartition(worlds.Context, settings).GetOpaque(), partition_.GetOpaque());
+        return valid;
     }
 
     /** Resolves the initialized subsystem, then preserves its exact class, owner and partition readiness checks. */
@@ -1278,9 +1375,24 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
         if (!rootLoad_->PollNativeRetirement())
             return;
-        if (rootLoad_->GetResult() != Native::PackageLoadResult::Succeeded || !AdoptRoot())
+        const auto result = rootLoad_->GetResult();
+        if (result == Native::PackageLoadResult::Cancelled)
         {
-            Fail("Native root load or independent package/world graph validation failed.");
+            RequestRetirement();
+            return;
+        }
+        if (result != Native::PackageLoadResult::Succeeded)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private root completion failed, operation = GetResult, generation = %llu, observedResult = %u, expectedResult = %u",
+                static_cast<unsigned long long>(generation_), static_cast<unsigned>(result),
+                static_cast<unsigned>(Native::PackageLoadResult::Succeeded));
+            Fail("Native root package load failed.");
+            return;
+        }
+        if (!AdoptRoot())
+        {
+            Fail("Independent private root adoption failed.");
             return;
         }
         if (status_ == Status::Retiring)

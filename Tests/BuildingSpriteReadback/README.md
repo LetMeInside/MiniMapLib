@@ -1,6 +1,8 @@
-# Building sprite pixel-row test
+# Building sprite readback and presentation contract tests
 
-This permanent standalone test exercises `BuildingSpriteReadbackPixelRows::CopyPackedRows`, including row pitch and packed pixel copying. It does not initialize Unreal, execute native readback, verify GPU retirement, or establish rendered-pixel equivalence.
+This permanent standalone test exercises `BuildingSpriteReadbackPixelRows::CopyPackedRows`, including row pitch and packed pixel copying. It also checks that stable readback binding availability remains valid from a worker/render thread without invoking game-thread initialization, that unavailable or incomplete bindings are rejected, and that exact texture identities and all three textured batch acknowledgment values remain distinct.
+
+The portable test does not initialize Unreal or execute native readback. It cannot verify the exact immutable Building snapshot preflight, CSS upload-fence readiness, Slate element insertion versus culling, GPU retirement, or rendered-pixel equivalence. Owner runtime qualification must cover those native behaviors.
 
 From the MiniMapLib solution directory, run the existing PowerShell runner in either configuration:
 

@@ -172,6 +172,14 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         bool AdoptRoot();
         /** Validates the retained root graph through host accessors before any ownership transfer. */
         bool InspectRootObjects(RootObjects& objects) const;
+        /** Validates world classification, package ownership and isolation for a resolved root. */
+        bool InspectRootWorld(Native::WorldHandle world, Native::PackageHandle package) const;
+        /** Resolves dependent level, settings and partition objects and verifies their ownership. */
+        bool InspectRootLevel(RootObjects& objects) const;
+        /** Reports an identity or required-object mismatch with the observed and expected handles. */
+        bool CheckRootObject(const char* operation, void* observed, void* expected, bool mustExist = false) const;
+        /** Reports a classification or lifecycle mismatch with the observed and expected values. */
+        bool CheckRootFlag(const char* operation, bool observed, bool expected) const;
         /** Initializes the original cooked graph once under exact-world selective admission. */
         bool InitializeWorld();
         /** Resolves native grids and cell bounds after initialization and before source setup. */

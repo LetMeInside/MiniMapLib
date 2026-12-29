@@ -371,10 +371,10 @@ namespace MiniMapLib::Adapters::Unreal::Building
         return true;
     }
 
-    /** Reports whether one live Engine and initialized shared renderer context is available. */
+    /** Reports stable native engine and renderer availability without imposing thread policy. */
     bool UnrealBuildingCaptureAdapter::IsNativeAvailable(void*)
     {
-        return IsInGameThread() && GEngine && Native::NativeOrthographicRenderer::IsInitialized();
+        return GEngine && Native::NativeOrthographicRenderer::IsInitialized();
     }
 
     /** Reports the supported native UObject access thread. */
@@ -389,18 +389,31 @@ namespace MiniMapLib::Adapters::Unreal::Building
         return IsInGameThread() && Native::NativeOrthographicRenderer::IsInitialized();
     }
 
-    /** Resolves only already loaded native objects and checks the requested class type. */
+    /** Resolves resident native objects, including unfiltered class metadata, and checks supplied filters. */
     bool UnrealBuildingCaptureAdapter::FindResidentObject(void*, void* classType,
         const wchar_t* objectPath, bool exact, void** object)
     {
-        if (!classType || !objectPath || !object || !IsInGameThread())
+        if (!objectPath || !object || !IsInGameThread())
         {
             return false;
         }
         const FString path(objectPath);
-        UObject* resolved = FindObject<UObject>(nullptr, *path);
         UClass* requiredType = static_cast<UClass*>(classType);
-        if (!resolved || !resolved->IsA(requiredType) || (exact && resolved->GetPathName() != path))
+        UObject* resolved = nullptr;
+        if (path == UClass::StaticClass()->GetPathName())
+        {
+            resolved = UClass::StaticClass();
+        }
+        else if (requiredType == UClass::StaticClass())
+        {
+            resolved = FindObject<UClass>(nullptr, *path);
+        }
+        else
+        {
+            resolved = FindObject<UObject>(nullptr, *path);
+        }
+        if (!resolved || (requiredType && !resolved->IsA(requiredType)) ||
+            (exact && resolved->GetPathName() != path))
         {
             return false;
         }
