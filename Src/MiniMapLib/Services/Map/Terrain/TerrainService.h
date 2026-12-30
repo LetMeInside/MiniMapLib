@@ -506,12 +506,12 @@ namespace MiniMapLib::Services::Map::Terrain
             const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions,
             Native::TerrainBindings bindings, std::vector<TransientCapturePage>& retainedPages,
             bool& sameSession);
-        /** Carries forward only same-session transient pages named by the new finite demand.
+        /** Carries all same-session transient pages across one-page batch boundaries.
          * @param retainedPages Candidate pages from the preceding batch.
-         * @param definitions Current demand used to select stable page identities.
+         * @param definitions Current transient batch policy.
          * @param sameSession Whether the previous and current batch share the application session.
          */
-        void CarryRequestedTransientCapturePages(
+        void CarryTransientCapturePages(
             std::vector<TransientCapturePage>& retainedPages,
             const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, bool sameSession);
         /** Checks retained pages or persistent records, then submits misses through the existing session.
@@ -569,6 +569,10 @@ namespace MiniMapLib::Services::Map::Terrain
         bool CompletePrivateCaptureResidencyAdmission(bool accepted, std::string rejection);
         /** Advances only the current batch using existing private-streaming status and retirement. */
         void AdvancePrivateCaptureBatch();
+        /** Runs the existing private-session and batch work inside its established exception boundary. */
+        void AdvancePrivateStreamingCore();
+        /** Reports bounded service and session advancement counts from this existing tick boundary. */
+        void LogPrivateStreamingProgression(const char* reason);
         /** Waits for positive retained-session readiness before submitting the next missing capture. */
         void AdvanceCaptureBatchResidency();
         /** Consumes a ready immutable image or records the existing capture failure. */

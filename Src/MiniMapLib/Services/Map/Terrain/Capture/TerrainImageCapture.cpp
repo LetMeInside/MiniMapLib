@@ -356,9 +356,16 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             !native_.CanCreateComponentInWorld(world_))
             return false;
         const auto sceneComponentClass = access.ResolveSceneComponentClass(access.Context);
-        if (!sceneComponentClass || !access.HasClassFullName(access.Context, sceneComponentClass,
-            "Class Engine.SceneComponent"))
+        if (!sceneComponentClass)
+        {
+            Logf(Level::Error,
+                "Terrain capture class resolution failed, operation = ResolveSceneComponentClass, expectedClass = /Script/Engine.SceneComponent, reason = native class unavailable");
             return false;
+        }
+        if (!access.HasClassFullName(access.Context, sceneComponentClass, "Class Engine.SceneComponent"))
+        {
+            return false;
+        }
         component_ = access.SpawnObject(access.Context, sceneComponentClass, actor_);
         if (!component_)
             return false;
@@ -994,7 +1001,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Destroys capture-owned scene state once and retains its objects behind a second cleanup fence. */
     void TerrainImageCapture::AdvanceRetirement()
     {
-        if (sceneRenderAttempted_ && !readback_.HasGpuCompletionAcknowledgement())
+        if (sceneRenderAttempted_ && !readback_.HasGpuCompletionAcknowledgement() &&
+            !readback_.IsTerminalWithoutGpuCopy())
         {
             if (readback_.IsRetired())
             {

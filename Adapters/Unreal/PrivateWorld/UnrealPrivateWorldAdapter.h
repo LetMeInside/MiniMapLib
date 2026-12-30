@@ -18,13 +18,19 @@ namespace MiniMapLib::Services::Map::Native
         static void PopulatePrivateWorldOperations(Terrain::Native::PrivateWorldAccess& access);
 
 #if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
-        /** Initializes the supplied borrowed world using the established 13-bit flag layout.
+        /** Initializes a private world and associates an engine context for the streaming owner.
          * The operation invokes UWorld::InitWorld and does not retain the world.
-         * @param context Unused adapter context retained for the shared callback signature.
+         * @param streamingContext Streaming owner that retires the context, or null for an unregistered capture world.
          * @param world Borrowed native world to initialize.
          * @param flags Existing native initialization flags, mapped by FWorldInitializationValues field order.
          */
-        static void InitializeWorld(void* context, Terrain::Native::WorldHandle world, std::uint32_t flags);
+        static void InitializeWorld(void* streamingContext, Terrain::Native::WorldHandle world, std::uint32_t flags);
+
+        /** Retires the engine context owned by a private preview world after native cleanup and its render fence.
+         * @param context Unused adapter context retained for the shared callback signature.
+         * @param world Borrowed private preview world whose engine context is retired.
+         */
+        static void RetireWorldContext(void* context, Terrain::Native::WorldHandle world);
 
         /** Updates components in a borrowed world with the original Unreal update arguments.
          * @param context Unused adapter context retained for the shared callback signature.
@@ -62,7 +68,7 @@ namespace MiniMapLib::Services::Map::Native
 
         /** Copies one native cell's neutral spatial facts and forwards them without retaining the cell. */
         static bool CopyRuntimeGridCellMetadata(const void* cell,
-            Terrain::Native::NativeNameIdentity gridName, double cellSize, double loadingRange,
+            Terrain::Native::NativeNameIdentity gridName, double cellSize,
             Terrain::Native::PrivateWorldAccess::RuntimeGridCellVisitor visitor,
             void* visitorContext, std::size_t& cellCount);
 #endif
@@ -488,6 +494,16 @@ namespace MiniMapLib::Services::Map::Native
             void* streamingContext,
             Terrain::Native::PrivateWorldAccess::RuntimeCellCandidateVisitor visitor,
             void* visitorContext, std::size_t& candidateCount);
+
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        /** Registers an engine context for the validated borrowed streaming world. */
+        static void AssociateStreamingWorldContext(Terrain::Native::WorldHandle world);
+#endif
+
+#if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+        /** Describes a borrowed IWorldPartitionCell during the synchronous native query. */
+        static Terrain::Native::RuntimeCellCandidate DescribeRuntimeCellCandidate(const void* candidate);
+#endif
 
         /** Prevents construction of this stateless adapter. */
         UnrealPrivateWorldAdapter() = delete;

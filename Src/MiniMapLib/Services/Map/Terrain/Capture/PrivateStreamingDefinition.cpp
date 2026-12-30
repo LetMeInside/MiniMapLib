@@ -51,13 +51,14 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         return suffix.str();
     }
 
-    /** Encloses all box corners even when the native float sphere radius needs upward rounding. */
-    bool PrivateStreamingDefinition::SetStreamingRegion(const ITerrainDataProvider::Bounds& bounds)
+    /** Encloses capture bounds and native grid loading range with outward native float rounding. */
+    bool PrivateStreamingDefinition::SetStreamingRegion(
+        const ITerrainDataProvider::Bounds& captureBounds)
     {
-        if (!bounds.IsValid())
+        if (!captureBounds.IsValid())
             return false;
-        const auto& minimum = bounds.Minimum;
-        const auto& maximum = bounds.Maximum;
+        const auto& minimum = captureBounds.Minimum;
+        const auto& maximum = captureBounds.Maximum;
         SourcePosition = {minimum.X * 0.5 + maximum.X * 0.5,
             minimum.Y * 0.5 + maximum.Y * 0.5, minimum.Z * 0.5 + maximum.Z * 0.5};
         const double extentX = (std::max)(maximum.X - SourcePosition[0], SourcePosition[0] - minimum.X);
@@ -69,6 +70,40 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         // One outward native ULP also covers rounding in the double-precision distance calculation.
         Radius = std::nextafter(static_cast<float>(radius), (std::numeric_limits<float>::infinity)());
         return std::isfinite(Radius) && Radius > 0;
+    }
+
+    /** Computes and verifies the absolute native shape against horizontal coverage and Z overlap. */
+    bool PrivateStreamingDefinition::SetImageStreamingRegion(
+        const ITerrainDataProvider::Bounds& footprint, double highestMinimumZ,
+        double lowestMaximumZ, double& horizontalRadius, double& verticalRadius)
+    {
+        const auto& minimum = footprint.Minimum;
+        const auto& maximum = footprint.Maximum;
+        if (!minimum.IsFinite() || !maximum.IsFinite() ||
+            minimum.X >= maximum.X || minimum.Y >= maximum.Y ||
+            !std::isfinite(highestMinimumZ) || !std::isfinite(lowestMaximumZ))
+            return false;
+        const std::array<double, 3> center{
+            minimum.X * 0.5 + maximum.X * 0.5,
+            minimum.Y * 0.5 + maximum.Y * 0.5,
+            highestMinimumZ * 0.5 + lowestMaximumZ * 0.5};
+        const double halfWidth = (std::max)(center[0] - minimum.X, maximum.X - center[0]);
+        const double halfHeight = (std::max)(center[1] - minimum.Y, maximum.Y - center[1]);
+        horizontalRadius = std::hypot(halfWidth, halfHeight);
+        verticalRadius = (std::max)({0.0, highestMinimumZ - center[2], center[2] - lowestMaximumZ});
+        const double requiredRadius = (std::max)(horizontalRadius, verticalRadius);
+        if (!std::isfinite(requiredRadius) || requiredRadius <= 0 ||
+            requiredRadius > (std::numeric_limits<float>::max)())
+            return false;
+        float nativeRadius = static_cast<float>(requiredRadius);
+        if (nativeRadius < (std::numeric_limits<float>::max)())
+            nativeRadius = std::nextafter(nativeRadius, (std::numeric_limits<float>::infinity)());
+        if (static_cast<double>(nativeRadius) < requiredRadius ||
+            center[2] + nativeRadius < highestMinimumZ || center[2] - nativeRadius > lowestMaximumZ)
+            return false;
+        SourcePosition = center;
+        Radius = nativeRadius;
+        return true;
     }
 
     /** Uses the engine's root/cell original-path-plus-same-suffix mapping, not the root's suffixed folder. */

@@ -42,6 +42,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         bool HasGpuCompletionAcknowledgement() const noexcept;
         /** Requires native object release and destruction of all submitted callbacks. */
         bool IsRetired() const noexcept;
+        /** Identifies a terminal failure where callback retirement completed before any GPU copy submission. */
+        bool IsTerminalWithoutGpuCopy() const noexcept;
         /** Reports callback ownership that remains after a caller's ordered render fence. */
         bool HasPendingCallbackOwner() const noexcept;
         /** Observes the readback result without advancing or releasing any native ownership. */

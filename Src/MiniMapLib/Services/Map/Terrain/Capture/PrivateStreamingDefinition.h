@@ -58,8 +58,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             const Native::NameIdentityAccess& names);
         /** Adds a package identity pair copied from one native runtime cell and streaming object. */
         bool AddRequiredCellIdentity(StreamingName sourcePackage, StreamingName privatePackage);
-        /** Sets exact resolved residency bounds and derives the native source center and enclosing radius. */
-        bool SetStreamingRegion(const ITerrainDataProvider::Bounds& bounds);
+        /** Sets the enclosing sphere for explicit residency or an unregistered metadata query. */
+        bool SetStreamingRegion(const ITerrainDataProvider::Bounds& captureBounds);
+        /** Sets a native source covering the footprint and overlapping every selected content Z interval. */
+        bool SetImageStreamingRegion(const ITerrainDataProvider::Bounds& footprint,
+            double highestMinimumZ, double lowestMaximumZ, double& horizontalRadius,
+            double& verticalRadius);
         /** Resolves a UTF-8 name through the supplied process-local identity binding. */
         static std::optional<StreamingName> ResolveName(const std::string& text,
             const Native::NameIdentityAccess& names);

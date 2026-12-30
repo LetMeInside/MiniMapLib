@@ -20,11 +20,40 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             bool Registered = false;
             bool RenderStateCreated = false;
         };
+        /** Counts the dispositions of candidates sharing one native grid identity. */
+        struct GridDiscoveryCounts final
+        {
+            StreamingName Grid{};
+            std::size_t Candidates = 0;
+            std::size_t Spatial = 0;
+            std::size_t NonSpatial = 0;
+            std::size_t Hlod = 0;
+            std::size_t Required = 0;
+            std::size_t DataLayerExcluded = 0;
+            std::size_t HlodExcluded = 0;
+            std::size_t BoundsExcluded = 0;
+            std::size_t Duplicates = 0;
+        };
         /** Owns copied package identities and query counts, retaining no native runtime cell pointer. */
         struct CellDiscoveryResult final
         {
             std::vector<RequiredStreamingCell> RequiredCells;
+            std::vector<GridDiscoveryCounts> Grids;
+            GridDiscoveryCounts OtherGrids;
+            std::size_t SpatialCells = 0;
+            std::size_t NonSpatialCells = 0;
+            double HighestMinimumZ = 0;
+            double LowestMaximumZ = 0;
+            StreamingName HighestMinimumPackage{};
+            StreamingName LowestMaximumPackage{};
             std::size_t CandidateCount = 0;
+            std::size_t VisitedCount = 0;
+            std::size_t ValidBoundsCount = 0;
+            std::size_t InvalidStateCount = 0;
+            std::size_t UnavailableBoundsCount = 0;
+            std::size_t MalformedBoundsCount = 0;
+            std::size_t IdentityRejectedCount = 0;
+            std::size_t DuplicateCount = 0;
             std::size_t DataLayerExcluded = 0;
             std::size_t BoundsExcluded = 0;
             std::size_t HLODExcluded = 0;
@@ -37,7 +66,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             std::vector<StreamingName> TargetGrids;
             std::vector<Native::RuntimeGridCellMetadata> IntersectingCells;
             double MinimumCellSize = 0.0;
-            double MaximumLoadingRange = 0.0;
             std::size_t IntersectingCellCount = 0;
         };
         /** Carries a borrowed unique private atmospheric sun identity from one resident-level census. */
@@ -81,7 +109,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Performs the retirement-only per-world visibility flush. */
         void FlushVisibility(Native::WorldHandle world) const;
         /** Requires registered components and native visibility after AddToWorld completes registration. */
-        bool IsLevelReady(Native::ObjectHandleBase level) const;
+        bool IsLevelReady(Native::ObjectHandleBase level, const char** blocker = nullptr) const;
         /** Routes the level without an actor limit and returns native completion state. */
         bool RouteActorInitialization(Native::ObjectHandleBase level) const;
         /** Reads the native routing completion state without changing initialization flags. */
@@ -111,7 +139,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         bool DiscoverRequiredCells(Native::WorldHandle world, Native::ObjectHandleBase streamingPolicy,
             const ITerrainDataProvider::Bounds& bounds, const PrivateStreamingDefinition& definition,
             const std::vector<StreamingName>& effectiveDataLayers, StreamingName levelStreamingPropertyName,
-            StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
+            StreamingName levelStreamingClassName, CellDiscoveryResult& result, bool imageDerived) const;
         /** Derives operational Z and residency bounds from the submitted page or batch footprint. */
         bool ResolveSpatialConfiguration(Native::ObjectHandleBase runtimeHash,
             const ITerrainDataProvider::Bounds& resolutionFootprintBounds,
@@ -174,6 +202,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             StreamingName LevelStreamingPropertyName{};
             StreamingName LevelStreamingClassName{};
             CellDiscoveryResult* Result = nullptr;
+            bool ImageDerived = false;
         };
         /** Carries the batch footprint and owned resolution output across native grid visitation. */
         struct SpatialResolutionTraversalContext final
@@ -181,7 +210,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             const ITerrainDataProvider::Bounds* ResolutionFootprintBounds = nullptr;
             ResolvedSpatialConfiguration* Result = nullptr;
             bool HasCellBounds = false;
-            bool HasStreamingBounds = false;
         };
         /** Carries shared reflection validation while a native field-chain visitor is active. */
         struct RuntimeCellPropertyTraversalContext final
@@ -191,12 +219,23 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             StreamingName PropertyName{};
             StreamingName ClassName{};
             Native::ObjectHandleBase LevelStreaming{};
+            bool MatchedField = false;
             bool Accepted = false;
         };
+        /** Reads and validates the finite closed spatial box for one candidate. */
+        bool ReadOrderedCandidateBounds(Native::ObjectHandleBase candidate,
+            Native::RuntimeCellBounds& cellBounds, CellDiscoveryResult& result) const;
+        /** Copies and validates distinct source and private destination identities. */
+        bool ResolveRequiredPackagePair(Native::ObjectHandleBase cell, Native::ObjectHandleBase stream,
+            StreamingName& sourcePackage, StreamingName& privatePackage) const;
         /** Checks native ownership identities and default/archetype exclusions in original order. */
         bool HasExclusivePrivateWorldOwnership(Native::WorldHandle privateWorld,
             Native::ObjectHandleBase level, Native::ObjectHandleBase actor,
             Native::ObjectHandleBase component) const;
+        /** Reports the actual selection stages after a traversal aborts or completes without a residency set. */
+        static void ReportCellDiscoveryFailure(bool traversalCompleted,
+            const Native::RuntimeCellQueryDescription& query, const ITerrainDataProvider::Bounds& bounds,
+            const CellDiscoveryResult& result);
         /** Applies shared sun eligibility policy to one synchronously borrowed component. */
         void CountAtmosphericSunComponent(AtmosphericSunTraversalContext& context,
             Native::ObjectHandleBase actor, Native::ObjectHandleBase component) const;
@@ -213,25 +252,33 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         /** Applies the original component ownership and class filters for Niagara discovery. */
         static bool VisitNiagaraComponent(void* context, Native::ObjectHandleBase component);
         /** Visits query candidates in native order while MiniMapLib applies all eligibility policy. */
-        static bool VisitRuntimeCellCandidate(void* context, Native::ObjectHandleBase candidate,
+        static bool VisitRuntimeCellCandidate(void* context, const Native::RuntimeCellCandidate& candidate,
             void* streamingContext);
         /** Copies runtime grid and cell metadata intersecting the submitted batch envelope. */
         static bool VisitRuntimeGridCellMetadata(void* context,
             const Native::RuntimeGridCellMetadata& metadata);
+        /** Tests finite census bounds with positive XY area and a possibly planar Z range. */
+        static bool HasUsableGridBounds(const ITerrainDataProvider::Bounds& bounds);
+        /** Logs numeric validity and XY intersection for one box rejected by shared grid visitation. */
+        static void ReportRejectedGridBox(const void* traversal, const char* boxName,
+            const Native::RuntimeCellBounds& bounds, const ITerrainDataProvider::Bounds& footprint);
         /** Adds validated intersecting cell facts to the session-owned spatial result. */
         static void AccumulateRuntimeGridCellMetadata(SpatialResolutionTraversalContext& traversal,
             const Native::RuntimeGridCellMetadata& metadata,
             const ITerrainDataProvider::Bounds& resolutionFootprintBounds,
-            const ITerrainDataProvider::Bounds& cellBounds,
-            const ITerrainDataProvider::Bounds& streamingBounds);
-        /** Applies effective-state, HLOD, bounds and package-identity policy to one borrowed candidate. */
-        bool CopyRequiredCell(void* streamingContext, Native::ObjectHandleBase candidate,
-            const ITerrainDataProvider::Bounds& bounds, StreamingName levelStreamingPropertyName,
-            StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
-        /** Validates bounds, reflection and both copied package identities after spatial intersection. */
-        bool CopyIntersectingCellIdentity(Native::ObjectHandleBase candidate,
-            const ITerrainDataProvider::Bounds& bounds, StreamingName levelStreamingPropertyName,
-            StreamingName levelStreamingClassName, CellDiscoveryResult& result) const;
+            const ITerrainDataProvider::Bounds& cellBounds);
+        /** Applies existing native eligibility before copying required package identities. */
+        bool CopyRequiredCell(void* streamingContext, const Native::RuntimeCellCandidate& candidate,
+            const RuntimeCellTraversalContext& traversal, GridDiscoveryCounts* grid) const;
+        /** Filters by the appropriate footprint and retains the candidate's exact package pair. */
+        bool CopyIntersectingCellIdentity(const Native::RuntimeCellCandidate& candidate,
+            const RuntimeCellTraversalContext& traversal, GridDiscoveryCounts* grid) const;
+        /** Selects a bounded grid census bucket using the same candidate metadata as residency. */
+        static GridDiscoveryCounts& CountGridCandidate(const Native::RuntimeCellCandidate& candidate,
+            CellDiscoveryResult& result);
+        /** Accumulates limiting Z endpoints from a selected spatial cell after package validation. */
+        static void AccumulateRequiredElevation(const Native::RuntimeCellBounds& bounds,
+            StreamingName package, CellDiscoveryResult& result);
         /** Applies the original property-name and type-validation order during borrowed field traversal. */
         static bool VisitRuntimeCellProperty(void* context,
             Native::NativeNameIdentity fieldName, void* field);

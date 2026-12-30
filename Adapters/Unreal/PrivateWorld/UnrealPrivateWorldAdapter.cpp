@@ -8,7 +8,10 @@
 #include <Engine/World.h>
 #include <Engine/EngineTypes.h>
 #if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
+#include <Engine/Engine.h>
 #include <Engine/TextureRenderTarget2D.h>
+#include <MiniMapLib/Services/Log.h>
+#include <exception>
 #endif
 #include <GameFramework/Actor.h>
 #include <GameFramework/WorldSettings.h>
@@ -328,13 +331,30 @@ namespace MiniMapLib::Services::Map::Native
     bool UnrealPrivateWorldAdapter::HasClassFullName(void*, Terrain::Native::ClassHandle nativeClass,
         const char* fullName)
     {
-        auto* nativeType = static_cast<UClass*>(nativeClass.GetOpaque());
-        if (!nativeType || !fullName)
+        constexpr const TCHAR* sdkClassPrefix = TEXT("Class ");
+        const FString requestedName(fullName ? UTF8_TO_TCHAR(fullName) : TEXT(""));
+        const FString scriptIdentity = requestedName.RightChop(FCString::Strlen(sdkClassPrefix));
+        if (!requestedName.StartsWith(sdkClassPrefix, ESearchCase::CaseSensitive) ||
+            !scriptIdentity.Contains(TEXT(".")) || scriptIdentity.Contains(TEXT("/")))
         {
+            Logf(Level::Error,
+                "Native capture class validation failed, operation = HasClassFullName, requestedClass = %s, route = typed class identity check, reason = unsupported class spelling",
+                fullName ? fullName : "");
             return false;
         }
-        const FString expectedName(UTF8_TO_TCHAR(fullName));
-        return nativeType->GetPathName() == expectedName;
+
+        const FString expectedName = FString(TEXT("Class /Script/")) + scriptIdentity;
+        const auto* nativeType = static_cast<const UClass*>(nativeClass.GetOpaque());
+        const FString actualName = nativeType ? nativeType->GetFullName() : FString();
+        if (!actualName.Equals(expectedName, ESearchCase::CaseSensitive))
+        {
+            Logf(Level::Error,
+                "Native capture class validation failed, operation = HasClassFullName, requestedClass = %s, expectedClass = %s, actualClass = %s, route = typed class identity check, reason = %s",
+                fullName, TCHAR_TO_UTF8(*expectedName), TCHAR_TO_UTF8(*actualName),
+                nativeType ? "native class identity mismatch" : "native class unavailable");
+            return false;
+        }
+        return true;
     }
 
     /** Checks a borrowed native object against the exact supplied class identity. */
@@ -385,7 +405,7 @@ namespace MiniMapLib::Services::Map::Native
             return;
         }
         const EPixelFormat pixelFormat = format == Terrain::Native::TerrainRenderTargetFormat::R32Float
-            ? PF_R32_FLOAT : PF_A32B32G32R32F;
+            ? PF_R32_FLOAT : PF_FloatRGBA;
         nativeTarget->InitCustomFormat(width, height, pixelFormat, forceLinearGamma);
     }
 
@@ -581,20 +601,15 @@ namespace MiniMapLib::Services::Map::Native
         Terrain::Native::ObjectHandleBase cell, Terrain::Native::RuntimeCellBounds& bounds)
     {
         bounds = {};
-        auto* nativeCell = static_cast<const IWorldPartitionCell*>(cell.GetOpaque());
-        if (!nativeCell)
-        {
+        const auto* interfaceCell = static_cast<const IWorldPartitionCell*>(cell.GetOpaque());
+        const auto* nativeCell = static_cast<const UWorldPartitionRuntimeCell*>(interfaceCell);
+        if (!nativeCell || !nativeCell->RuntimeCellData)
             return false;
-        }
         const FBox nativeBounds = nativeCell->GetCellBounds();
-        if (!nativeBounds.IsValid)
-        {
-            return false;
-        }
-        bounds.Valid = true;
+        bounds.Valid = nativeBounds.IsValid != 0;
         bounds.Minimum = {nativeBounds.Min.X, nativeBounds.Min.Y, nativeBounds.Min.Z};
         bounds.Maximum = {nativeBounds.Max.X, nativeBounds.Max.Y, nativeBounds.Max.Z};
-        return true;
+        return bounds.Valid;
     }
 
     /** Visits copied native spatial metadata synchronously and retains no runtime cell pointers. */
@@ -606,6 +621,15 @@ namespace MiniMapLib::Services::Map::Native
         const auto* nativeHash = static_cast<const ::UWorldPartitionRuntimeSpatialHash*>(runtimeHash.GetOpaque());
         if (!nativeHash || !visitor)
             return false;
+        auto* privateWorld = nativeHash->GetTypedOuter<UWorld>();
+        if (IsInGameThread() && privateWorld && privateWorld->WorldType == EWorldType::GamePreview)
+        {
+            const auto* baseHash = static_cast<const UWorldPartitionRuntimeHash*>(nativeHash);
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+                "Private Terrain native Z culling observed, world = %p, hash = %p, enabled = %s",
+                static_cast<void*>(privateWorld), runtimeHash.GetOpaque(),
+                baseHash->IsStreaming3D() ? "true" : "false");
+        }
         cellCount = 0;
         bool enumerationSucceeded = true;
         nativeHash->ForEachStreamingGrid(
@@ -615,12 +639,13 @@ namespace MiniMapLib::Services::Map::Native
                 return;
             const std::uint32_t gridComparisonIndex = grid.GridName.GetComparisonIndex().ToUnstableInt();
             const std::int32_t gridNumber = grid.GridName.GetNumber();
-            const float loadingRange = grid.GetLoadingRange();
             if (gridComparisonIndex == 0 ||
                 gridComparisonIndex > static_cast<std::uint32_t>((std::numeric_limits<std::int32_t>::max)()) ||
-                gridNumber < 0 || grid.CellSize <= 0 ||
-                !std::isfinite(loadingRange) || loadingRange < 0.0f)
+                gridNumber < 0 || grid.CellSize <= 0)
             {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private Terrain grid metadata rejected, hash = %p, gridIndex = %u, gridNumber = %d, cellSize = %d",
+                    runtimeHash.GetOpaque(), gridComparisonIndex, gridNumber, grid.CellSize);
                 enumerationSucceeded = false;
                 return;
             }
@@ -630,8 +655,21 @@ namespace MiniMapLib::Services::Map::Native
                 [&](const ::UWorldPartitionRuntimeCell* cell)
                 {
                     enumerationSucceeded = CopyRuntimeGridCellMetadata(
-                        cell, gridName, static_cast<double>(grid.CellSize), loadingRange,
+                        cell, gridName, static_cast<double>(grid.CellSize),
                         visitor, visitorContext, cellCount);
+                    if (!enumerationSucceeded)
+                    {
+                        const auto* cellData = cell ? cell->RuntimeCellData.Get() : nullptr;
+                        const FString gridNameText = grid.GridName.ToString();
+                        const FString cellName = cell ? cell->GetName() : FString(TEXT("unavailable"));
+                        const FString cellDataClass = cellData ? cellData->GetClass()->GetName() :
+                            FString(TEXT("unavailable"));
+                        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                            "Private World Partition native cell metadata rejected, operation = CopyRuntimeGridCellMetadata, traversal = %p, runtimeHash = %p, grid = %s, gridComparisonIndex = %d, gridNumber = %u, cell = %s, cellDataClass = %s",
+                            visitorContext, runtimeHash.GetOpaque(), TCHAR_TO_UTF8(*gridNameText),
+                            gridName.ComparisonIndex, gridName.Number, TCHAR_TO_UTF8(*cellName),
+                            TCHAR_TO_UTF8(*cellDataClass));
+                    }
                     return enumerationSucceeded;
                 });
         });
@@ -641,7 +679,7 @@ namespace MiniMapLib::Services::Map::Native
     /** Copies one spatially loaded native cell and forwards only portable metadata to shared policy. */
     bool UnrealPrivateWorldAdapter::CopyRuntimeGridCellMetadata(
         const void* cellPointer, Terrain::Native::NativeNameIdentity gridName,
-        double cellSize, double loadingRange,
+        double cellSize,
         Terrain::Native::PrivateWorldAccess::RuntimeGridCellVisitor visitor,
         void* visitorContext, std::size_t& cellCount)
     {
@@ -657,7 +695,6 @@ namespace MiniMapLib::Services::Map::Native
         Terrain::Native::RuntimeGridCellMetadata metadata;
         metadata.GridName = gridName;
         metadata.CellSize = cellSize;
-        metadata.LoadingRange = loadingRange;
         metadata.CellBounds.Valid = true;
         metadata.CellBounds.Minimum = {cellBounds.Min.X, cellBounds.Min.Y, cellBounds.Min.Z};
         metadata.CellBounds.Maximum = {cellBounds.Max.X, cellBounds.Max.Y, cellBounds.Max.Z};
@@ -702,39 +739,83 @@ namespace MiniMapLib::Services::Map::Native
         auto* nativePolicy = static_cast<::UWorldPartitionStreamingPolicy*>(streamingPolicy.GetOpaque());
         if (!nativeWorld || !nativePolicy || !visitor)
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private World Partition query failed, operation = ValidateNativeQueryInputs, reason = world, policy or candidate visitor unavailable");
             return false;
         }
-
         ::FWorldPartitionStreamingContext streamingContext =
             ::FWorldPartitionStreamingContext::Create(nativeWorld);
         if (!streamingContext.IsValid())
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private World Partition query failed, operation = CreateStreamingContext, reason = invalid native context");
             return false;
         }
 
         TArray<::FWorldPartitionStreamingQuerySource> querySources;
         querySources.AddDefaulted(1);
-        auto* querySource = &querySources[0];
-        ConfigureRuntimeCellQuerySource(querySource, query);
+        ConfigureRuntimeCellQuerySource(&querySources[0], query);
 
         TArray<const ::IWorldPartitionCell*> candidates;
         if (!nativePolicy->GetIntersectingCells(querySources, candidates))
         {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private World Partition query failed, operation = GetIntersectingCells, reason = native policy returned false");
             return false;
         }
 
         candidateCount = static_cast<std::size_t>(candidates.Num());
         for (const ::IWorldPartitionCell* candidate : candidates)
         {
-            if (!candidate || !visitor(visitorContext,
-                    Terrain::Native::ObjectHandleBase::FromOpaque(
-                        const_cast<::IWorldPartitionCell*>(candidate)), &streamingContext))
+            auto* candidateHandle = const_cast<::IWorldPartitionCell*>(candidate);
+            const auto observation = DescribeRuntimeCellCandidate(candidate);
+            if (!candidate || !visitor(visitorContext, observation, &streamingContext))
             {
+                const auto* cell = static_cast<const ::UWorldPartitionRuntimeCell*>(candidate);
+                const auto* cellData = cell ? cell->RuntimeCellData.Get() : nullptr;
+                const FString cellName = cell ? cell->GetName() : FString(TEXT("unavailable"));
+                const FString dataClass = cellData ? cellData->GetClass()->GetName() : FString(TEXT("unavailable"));
+                const FString gridName = cellData ? cellData->GridName.ToString() : FString(TEXT("unavailable"));
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Private World Partition query stopped, operation = VisitNativeCellCandidate, cell = %p, cellName = %s, cellDataClass = %s, gridName = %s",
+                    static_cast<void*>(candidateHandle), TCHAR_TO_UTF8(*cellName), TCHAR_TO_UTF8(*dataClass),
+                    TCHAR_TO_UTF8(*gridName));
                 return false;
             }
         }
 
         return true;
+    }
+
+    /** Copies authoritative classification and grid association from the borrowed native cell. */
+    Terrain::Native::RuntimeCellCandidate UnrealPrivateWorldAdapter::DescribeRuntimeCellCandidate(
+        const void* candidate)
+    {
+        Terrain::Native::RuntimeCellCandidate observation;
+        const auto* interfaceCell = static_cast<const ::IWorldPartitionCell*>(candidate);
+        observation.Cell = Terrain::Native::ObjectHandleBase::FromOpaque(
+            const_cast<::IWorldPartitionCell*>(interfaceCell));
+        if (const auto* cell = static_cast<const ::UWorldPartitionRuntimeCell*>(interfaceCell))
+        {
+            observation.SpatialClass = cell->IsSpatiallyLoaded()
+                ? Terrain::Native::RuntimeCellSpatialClass::Spatial
+                : Terrain::Native::RuntimeCellSpatialClass::NonSpatial;
+            if (const auto* cellData = cell->RuntimeCellData.Get())
+            {
+                const auto grid = cellData->GridName;
+                const auto index = grid.GetComparisonIndex().ToUnstableInt();
+                const auto number = grid.GetNumber();
+                if (grid.IsNone())
+                    observation.GridObserved = true;
+                else if (index > 0 && index <= static_cast<std::uint32_t>((std::numeric_limits<std::int32_t>::max)()) &&
+                    number >= 0)
+                {
+                    observation.GridObserved = true;
+                    observation.GridName = {static_cast<std::int32_t>(index), static_cast<std::uint32_t>(number)};
+                }
+            }
+        }
+        return observation;
     }
 
     /** Returns the engine's HLOD enablement state used by shared candidate filtering. */
@@ -777,16 +858,55 @@ namespace MiniMapLib::Services::Map::Native
 #endif
 
 #if defined(MINIMAPLIB_UNREAL_ADAPTER_NATIVE_UBT)
-    /** Maps the shared native flag layout to Unreal's public initialization value setters. */
-    void UnrealPrivateWorldAdapter::InitializeWorld(void*, Terrain::Native::WorldHandle world,
-        std::uint32_t flags)
+    /** Registers the engine context owned and retired by the streaming integration. */
+    void UnrealPrivateWorldAdapter::AssociateStreamingWorldContext(Terrain::Native::WorldHandle world)
+    {
+        auto* nativeWorld = static_cast<UWorld*>(world.GetOpaque());
+        if (nativeWorld->WorldType != EWorldType::GamePreview || !GEngine)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private terrain world context failed, operation = create, world = %p, worldType = %s, engineAvailable = %s",
+                static_cast<void*>(nativeWorld), nativeWorld->WorldType == EWorldType::GamePreview ? "GamePreview" : "Other",
+                GEngine ? "true" : "false");
+            std::terminate();
+        }
+        if (GEngine->GetWorldContextFromWorld(nativeWorld))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private terrain world context failed, operation = create, reason = worldAlreadyAssociated, world = %p",
+                static_cast<void*>(nativeWorld));
+            std::terminate();
+        }
+        FWorldContext& worldContext = GEngine->CreateNewWorldContext(EWorldType::GamePreview);
+        worldContext.SetCurrentWorld(nativeWorld);
+        if (GEngine->GetWorldContextFromWorld(nativeWorld) != &worldContext)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private terrain world context failed, operation = associate, world = %p",
+                static_cast<void*>(nativeWorld));
+            std::terminate();
+        }
+        nativeWorld->SetShouldTick(false);
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private terrain world context created and associated, world = %p, worldType = GamePreview",
+            static_cast<void*>(nativeWorld));
+    }
+
+    /** Initializes a borrowed world, registering a context only for the streaming owner. */
+    void UnrealPrivateWorldAdapter::InitializeWorld(void* streamingContext,
+        Terrain::Native::WorldHandle world, std::uint32_t flags)
     {
         auto* nativeWorld = static_cast<UWorld*>(world.GetOpaque());
         if (!nativeWorld)
         {
-            return;
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private capture world initialization failed, operation = InitWorld, reason = world unavailable");
+            std::terminate();
         }
-
+        if (streamingContext)
+        {
+            AssociateStreamingWorldContext(world);
+        }
         FWorldInitializationValues values;
         values.InitializeScenes((flags & (1u << 0)) != 0);
         values.AllowAudioPlayback((flags & (1u << 1)) != 0);
@@ -802,6 +922,40 @@ namespace MiniMapLib::Services::Map::Native
         values.CreateWorldPartition((flags & (1u << 11)) != 0);
         values.EnableWorldPartitionStreaming((flags & (1u << 12)) != 0);
         nativeWorld->InitWorld(values);
+    }
+
+    /** Destroys only the registered engine context for the supplied private preview world. */
+    void UnrealPrivateWorldAdapter::RetireWorldContext(void*, Terrain::Native::WorldHandle world)
+    {
+        auto* nativeWorld = static_cast<UWorld*>(world.GetOpaque());
+        if (!nativeWorld || nativeWorld->WorldType != EWorldType::GamePreview || !GEngine)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private terrain world context retirement failed, operation = validate, world = %p, worldType = %s, engineAvailable = %s",
+                static_cast<void*>(nativeWorld),
+                nativeWorld && nativeWorld->WorldType == EWorldType::GamePreview ? "GamePreview" : "Other",
+                GEngine ? "true" : "false");
+            std::terminate();
+        }
+        if (!GEngine->GetWorldContextFromWorld(nativeWorld))
+        {
+            return;
+        }
+
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private terrain world context retirement initiated, world = %p",
+            static_cast<void*>(nativeWorld));
+        GEngine->DestroyWorldContext(nativeWorld);
+        if (GEngine->GetWorldContextFromWorld(nativeWorld))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private terrain world context retirement failed, operation = destroy, world = %p",
+                static_cast<void*>(nativeWorld));
+            std::terminate();
+        }
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private terrain world context destroyed and retirement acknowledged, world = %p, contextAvailable = false",
+            static_cast<void*>(nativeWorld));
     }
 
     /** Forwards component update flags to the public Unreal world operation. */
@@ -1399,10 +1553,10 @@ namespace MiniMapLib::Services::Map::Native
         candidateCount = static_cast<std::size_t>(candidates.Num());
         for (const ::IWorldPartitionCell* candidate : candidates)
         {
-            if (!candidate || !visitor(visitorContext,
-                    Terrain::Native::ObjectHandleBase::FromOpaque(
-                        const_cast<::IWorldPartitionCell*>(candidate)),
-                    streamingContext))
+            Terrain::Native::RuntimeCellCandidate observation;
+            observation.Cell = Terrain::Native::ObjectHandleBase::FromOpaque(
+                const_cast<::IWorldPartitionCell*>(candidate));
+            if (!candidate || !visitor(visitorContext, observation, streamingContext))
             {
                 return false;
             }

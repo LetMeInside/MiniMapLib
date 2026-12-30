@@ -498,6 +498,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             !state_->Outstanding.load(std::memory_order_acquire) && state_.use_count() == 1);
     }
 
+    /** Reports a definitive pre-copy failure only after callback and native owners have retired. */
+    bool TerrainImageReadback::IsTerminalWithoutGpuCopy() const noexcept
+    {
+        return state_ && IsRetired() &&
+            state_->Current.load(std::memory_order_acquire) == Status::Failed && !state_->CopySubmitted;
+    }
+
     /** Detects callback copies that remain alive after an ordered render-fence acknowledgement. */
     bool TerrainImageReadback::HasPendingCallbackOwner() const noexcept
     {

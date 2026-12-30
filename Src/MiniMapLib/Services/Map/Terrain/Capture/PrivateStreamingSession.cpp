@@ -175,7 +175,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return RejectAdmission(rejectionReason, "package-load-binding-unavailable");
         if (!bindings.WorldPartitions.Enumerate || !bindings.WorldPartitions.IsInitialized ||
             !bindings.WorldPartitions.Uninitialize || !bindings.WorldPartitions.CanStream ||
-            !bindings.WorldPartitions.IsStreamingEnabled ||
             !bindings.WorldPartitions.EnableServerStreaming ||
             !bindings.WorldPartitions.EnableServerStreamingOut ||
             !bindings.WorldPartitions.IsServerStreamingEnabled ||
@@ -328,12 +327,22 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         residency_ = std::move(residency);
         _inputResidency = CaptureResidency(residencyDefinition);
         _resolutionFootprintBounds = residencyDefinition.CaptureBounds;
+        _residencyPage = residencyDefinition.Page;
         _resolvedSpatialConfiguration = {};
         _atmosphericSunlightIntensityMultiplier = atmosphericSunlightIntensityMultiplier;
         _atmosphericSunlightConfigured = _atmosphericSunlightIntensityMultiplier == 1.0f;
         gameplayWorld_ = gameplayWorld;
         generation_ = generation;
         status_ = Status::LoadingRoot;
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private Terrain capture admitted, sessionGeneration = %llu, pageIdentity = %s, pageX = %d, pageY = %d, pagePixels = %u x %u, captureBoundsMin = (%.0f, %.0f, %.0f), captureBoundsMax = (%.0f, %.0f, %.0f)",
+            static_cast<unsigned long long>(generation_), residencyDefinition.Page.CollectionKey.c_str(),
+            static_cast<int>(residencyDefinition.Page.X), static_cast<int>(residencyDefinition.Page.Y),
+            static_cast<unsigned int>(residencyDefinition.CaptureWidthPixels),
+            static_cast<unsigned int>(residencyDefinition.CaptureHeightPixels),
+            residencyDefinition.CaptureBounds.Minimum.X, residencyDefinition.CaptureBounds.Minimum.Y,
+            residencyDefinition.CaptureBounds.Minimum.Z, residencyDefinition.CaptureBounds.Maximum.X,
+            residencyDefinition.CaptureBounds.Maximum.Y, residencyDefinition.CaptureBounds.Maximum.Z);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         ReportProgress("loading_root_package");
 #endif
@@ -400,7 +409,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         definition.CaptureBounds.Minimum.Z = pageConfiguration.CaptureBounds.Minimum.Z;
         definition.CaptureBounds.Maximum.Z = pageConfiguration.CaptureBounds.Maximum.Z;
-        definition.StreamingBounds = residency_.StreamingBounds;
+        definition.StreamingBounds = pageConfiguration.StreamingBounds;
         return true;
     }
 
@@ -845,14 +854,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.PrivateWorld.Context);
         if (!CheckRootObject("GetNativeContext", nativeContext, nullptr, true))
             return false;
-        if (!_bindings.WorldPartitions.IsStreamingEnabled(
-            _bindings.WorldPartitions.Context, partition_))
-        {
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private streaming initialization failed, operation = ValidatePartitionStreamingEnabled, generation = %llu",
-                static_cast<unsigned long long>(generation_));
-            return false;
-        }
         _bindings.WorldPartitions.EnableServerStreaming(
             _bindings.WorldPartitions.Context, partition_);
         _bindings.WorldPartitions.EnableServerStreamingOut(
@@ -939,7 +940,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         Retain(runtimeHash);
         PrivateWorldNative::ResolvedSpatialConfiguration resolved;
         if (!native_.ResolveSpatialConfiguration(runtimeHash, _resolutionFootprintBounds, resolved))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private World Partition spatial resolution failed, operation = ResolveSpatialConfiguration, generation = %llu, runtimeHash = %p, reason = runtime grid metadata did not resolve a valid residency region",
+                static_cast<unsigned long long>(generation_), runtimeHash.GetOpaque());
             return false;
+        }
         std::vector<std::string> targetGridNames;
         targetGridNames.reserve(resolved.TargetGrids.size());
         for (const auto grid : resolved.TargetGrids)
@@ -951,7 +957,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         definition_.TargetGrids = resolved.TargetGrids;
         definition_.RequiresSpatialResolution = false;
-        if (!definition_.SetStreamingRegion(resolved.StreamingBounds) ||
+        if (!definition_.SetStreamingRegion(resolved.CaptureBounds) ||
             !IsDefinitionValid(definition_))
             return false;
         residency_.TargetGrids = std::move(targetGridNames);
@@ -1013,9 +1019,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Copies private runtime layer names, queries the initialized hash and owns eligible package identities. */
     bool PrivateStreamingSession::DiscoverRequiredCells()
     {
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto discoveryStart = std::chrono::steady_clock::now();
-#endif
         const auto manager = _bindings.WorldPartitions.GetDataLayerManager(
             _bindings.WorldPartitions.Context, partition_);
         const auto partitionObject = Native::ObjectHandleBase::FromOpaque(partition_.GetOpaque());
@@ -1069,15 +1073,26 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 "Private streaming cell discovery failed, operation = GetStreamingPolicy");
             return false;
         }
-        PrivateWorldNative::CellDiscoveryResult result;
-        if (!native_.DiscoverRequiredCells(world_, streamingPolicy, residency_.StreamingBounds, definition_,
-                effectiveDataLayers, *levelStreamingPropertyName, *levelStreamingClassName, result))
+        const bool imageDerived = !_resolvedSpatialConfiguration.TargetGrids.empty();
+        const auto discover = [&](PrivateWorldNative::CellDiscoveryResult& result)
         {
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private streaming cell discovery failed, operation = QueryRuntimeCellCandidates, candidateCount = %llu, effectiveDataLayerCount = %llu",
-                static_cast<unsigned long long>(result.CandidateCount),
-                static_cast<unsigned long long>(effectiveDataLayers.size()));
+            return native_.DiscoverRequiredCells(world_, streamingPolicy, residency_.StreamingBounds, definition_,
+                effectiveDataLayers, *levelStreamingPropertyName, *levelStreamingClassName, result, imageDerived);
+        };
+        PrivateWorldNative::CellDiscoveryResult result;
+        if (!discover(result))
             return false;
+        double horizontalRadius = 0;
+        double verticalRadius = 0;
+        std::size_t finalCandidates = result.CandidateCount;
+        if (imageDerived)
+        {
+            if (!FinalizeImageSource(result, horizontalRadius, verticalRadius))
+                return false;
+            PrivateWorldNative::CellDiscoveryResult verified;
+            if (!discover(verified) || !VerifyImageSourceInventory(result, verified))
+                return false;
+            finalCandidates = verified.CandidateCount;
         }
         for (const auto& cell : result.RequiredCells)
         {
@@ -1089,9 +1104,6 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 return false;
             }
         }
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        LogCellDiscovery(result, std::chrono::steady_clock::now() - discoveryStart);
-#endif
         if (definition_.RequiredCells.empty())
         {
             MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
@@ -1099,6 +1111,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 static_cast<unsigned long long>(result.CandidateCount));
             return false;
         }
+        LogCellDiscovery(result, finalCandidates, horizontalRadius, verticalRadius,
+            std::chrono::steady_clock::now() - discoveryStart);
         return true;
     }
 
@@ -1109,35 +1123,121 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     {
         MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
             "MiniMap: native spatial configuration resolved gridCount = %zu, intersectingCellCount = %zu, "
-            "minimumCellSizeCm = %.0f, maximumLoadingRangeCm = %.0f, "
+            "minimumCellSizeCm = %.0f, "
             "captureZMinimumCm = %.0f, captureZMaximumCm = %.0f, "
             "streamingZMinimumCm = %.0f, streamingZMaximumCm = %.0f",
             result.TargetGrids.size(), result.IntersectingCellCount,
-            result.MinimumCellSize, result.MaximumLoadingRange,
+            result.MinimumCellSize,
             result.CaptureBounds.Minimum.Z, result.CaptureBounds.Maximum.Z,
             result.StreamingBounds.Minimum.Z, result.StreamingBounds.Maximum.Z);
     }
 
-    /** Emits one bounded summary of the successful, session-owned native discovery result. */
-    void PrivateStreamingSession::LogCellDiscovery(const PrivateWorldNative::CellDiscoveryResult& result,
-        std::chrono::steady_clock::duration duration) const
-    {
-        std::string grids;
-        for (const auto& grid : residency_.TargetGrids)
-        {
-            if (!grids.empty())
-                grids += ",";
-            grids += grid;
-        }
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
-            "MiniMap: runtime cell discovery bounds=[%.0f,%.0f,%.0f]-[%.0f,%.0f,%.0f] grids=[%s] candidates=%zu required=%zu excluded_data_layer=%zu excluded_bounds=%zu excluded_hlod=%zu durationMs=%.2f",
-            residency_.StreamingBounds.Minimum.X, residency_.StreamingBounds.Minimum.Y, residency_.StreamingBounds.Minimum.Z,
-            residency_.StreamingBounds.Maximum.X, residency_.StreamingBounds.Maximum.Y, residency_.StreamingBounds.Maximum.Z,
-            grids.c_str(), result.CandidateCount, definition_.RequiredCells.size(),
-            result.DataLayerExcluded, result.BoundsExcluded, result.HLODExcluded,
-            std::chrono::duration<double, std::milli>(duration).count());
-    }
 #endif
+
+    /** Rejects an unqualified empty image inventory before replacing the discovery shape. */
+    bool PrivateStreamingSession::FinalizeImageSource(const PrivateWorldNative::CellDiscoveryResult& result,
+        double& horizontalRadius, double& verticalRadius)
+    {
+        if (result.SpatialCells == 0)
+        {
+            Logf(Level::Error,
+                "Private Terrain source geometry unavailable, operation = FinalizeImageSource, world = %p, reason = no eligible spatial cells, nativeCandidates = %zu, nonSpatialDependencies = %zu",
+                world_.GetOpaque(), result.CandidateCount, result.NonSpatialCells);
+            return false;
+        }
+        if (!definition_.SetImageStreamingRegion(_resolutionFootprintBounds, result.HighestMinimumZ,
+                result.LowestMaximumZ, horizontalRadius, verticalRadius))
+        {
+            Logf(Level::Error,
+                "Private Terrain source geometry failed, operation = SetImageStreamingRegion, world = %p, highestMinimumZ = %.17g, lowestMaximumZ = %.17g, reason = unrepresentable or insufficient source shape",
+                world_.GetOpaque(), result.HighestMinimumZ, result.LowestMaximumZ);
+            return false;
+        }
+        return true;
+    }
+
+    /** Confirms the same exact residency pairs through the final unregistered query shape. */
+    bool PrivateStreamingSession::VerifyImageSourceInventory(
+        const PrivateWorldNative::CellDiscoveryResult& expected,
+        const PrivateWorldNative::CellDiscoveryResult& verified) const
+    {
+        for (const auto& cell : expected.RequiredCells)
+        {
+            if (std::find(verified.RequiredCells.begin(), verified.RequiredCells.end(), cell) ==
+                verified.RequiredCells.end())
+            {
+                Logf(Level::Error,
+                    "Private Terrain source verification failed, world = %p, reason = required package absent from final native query, sourceIndex = %d, sourceNumber = %u, privateIndex = %d, privateNumber = %u",
+                    world_.GetOpaque(), cell.SourcePackage.ComparisonIndex, cell.SourcePackage.Number,
+                    cell.PrivatePackage.ComparisonIndex, cell.PrivatePackage.Number);
+                return false;
+            }
+        }
+        if (expected.RequiredCells.size() != verified.RequiredCells.size() ||
+            expected.SpatialCells != verified.SpatialCells ||
+            expected.NonSpatialCells != verified.NonSpatialCells ||
+            expected.HighestMinimumZ != verified.HighestMinimumZ ||
+            expected.LowestMaximumZ != verified.LowestMaximumZ)
+        {
+            Logf(Level::Error,
+                "Private Terrain source verification failed, world = %p, reason = final native required inventory changed, expected = %zu, actual = %zu, expectedSpatial = %zu, actualSpatial = %zu, expectedNonSpatial = %zu, actualNonSpatial = %zu, expectedL = %.17g, actualL = %.17g, expectedU = %.17g, actualU = %.17g",
+                world_.GetOpaque(), expected.RequiredCells.size(), verified.RequiredCells.size(),
+                expected.SpatialCells, verified.SpatialCells, expected.NonSpatialCells, verified.NonSpatialCells,
+                expected.HighestMinimumZ, verified.HighestMinimumZ, expected.LowestMaximumZ, verified.LowestMaximumZ);
+            return false;
+        }
+        return true;
+    }
+
+    /** Emits the exact geometry and residency workload before the native source is registered. */
+    void PrivateStreamingSession::LogCellDiscovery(const PrivateWorldNative::CellDiscoveryResult& result,
+        std::size_t finalCandidates, double horizontalRadius, double verticalRadius, std::chrono::steady_clock::duration duration) const
+    {
+        const bool imageDerived = !_resolvedSpatialConfiguration.TargetGrids.empty();
+        const auto& bounds = residency_.StreamingBounds;
+        Logf(Level::Warn,
+            "Private Terrain residency workload resolved, sessionGeneration = %llu, world = %p, pageIdentity = %s, pageX = %d, pageY = %d, imageDerived = %s, footprintMin = (%.9f, %.9f), footprintMax = (%.9f, %.9f), residencyMin = (%.9f, %.9f, %.9f), residencyMax = (%.9f, %.9f, %.9f), sourceCenter = (%.9f, %.9f, %.9f), sourceRadius = %.9g, nativeCandidates = %zu, finalNativeCandidates = %zu, requiredCells = %zu, dataLayerExcluded = %zu, boundsExcluded = %zu, hlodExcluded = %zu, discoveryMs = %.2f",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(),
+            _residencyPage.CollectionKey.c_str(), static_cast<int>(_residencyPage.X), static_cast<int>(_residencyPage.Y),
+            imageDerived ? "true" : "false", _resolutionFootprintBounds.Minimum.X,
+            _resolutionFootprintBounds.Minimum.Y, _resolutionFootprintBounds.Maximum.X,
+            _resolutionFootprintBounds.Maximum.Y, bounds.Minimum.X, bounds.Minimum.Y, bounds.Minimum.Z,
+            bounds.Maximum.X, bounds.Maximum.Y, bounds.Maximum.Z, definition_.SourcePosition[0],
+            definition_.SourcePosition[1], definition_.SourcePosition[2], static_cast<double>(definition_.Radius),
+            result.CandidateCount, finalCandidates, definition_.RequiredCells.size(), result.DataLayerExcluded,
+            result.BoundsExcluded, result.HLODExcluded, std::chrono::duration<double, std::milli>(duration).count());
+        if (!imageDerived)
+            return;
+        const auto highPackage = PrivateStreamingDefinition::ResolvePackagePath(result.HighestMinimumPackage, _bindings.Names);
+        const auto lowPackage = PrivateStreamingDefinition::ResolvePackagePath(result.LowestMaximumPackage, _bindings.Names);
+        Logf(Level::Warn,
+            "Private Terrain image source geometry resolved, generation = %llu, world = %p, captureMinZ = %.9f, captureMaxZ = %.9f, spatialCells = %zu, nonSpatialDependencies = %zu, highestMinimumZ = %.9f, lowestMaximumZ = %.9f, highestMinimumPackage = %s, lowestMaximumPackage = %s, horizontalRadius = %.9g, verticalOverlapRadius = %.9g",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(),
+            _resolvedSpatialConfiguration.CaptureBounds.Minimum.Z, _resolvedSpatialConfiguration.CaptureBounds.Maximum.Z,
+            result.SpatialCells, result.NonSpatialCells, result.HighestMinimumZ, result.LowestMaximumZ,
+            highPackage ? highPackage->c_str() : "unavailable", lowPackage ? lowPackage->c_str() : "unavailable",
+            horizontalRadius, verticalRadius);
+        for (const auto& grid : result.Grids)
+        {
+            const auto name = PrivateStreamingDefinition::ResolvePackagePath(grid.Grid, _bindings.Names);
+            LogGridDiscovery(grid.Grid.IsValid() ? (name ? name->c_str() : "native grid name unavailable")
+                : "no grid association", grid);
+        }
+        if (result.OtherGrids.Candidates)
+            LogGridDiscovery("additional grids", result.OtherGrids);
+    }
+
+    /** Reports bounded per-grid attribution from the original metadata visitor. */
+    void PrivateStreamingSession::LogGridDiscovery(const char* label,
+        const PrivateWorldNative::GridDiscoveryCounts& counts) const
+    {
+        Logf(Level::Warn,
+            "Private Terrain grid discovery, generation = %llu, world = %p, grid = %s, gridIndex = %d, gridNumber = %u, candidates = %zu, required = %zu, spatial = %zu, nonSpatial = %zu, hlod = %zu, dataLayerExcluded = %zu, hlodExcluded = %zu, boundsExcluded = %zu, duplicates = %zu",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(), label,
+            counts.Grid.ComparisonIndex, counts.Grid.Number, counts.Candidates, counts.Required,
+            counts.Spatial, counts.NonSpatial, counts.Hlod, counts.DataLayerExcluded,
+            counts.HlodExcluded, counts.BoundsExcluded, counts.Duplicates);
+    }
 
     /** Keeps content-specific names external and observes the effective state after normal native state changes. */
     bool PrivateStreamingSession::ConfigureDataLayers()
@@ -1257,10 +1357,15 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         const auto rootClass = _bindings.PrivateWorld.ResolveSceneComponentClass(
             _bindings.PrivateWorld.Context);
-        if (!rootClass || !_bindings.PrivateWorld.HasClassFullName(
+        if (!rootClass)
+        {
+            Fail("ResolveSceneComponentClass returned no class for the private streaming actor, expectedClass = /Script/Engine.SceneComponent.");
+            return false;
+        }
+        if (!_bindings.PrivateWorld.HasClassFullName(
                 _bindings.PrivateWorld.Context, rootClass, "Class Engine.SceneComponent"))
         {
-            Fail("The SDK did not resolve the Engine.SceneComponent class for the private streaming actor.");
+            Fail("The resolved class did not match Class Engine.SceneComponent for the private streaming actor.");
             return false;
         }
         const auto root = _bindings.PrivateWorld.SpawnObject(
@@ -1314,11 +1419,16 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         const auto sourceClass = _bindings.PrivateWorld.ResolveStreamingSourceComponentClass(
             _bindings.PrivateWorld.Context);
-        if (!sourceClass || !_bindings.PrivateWorld.HasClassFullName(
+        if (!sourceClass)
+        {
+            Fail("ResolveStreamingSourceComponentClass returned no class, expectedClass = /Script/Engine.WorldPartitionStreamingSourceComponent.");
+            return false;
+        }
+        if (!_bindings.PrivateWorld.HasClassFullName(
                 _bindings.PrivateWorld.Context, sourceClass,
                 "Class Engine.WorldPartitionStreamingSourceComponent"))
         {
-            Fail("The SDK did not resolve the Engine.WorldPartitionStreamingSourceComponent class.");
+            Fail("The resolved class did not match Class Engine.WorldPartitionStreamingSourceComponent.");
             return false;
         }
         const auto source = _bindings.PrivateWorld.SpawnObject(
@@ -1397,9 +1507,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         if (status_ == Status::Retiring)
             return;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto initializationStart = std::chrono::steady_clock::now();
-#endif
         const bool initialized = InitializeWorld();
         if (status_ == Status::Retiring)
             return;
@@ -1408,11 +1516,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             Fail("Private initialization, effective modes or Data Layer validation failed.");
             return;
         }
+        const auto spatialStart = std::chrono::steady_clock::now();
         if (!ResolveSpatialConfiguration())
         {
             Fail("Native runtime grid metadata did not resolve a valid page residency region.");
             return;
         }
+        const auto spatialEnd = std::chrono::steady_clock::now();
         const auto hlodClass = _bindings.PrivateWorld.ResolveWorldPartitionHlodRuntimeSubsystemClass(
             _bindings.PrivateWorld.Context);
         const auto hlodSubsystem = hlodClass ? _bindings.Worlds.GetWorldSubsystem(
@@ -1431,9 +1541,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             Fail("Native runtime cell discovery produced no valid exact-bounds residency set.");
             return;
         }
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto sourceSetupStart = std::chrono::steady_clock::now();
-#endif
         bool sourceCreated = false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1448,55 +1556,54 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         if (status_ != Status::Retiring)
         {
             status_ = Status::Streaming;
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-            cellStreamingStart_ = std::chrono::steady_clock::now();
+            const auto sourceSetupEnd = std::chrono::steady_clock::now();
             using Milliseconds = std::chrono::duration<double, std::milli>;
-            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
-                "MiniMap: private terrain setup timing generation=%llu worldInitializationMs=%.2f sourceSetupMs=%.2f",
+            Logf(Level::Info,
+                "Private Terrain streaming source registered, generation = %llu, worldInitializationMs = %.2f, spatialResolutionMs = %.2f, sourceSetupMs = %.2f",
                 static_cast<unsigned long long>(generation_),
-                Milliseconds(sourceSetupStart - initializationStart).count(),
-                Milliseconds(cellStreamingStart_ - sourceSetupStart).count());
+                Milliseconds(spatialStart - initializationStart).count(),
+                Milliseconds(spatialEnd - spatialStart).count(),
+                Milliseconds(sourceSetupEnd - sourceSetupStart).count());
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+            cellStreamingStart_ = sourceSetupEnd;
             ReportProgress("streaming_private_levels");
 #endif
         }
     }
 
-    /** Proves required package/level ownership and completed native registration without diagnostic actors. */
-    bool PrivateStreamingSession::HasCellEvidence(const RequiredStreamingCell& cell,
-        Native::ObjectHandleBase stream) const
+    /** Returns the first failed level, package or world predicate, or null when all pass. */
+    const char* PrivateStreamingSession::ReadCellEvidenceBlocker(const RequiredStreamingCell& cell,
+        Native::ObjectHandleBase level) const
     {
-        const auto level = _bindings.LevelStreaming.GetLoadedLevel(
-            _bindings.LevelStreaming.Context, stream);
-        if (!level || _bindings.LevelStreaming.GetLevelOwningWorld(
-                _bindings.LevelStreaming.Context, level) != world_ ||
-            !native_.IsLevelReady(level))
-            return false;
+        if (!level)
+            return "loaded level handle unavailable";
+        if (_bindings.LevelStreaming.GetLevelOwningWorld(_bindings.LevelStreaming.Context, level) != world_)
+            return "loaded level owning world does not match private capture world";
+        const char* levelBlocker = nullptr;
+        if (!native_.IsLevelReady(level, &levelBlocker))
+            return levelBlocker;
         const auto levelOuter = _bindings.Worlds.GetOuter(_bindings.Worlds.Context, level);
         if (!levelOuter)
-            return false;
-        const auto worldClass = _bindings.PrivateWorld.ResolveWorldClass(
-            _bindings.PrivateWorld.Context);
-        if (!_bindings.Admission.IsA(
-                _bindings.Admission.Context, levelOuter, worldClass))
-            return false;
+            return "loaded level outer unavailable";
+        const auto worldClass = _bindings.PrivateWorld.ResolveWorldClass(_bindings.PrivateWorld.Context);
+        if (!_bindings.Admission.IsA(_bindings.Admission.Context, levelOuter, worldClass))
+            return "loaded level outer is not a world";
         const auto cellWorld = Native::WorldHandle::FromOpaque(levelOuter.GetOpaque());
         if (cellWorld == world_)
-            return false;
-        const auto cellPackageObject = _bindings.Worlds.GetOuter(
-            _bindings.Worlds.Context, levelOuter);
+            return "loaded cell outer is the private root world";
+        const auto cellPackageObject = _bindings.Worlds.GetOuter(_bindings.Worlds.Context, levelOuter);
         if (!cellPackageObject)
-            return false;
-        const auto cellPackageName = _bindings.Worlds.GetPackageName(
-            _bindings.Worlds.Context,
-            Native::PackageHandle::FromOpaque(cellPackageObject.GetOpaque()));
-        if (cellPackageName.ComparisonIndex != cell.PrivatePackage.ComparisonIndex ||
-            cellPackageName.Number != cell.PrivatePackage.Number ||
-            _bindings.Worlds.GetPersistentLevel(_bindings.Worlds.Context, cellWorld) != level ||
-            !_bindings.Worlds.IsPreviewWorld(_bindings.Worlds.Context, cellWorld) ||
-            _bindings.Worlds.FindWorldInPackage(_bindings.Worlds.Context,
-                Native::PackageHandle::FromOpaque(cellPackageObject.GetOpaque())) != cellWorld)
-            return false;
-        return true;
+            return "loaded cell outer world has no package";
+        const auto package = Native::PackageHandle::FromOpaque(cellPackageObject.GetOpaque());
+        if (_bindings.Worlds.GetPackageName(_bindings.Worlds.Context, package) != cell.PrivatePackage)
+            return "actual loaded package differs from expected private package";
+        if (_bindings.Worlds.GetPersistentLevel(_bindings.Worlds.Context, cellWorld) != level)
+            return "loaded level is not the package world persistent level";
+        if (!_bindings.Worlds.IsPreviewWorld(_bindings.Worlds.Context, cellWorld))
+            return "loaded cell package world is not GamePreview";
+        if (_bindings.Worlds.FindWorldInPackage(_bindings.Worlds.Context, package) != cellWorld)
+            return "package world lookup did not return the loaded level outer";
+        return nullptr;
     }
 
     /** Checks every configured layer against its retained private-manager instance and effective state. */
@@ -1535,7 +1642,19 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const bool enumerationSucceeded = _bindings.WorldStreaming.Enumerate(
             _bindings.WorldStreaming.Context, world_, false, &ObserveRequiredStream, &observation);
         if (!enumerationSucceeded && !observation.Ready)
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Private Terrain residency observation failed, operation = EnumerateWorldStreamingLevels, world = %p, sourceIndex = %d, sourceNumber = %u",
+                world_.GetOpaque(), cell.SourcePackage.ComparisonIndex, cell.SourcePackage.Number);
+            if (!diagnostics.FirstIncompleteCellReason)
+            {
+                diagnostics.FirstIncompleteCell = cell;
+                diagnostics.FirstIncompleteCellReason = "stream enumeration failed";
+            }
             return false;
+        }
+        if (!observation.Ready && !diagnostics.FirstIncompleteCellReason)
+            RecordIncompleteCell(observation, diagnostics);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         if (!observation.SourceMatched && diagnostics.IdentitySampleCount < diagnostics.IdentitySamples.size())
             AddResidencyIdentitySample(cell, {}, {}, diagnostics);
@@ -1557,6 +1676,27 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         return observation.Ready;
     }
 
+    /** Copies the first observed package pair and its most direct failing readiness condition. */
+    void PrivateStreamingSession::RecordIncompleteCell(const RequiredCellObservation& observation,
+        ResidencyDiagnostics& diagnostics)
+    {
+        diagnostics.FirstIncompleteCell = *observation.Cell;
+        diagnostics.FirstObservedPrivatePackage = observation.ObservedPrivatePackage;
+        diagnostics.FirstSourceMatched = observation.SourceMatched;
+        if (observation.EvidenceBlocker)
+            diagnostics.FirstIncompleteCellReason = observation.EvidenceBlocker;
+        else if (!observation.SourceMatched)
+            diagnostics.FirstIncompleteCellReason = "source package not matched";
+        else if (!observation.Loaded)
+            diagnostics.FirstIncompleteCellReason = "required stream not loaded";
+        else if (observation.PrivateMismatch)
+            diagnostics.FirstIncompleteCellReason = "private package not matched";
+        else if (!observation.Visible)
+            diagnostics.FirstIncompleteCellReason = "required stream not visible";
+        else if (observation.Pending)
+            diagnostics.FirstIncompleteCellReason = "required stream transition pending";
+    }
+
     /** Visits source streams until one exact private destination has completed residency. */
     bool PrivateStreamingSession::ObserveRequiredStream(void* context, Native::ObjectHandleBase stream)
     {
@@ -1571,56 +1711,58 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             sourceName.Number != observation.Cell->SourcePackage.Number)
             return true;
         observation.SourceMatched = true;
-        observation.Ready = session.ObserveRequiredStreamingObject(*observation.Cell, stream,
-            *observation.Diagnostics, observation.Loaded, observation.Visible,
-            observation.Pending, observation.PrivateMismatch);
+        observation.Ready = session.ObserveRequiredStreamingObject(stream, observation);
         return !observation.Ready;
     }
 
     /** Checks one source-matched stream and copies mismatched package evidence without retaining it. */
-    bool PrivateStreamingSession::ObserveRequiredStreamingObject(const RequiredStreamingCell& cell,
-        Native::ObjectHandleBase stream, ResidencyDiagnostics& diagnostics, bool& loaded, bool& visible,
-        bool& pending, bool& privateMismatch) const
+    bool PrivateStreamingSession::ObserveRequiredStreamingObject(Native::ObjectHandleBase stream,
+        RequiredCellObservation& observation) const
     {
+        const auto& cell = *observation.Cell;
         const bool streamLoaded = _bindings.LevelStreaming.IsLoaded(
             _bindings.LevelStreaming.Context, stream);
-        loaded = loaded || streamLoaded;
+        observation.Loaded = observation.Loaded || streamLoaded;
         const bool streamVisible = streamLoaded && _bindings.LevelStreaming.IsVisible(
             _bindings.LevelStreaming.Context, stream);
-        visible = visible || streamVisible;
+        observation.Visible = observation.Visible || streamVisible;
         const bool transitionPending = _bindings.LevelStreaming.IsStreamingStatePending(
             _bindings.LevelStreaming.Context, stream);
-        pending = pending || transitionPending;
+        observation.Pending = observation.Pending || transitionPending;
         const auto level = _bindings.LevelStreaming.GetLoadedLevel(
             _bindings.LevelStreaming.Context, stream);
         bool destinationMatches = false;
+        StreamingName actualPackage;
         const auto levelOuter = level
             ? _bindings.Worlds.GetOuter(_bindings.Worlds.Context, level) : Native::ObjectHandleBase{};
-        if (level && levelOuter)
+        if (levelOuter && _bindings.Admission.IsA(_bindings.Admission.Context, levelOuter,
+                _bindings.PrivateWorld.ResolveWorldClass(_bindings.PrivateWorld.Context)))
         {
-            const auto worldClass = _bindings.PrivateWorld.ResolveWorldClass(
-                _bindings.PrivateWorld.Context);
-            if (_bindings.Admission.IsA(
-                    _bindings.Admission.Context, levelOuter, worldClass))
+            const auto cellPackageObject = _bindings.Worlds.GetOuter(_bindings.Worlds.Context, levelOuter);
+            if (Native::WorldHandle::FromOpaque(levelOuter.GetOpaque()) != world_ && cellPackageObject)
             {
-                const auto cellWorld = Native::WorldHandle::FromOpaque(levelOuter.GetOpaque());
-                const auto cellPackageObject = _bindings.Worlds.GetOuter(
-                    _bindings.Worlds.Context, levelOuter);
-                if (cellWorld != world_ && cellPackageObject)
-                {
-                    const auto cellPackageName = _bindings.Worlds.GetPackageName(
-                        _bindings.Worlds.Context,
-                        Native::PackageHandle::FromOpaque(cellPackageObject.GetOpaque()));
-                    destinationMatches = cellPackageName.ComparisonIndex == cell.PrivatePackage.ComparisonIndex &&
-                        cellPackageName.Number == cell.PrivatePackage.Number;
-                }
+                actualPackage = _bindings.Worlds.GetPackageName(_bindings.Worlds.Context,
+                    Native::PackageHandle::FromOpaque(cellPackageObject.GetOpaque()));
+                destinationMatches = actualPackage == cell.PrivatePackage;
             }
         }
         const bool streamPrivateMismatch = streamLoaded && !destinationMatches;
-        privateMismatch = privateMismatch || streamPrivateMismatch;
-        if (streamLoaded && streamVisible && !transitionPending && HasCellEvidence(cell, stream))
-            return true;
+        observation.PrivateMismatch = observation.PrivateMismatch || streamPrivateMismatch;
+        if (!observation.ObservedPrivatePackage.IsValid())
+            observation.ObservedPrivatePackage = actualPackage;
+        if (streamLoaded && streamVisible && !transitionPending)
+        {
+            const char* blocker = ReadCellEvidenceBlocker(cell, level);
+            if (!blocker)
+                return true;
+            if (!observation.EvidenceBlocker)
+            {
+                observation.EvidenceBlocker = blocker;
+                observation.ObservedPrivatePackage = actualPackage;
+            }
+        }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+        auto& diagnostics = *observation.Diagnostics;
         if (streamPrivateMismatch && diagnostics.IdentitySampleCount < diagnostics.IdentitySamples.size())
             AddResidencyIdentitySample(cell, stream, level, diagnostics);
 #endif
@@ -1747,7 +1889,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
 
     /** Checks actual private cell residency without treating deferred render work as missing cells. */
-    bool PrivateStreamingSession::HasRequiredCellResidency()
+    bool PrivateStreamingSession::HasRequiredCellResidency(ResidencyDiagnostics* receipt)
     {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope residencyTiming(
@@ -1762,6 +1904,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             _bindings.PrivateWorld.IsStreamingSourceComplete(
                 _bindings.PrivateWorld.Context, source_);
         diagnostics.OutstandingLevelRequests = levels_.GetRequestIds(_bindings.LevelStreaming).size();
+        _progressionDiagnostics.SourceObserved = true;
+        _progressionDiagnostics.SourceAvailable = diagnostics.SourceAvailable;
+        _progressionDiagnostics.SourceComplete = diagnostics.SourceComplete;
+        _progressionDiagnostics.LastSourceObservation = std::chrono::steady_clock::now();
+        _progressionDiagnostics.PendingPackageRequests = diagnostics.OutstandingLevelRequests;
+        _progressionDiagnostics.PendingPackageRequestsObserved = true;
         diagnostics.DataLayersChecked = true;
         diagnostics.DataLayersReady = AreDataLayersReady();
         if (diagnostics.RequiredCells == 0)
@@ -1799,7 +1947,37 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 ? "world_partition_visibility_pending" : "end_of_frame_render_work_pending";
         ReportResidencyDiagnostics(diagnostics);
 #endif
+        _progressionDiagnostics.LastBlocker = diagnostics.BlockingPredicate
+            ? diagnostics.BlockingPredicate : "none";
+        if (receipt)
+            *receipt = diagnostics;
         return requiredCellResidencyReady;
+    }
+
+    /** Reports changes in streaming readiness using the observations from the existing evaluation. */
+    void PrivateStreamingSession::ReportStreamingBlocker(const char* reason, RequiredStreamingCell cell,
+        StreamingName observed, bool sourceMatched)
+    {
+        if (_lastStreamingBlocker == reason && _lastStreamingBlockerCell == cell &&
+            _lastObservedPrivatePackage == observed && _lastBlockerSourceMatched == sourceMatched)
+            return;
+        _lastStreamingBlocker = reason;
+        _lastStreamingBlockerCell = cell;
+        _lastObservedPrivatePackage = observed;
+        _lastBlockerSourceMatched = sourceMatched;
+        if (!reason)
+            return;
+        const auto source = PrivateStreamingDefinition::ResolvePackagePath(cell.SourcePackage, _bindings.Names);
+        const auto expected = PrivateStreamingDefinition::ResolvePackagePath(cell.PrivatePackage, _bindings.Names);
+        const auto actual = PrivateStreamingDefinition::ResolvePackagePath(observed, _bindings.Names);
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private Terrain streaming readiness pending, generation = %llu, world = %p, reason = %s, sourceMatched = %s, sourceIndex = %d, sourceNumber = %u, privateIndex = %d, privateNumber = %u, actualIndex = %d, actualNumber = %u, sourcePackage = %s, expectedPrivatePackage = %s, actualPrivatePackage = %s",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(), reason,
+            cell.SourcePackage.IsValid() ? (sourceMatched ? "true" : "false") : "unavailable",
+            cell.SourcePackage.ComparisonIndex, cell.SourcePackage.Number,
+            cell.PrivatePackage.ComparisonIndex, cell.PrivatePackage.Number,
+            observed.ComparisonIndex, observed.Number, source ? source->c_str() : "unavailable",
+            expected ? expected->c_str() : "unavailable", actual ? actual->c_str() : "unavailable");
     }
 
     /** Requires actual residency and an empty native deferred-work state before capture. */
@@ -1816,6 +1994,25 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const bool deferredReady = !visibilityPending && !_bindings.Worlds.HasEndOfFrameUpdates(
             _bindings.Worlds.Context,
             world_);
+        if (status_ == Status::SubmittingDeferredWork)
+        {
+            auto& diagnostics = _progressionDiagnostics;
+            diagnostics.DeferredVisibilityObserved = true;
+            diagnostics.DeferredVisibilityPending = visibilityPending;
+            diagnostics.DeferredEndOfFrameObserved = !visibilityPending;
+            diagnostics.DeferredEndOfFramePending = !visibilityPending && !deferredReady;
+            const auto state = visibilityPending ? DeferredWorkObservationState::NotEvaluated :
+                !world_ || !_bindings.Worlds.HasEndOfFrameUpdates
+                ? DeferredWorkObservationState::Unavailable
+                : deferredReady ? DeferredWorkObservationState::Clear : DeferredWorkObservationState::Pending;
+            RecordDeferredWorkObservation(DeferredWorkObservationPoint::FinalReadiness, state);
+        }
+        if (status_ == Status::Streaming)
+        {
+            const char* reason = visibilityPending
+                ? "private visibility pending" : "private end of frame work pending";
+            ReportStreamingBlocker(deferredReady ? nullptr : reason, {});
+        }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         if (hasResidencyDiagnostics_)
         {
@@ -2135,10 +2332,40 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Advances private streaming and actor routing, then submits a fence for a positively ready candidate. */
     void PrivateStreamingSession::AdvanceStreaming()
     {
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        ++_progressionDiagnostics.StreamingCalls;
+        _progressionDiagnostics.LastStreamingCall = start;
+        if (_streamingTiming.Advances == 0)
+            _streamingTiming.WindowStart = start;
+        if (AdvanceStreamingLevels())
+        {
+
+            // Service the private world's deferred components before testing render readiness.
+            const auto endOfFrameStart = Clock::now();
+            _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context, world_);
+            const auto readinessStart = Clock::now();
+            _streamingTiming.EndOfFrame += readinessStart - endOfFrameStart;
+            if (status_ != Status::Retiring)
+                AdvanceResidencyReadiness();
+            _streamingTiming.Readiness += Clock::now() - readinessStart;
+        }
+        const auto end = Clock::now();
+        _streamingTiming.Total += end - start;
+        _streamingTiming.Maximum = (std::max)(_streamingTiming.Maximum, end - start);
+        ++_streamingTiming.Advances;
+        if (end - _streamingTiming.WindowStart >= std::chrono::seconds(5))
+            LogStreamingTiming();
+    }
+
+    /** Updates policy and levels in order, preserving ownership observations around both calls. */
+    bool PrivateStreamingSession::AdvanceStreamingLevels()
+    {
+        using Clock = std::chrono::steady_clock;
         if (!ObservePrivateStreamingLevels())
         {
             Fail("Foreign private streaming-level ownership observed.");
-            return;
+            return false;
         }
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -2146,44 +2373,110 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
                 MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::PartitionUpdate);
 #endif
+            const auto phaseStart = Clock::now();
+            ++_progressionDiagnostics.PartitionCalls;
             native_.AdvancePartition(
                 subsystem_);
+            const auto elapsed = Clock::now() - phaseStart;
+            ++_progressionDiagnostics.PartitionReturned;
+            _progressionDiagnostics.LastPartitionReturn = Clock::now();
+            _streamingTiming.Partition += elapsed;
+            _streamingTiming.MaxPartition = (std::max)(_streamingTiming.MaxPartition, elapsed);
+            ++_streamingTiming.PartitionCalls;
         }
         if (!ObservePrivateStreamingLevels())
         {
             Fail("Foreign streaming-level ownership after policy update.");
-            return;
+            return false;
         }
         if (status_ == Status::Retiring)
-            return;
+            return false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope levelTiming(
                 MiniMapLib::TerrainProfile::CaptureAdvancement,
                 MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::LevelUpdate);
 #endif
+            const auto phaseStart = Clock::now();
+            ++_progressionDiagnostics.LevelCalls;
             native_.AdvanceLevels(
                 world_);
+            const auto elapsed = Clock::now() - phaseStart;
+            ++_progressionDiagnostics.LevelReturned;
+            _progressionDiagnostics.LastLevelReturn = Clock::now();
+            _streamingTiming.Levels += elapsed;
+            _streamingTiming.MaxLevels = (std::max)(_streamingTiming.MaxLevels, elapsed);
+            ++_streamingTiming.LevelsCalls;
         }
         if (!ObservePrivateStreamingLevels())
         {
             Fail("Foreign cell-level ownership after level update.");
-            return;
+            return false;
         }
-        if (status_ == Status::Retiring)
+        return status_ != Status::Retiring;
+    }
+
+    /** Emits one summary per timing window with counts sampled from the registered level list. */
+    void PrivateStreamingSession::LogStreamingTiming()
+    {
+        using Clock = std::chrono::steady_clock;
+        if (_streamingTiming.Advances == 0)
             return;
-        // This world is not engine-ticked: service deferred component work before testing render-state readiness.
-        _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context,
-            world_);
-        if (status_ != Status::Retiring)
-            AdvanceResidencyReadiness();
+        /** Borrows level observations for the synchronous inventory sample. */
+        struct LevelCounts
+        {
+            const Native::LevelStreamingAccess& Access;
+            std::size_t Loaded = 0;
+            std::size_t Visible = 0;
+        } counts{_bindings.LevelStreaming};
+        const auto observe = [](void* context, Native::ObjectHandleBase stream)
+        {
+            auto& levels = *static_cast<LevelCounts*>(context);
+            if (stream && levels.Access.IsLoaded(levels.Access.Context, stream))
+            {
+                ++levels.Loaded;
+                if (levels.Access.IsVisible(levels.Access.Context, stream))
+                    ++levels.Visible;
+            }
+            return true;
+        };
+        const auto& streaming = _bindings.WorldStreaming;
+        const bool counted = streaming.Enumerate(streaming.Context, world_, false, observe, &counts);
+        const auto milliseconds = [](auto duration)
+        {
+            return std::chrono::duration<double, std::milli>(duration).count();
+        };
+        const int registeredLevels = _bindings.Worlds.GetStreamingLevelCount(_bindings.Worlds.Context, world_);
+        const int consideredLevels = _bindings.Worlds.GetConsiderationLevelCount(
+            _bindings.Worlds.Context, world_);
+        _progressionDiagnostics.RegisteredLevels = registeredLevels;
+        _progressionDiagnostics.ConsideredLevels = consideredLevels;
+        _progressionDiagnostics.LoadedLevels = counts.Loaded;
+        _progressionDiagnostics.VisibleLevels = counts.Visible;
+        _progressionDiagnostics.LevelCountsAvailable = counted;
+        _progressionDiagnostics.LastLevelCountsObservation = Clock::now();
+        Logf(Level::Warn,
+            "Private Terrain streaming timing, generation = %llu, world = %p, phase = streaming, advances = %u, totalMs = %.2f, maxAdvanceMs = %.2f, partitionCalls = %u, partitionMs = %.2f, maxPartitionMs = %.2f, levelCalls = %u, levelUpdateMs = %.2f, maxLevelUpdateMs = %.2f, endOfFrameMs = %.2f, readinessMs = %.2f, registeredLevels = %d, consideredLevels = %d, countsAvailable = %s, loadedLevels = %zu, visibleLevels = %zu",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(), _streamingTiming.Advances,
+            milliseconds(_streamingTiming.Total), milliseconds(_streamingTiming.Maximum),
+            _streamingTiming.PartitionCalls, milliseconds(_streamingTiming.Partition),
+            milliseconds(_streamingTiming.MaxPartition), _streamingTiming.LevelsCalls,
+            milliseconds(_streamingTiming.Levels), milliseconds(_streamingTiming.MaxLevels),
+            milliseconds(_streamingTiming.EndOfFrame), milliseconds(_streamingTiming.Readiness),
+            registeredLevels, consideredLevels,
+            counted ? "true" : "false", counts.Loaded, counts.Visible);
+        _streamingTiming = {};
     }
 
     /** Routes the settled private scene, advances native Niagara, then fences deferred render work. */
     void PrivateStreamingSession::AdvanceResidencyReadiness()
     {
-        if (!HasRequiredCellResidency())
+        ResidencyDiagnostics receipt;
+        if (!HasRequiredCellResidency(&receipt))
         {
+            ReportStreamingBlocker(receipt.FirstIncompleteCellReason
+                ? receipt.FirstIncompleteCellReason : receipt.BlockingPredicate,
+                receipt.FirstIncompleteCell, receipt.FirstObservedPrivatePackage, receipt.FirstSourceMatched);
             if (_niagaraCpuPreparationCompleted)
             {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -2328,17 +2621,23 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Submits the native deferred-work boundary and fences the resulting render commands. */
     void PrivateStreamingSession::SubmitDeferredWorldWork()
     {
+        BeginDeferredWorkCycle();
         _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context,
             world_);
+        RecordDeferredWorkObservation(DeferredWorkObservationPoint::AfterSend,
+            ReadDeferredEndOfFrameState());
         if (status_ == Status::Retiring)
+        {
+            RecordDeferredWorkCyclePattern();
             return;
+        }
         native_.BeginFence();
         if (status_ != Status::Retiring)
             status_ = Status::SubmittingDeferredWork;
+        RecordDeferredFenceSubmission();
     }
 
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-    /** Maps the retained private streaming phase to a stable development label. */
+    /** Maps the retained private streaming phase to a stable operational label. */
     const char* PrivateStreamingSession::StatusName(Status status) noexcept
     {
         switch (status)
@@ -2357,6 +2656,277 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         return "unknown";
     }
 
+    /** Reports bounded session and existing native progression evidence without performing native queries. */
+    void PrivateStreamingSession::ReportProgressionDiagnostics(const char* reason, bool force)
+    {
+        using Clock = std::chrono::steady_clock;
+        auto& diagnostics = _progressionDiagnostics;
+        const auto now = Clock::now();
+        if (diagnostics.WindowStart == Clock::time_point{})
+            diagnostics.WindowStart = now;
+        const bool stateChanged = !diagnostics.HasReportedState ||
+            diagnostics.LastReportedStatus != status_ || diagnostics.LastReportedGate != diagnostics.LastGate ||
+            diagnostics.LastReportedDeferredBranch != diagnostics.LastDeferredBranch ||
+            diagnostics.LastReportedDeferredWorkPattern != diagnostics.LastDeferredWorkPattern;
+        const bool transitionRateLimited = stateChanged && !force && diagnostics.LastReport != Clock::time_point{} &&
+            now - diagnostics.LastReport < std::chrono::seconds(1);
+        if (!force && (transitionRateLimited ||
+            (!stateChanged && now - diagnostics.WindowStart < std::chrono::seconds(5))))
+            return;
+        LogProgressionSummary(force ? reason : stateChanged ? "state transition" : reason, now);
+        diagnostics.WindowStart = now;
+        diagnostics.LastReport = now;
+        diagnostics.ReportedSessionCalls = diagnostics.SessionCalls;
+        diagnostics.ReportedReentrantRejects = diagnostics.ReentrantRejects;
+        diagnostics.ReportedInactiveRejects = diagnostics.InactiveRejects;
+        diagnostics.ReportedCanAdvanceRejects = diagnostics.CanAdvanceRejects;
+        diagnostics.ReportedAdmittedCalls = diagnostics.AdmittedCalls;
+        diagnostics.ReportedStreamingCalls = diagnostics.StreamingCalls;
+        diagnostics.ReportedPartitionCalls = diagnostics.PartitionCalls;
+        diagnostics.ReportedPartitionReturned = diagnostics.PartitionReturned;
+        diagnostics.ReportedLevelCalls = diagnostics.LevelCalls;
+        diagnostics.ReportedLevelReturned = diagnostics.LevelReturned;
+        diagnostics.ReportedDeferredFenceSubmissions = diagnostics.DeferredFenceSubmissions;
+        diagnostics.ReportedDeferredFencePolls = diagnostics.DeferredFencePolls;
+        diagnostics.ReportedDeferredFenceCompletions = diagnostics.DeferredFenceCompletions;
+        diagnostics.ReportedRetirementFencePolls = diagnostics.RetirementFencePolls;
+        diagnostics.ReportedRetirementFenceCompletions = diagnostics.RetirementFenceCompletions;
+        diagnostics.LastReportedStatus = status_;
+        diagnostics.LastReportedGate = diagnostics.LastGate;
+        diagnostics.LastReportedDeferredBranch = diagnostics.LastDeferredBranch;
+        diagnostics.LastReportedDeferredWorkPattern = diagnostics.LastDeferredWorkPattern;
+        diagnostics.ReportedDeferredWorkPatternOccurrences = diagnostics.DeferredWorkPatternOccurrences;
+        diagnostics.HasReportedState = true;
+    }
+
+    /** Formats the latest copied progression observations as one bounded operational receipt. */
+    void PrivateStreamingSession::LogProgressionSummary(const char* reason,
+        std::chrono::steady_clock::time_point now) const
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto& diagnostics = _progressionDiagnostics;
+        const auto milliseconds = [](Clock::duration duration)
+        {
+            return std::chrono::duration<double, std::milli>(duration).count();
+        };
+        const auto elapsedSince = [&now, &milliseconds](Clock::time_point timestamp)
+        {
+            return timestamp == Clock::time_point{} ? -1.0 : milliseconds(now - timestamp);
+        };
+        const char* sourceState = !diagnostics.SourceObserved ? "not observed" :
+            diagnostics.SourceComplete ? "complete" : "incomplete";
+        const char* countsState = diagnostics.LevelCountsAvailable ? "available" : "not observed";
+        const char* requestState = diagnostics.PendingPackageRequestsObserved ? "observed" : "not observed";
+        const char* fencePollState = !diagnostics.LastFencePollObserved ? "not evaluated" :
+            diagnostics.LastFencePollComplete ? "complete" : "pending";
+        const char* currentFencePollState = !diagnostics.CurrentFencePollObserved ? "not evaluated" :
+            diagnostics.LastFencePollComplete ? "complete" : "pending";
+        const char* deferredResidencyState = !diagnostics.DeferredResidencyObserved ? "not evaluated" :
+            diagnostics.DeferredResidencyReady ? "ready" : "not ready";
+        const char* deferredVisibilityState = !diagnostics.DeferredVisibilityObserved ? "not evaluated" :
+            diagnostics.DeferredVisibilityPending ? "pending" : "clear";
+        const char* deferredEndOfFrameState = !diagnostics.DeferredEndOfFrameObserved ? "not evaluated" :
+            diagnostics.DeferredEndOfFramePending ? "pending" : "clear";
+        const char* retirementFenceState = !diagnostics.RetirementFenceOwnershipObserved ? "not evaluated" :
+            diagnostics.RetirementFenceActive ? "active" : "inactive";
+        const char* retirementBlockerState = !diagnostics.RetirementFenceBlockerObserved ? "not evaluated" :
+            diagnostics.RetirementFenceBlocker ? "yes" : "no";
+        const char* deferredWorkCycleState = diagnostics.DeferredWorkCycle == 0 ? "not started" :
+            diagnostics.DeferredWorkCycleActive ? "active" : "complete";
+        const auto deferredWorkPatternCycles = diagnostics.DeferredWorkPatternOccurrences -
+            diagnostics.ReportedDeferredWorkPatternOccurrences;
+        Logf(Level::Warn,
+            "Private Terrain progression, generation = %llu, world = %p, reason = %s, windowMs = %.0f, status = %s, phase = %s, gate = %s, sessionCalls = %llu, reentrantRejects = %llu, inactiveRejects = %llu, canAdvanceRejects = %llu, admittedCalls = %llu, streamingCalls = %llu, partitionCalls = %llu, partitionReturned = %llu, levelCalls = %llu, levelReturned = %llu, deferredFenceSubmissions = %llu, deferredFencePolls = %llu, deferredFenceCompletions = %llu, retirementFencePolls = %llu, retirementFenceCompletions = %llu, lastFencePoll = %s, currentFencePoll = %s, fenceAgeMs = %.0f, deferredResidency = %s, visibility = %s, endOfFrame = %s, deferredBranch = %s, deferredWorkCycle = %llu, deferredWorkCycleState = %s, endFrameBeforeSend = %s, endFrameAfterSend = %s, endFrameAfterFence = %s, endFrameAfterResidency = %s, endFrameFinalReadiness = %s, endFramePattern = %s, endFramePatternCycles = %llu, retirementFence = %s, retirementFenceBlocker = %s, lastCanAdvanceReason = %s, sourceState = %s, sourceAvailable = %s, sourceAgeMs = %.0f, requestState = %s, pendingPackageRequests = %zu, registeredLevels = %d, consideredLevels = %d, loadedLevels = %zu, visibleLevels = %zu, countsState = %s, countsAgeMs = %.0f, lastSessionCallAgoMs = %.0f, lastAdmittedCallAgoMs = %.0f, lastStreamingCallAgoMs = %.0f, lastPartitionReturnAgoMs = %.0f, lastLevelReturnAgoMs = %.0f, blocker = %s",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(),
+            reason,
+            milliseconds(now - diagnostics.WindowStart), StatusName(status_), capture_ ? "capture" : StatusName(status_),
+            diagnostics.LastGate,
+            static_cast<unsigned long long>(diagnostics.SessionCalls - diagnostics.ReportedSessionCalls),
+            static_cast<unsigned long long>(diagnostics.ReentrantRejects - diagnostics.ReportedReentrantRejects),
+            static_cast<unsigned long long>(diagnostics.InactiveRejects - diagnostics.ReportedInactiveRejects),
+            static_cast<unsigned long long>(diagnostics.CanAdvanceRejects - diagnostics.ReportedCanAdvanceRejects),
+            static_cast<unsigned long long>(diagnostics.AdmittedCalls - diagnostics.ReportedAdmittedCalls),
+            static_cast<unsigned long long>(diagnostics.StreamingCalls - diagnostics.ReportedStreamingCalls),
+            static_cast<unsigned long long>(diagnostics.PartitionCalls - diagnostics.ReportedPartitionCalls),
+            static_cast<unsigned long long>(diagnostics.PartitionReturned - diagnostics.ReportedPartitionReturned),
+            static_cast<unsigned long long>(diagnostics.LevelCalls - diagnostics.ReportedLevelCalls),
+            static_cast<unsigned long long>(diagnostics.LevelReturned - diagnostics.ReportedLevelReturned),
+            static_cast<unsigned long long>(diagnostics.DeferredFenceSubmissions -
+                diagnostics.ReportedDeferredFenceSubmissions),
+            static_cast<unsigned long long>(diagnostics.DeferredFencePolls - diagnostics.ReportedDeferredFencePolls),
+            static_cast<unsigned long long>(diagnostics.DeferredFenceCompletions -
+                diagnostics.ReportedDeferredFenceCompletions),
+            static_cast<unsigned long long>(diagnostics.RetirementFencePolls -
+                diagnostics.ReportedRetirementFencePolls),
+            static_cast<unsigned long long>(diagnostics.RetirementFenceCompletions -
+                diagnostics.ReportedRetirementFenceCompletions),
+            fencePollState, currentFencePollState, elapsedSince(diagnostics.ActiveFenceSubmittedAt), deferredResidencyState,
+            deferredVisibilityState, deferredEndOfFrameState, diagnostics.LastDeferredBranch,
+            static_cast<unsigned long long>(diagnostics.DeferredWorkCycle), deferredWorkCycleState,
+            DeferredWorkObservationStateName(diagnostics.EndFrameBeforeSend),
+            DeferredWorkObservationStateName(diagnostics.EndFrameAfterSend),
+            DeferredWorkObservationStateName(diagnostics.EndFrameAfterFence),
+            DeferredWorkObservationStateName(diagnostics.EndFrameAfterResidency),
+            DeferredWorkObservationStateName(diagnostics.EndFrameFinalReadiness),
+            diagnostics.LastDeferredWorkPattern.c_str(),
+            static_cast<unsigned long long>(deferredWorkPatternCycles),
+            retirementFenceState, retirementBlockerState,
+            diagnostics.LastCanAdvanceReason.c_str(), sourceState,
+            diagnostics.SourceAvailable ? "true" : "false", elapsedSince(diagnostics.LastSourceObservation),
+            requestState, diagnostics.PendingPackageRequests,
+            diagnostics.RegisteredLevels, diagnostics.ConsideredLevels,
+            diagnostics.LoadedLevels, diagnostics.VisibleLevels, countsState,
+            elapsedSince(diagnostics.LastLevelCountsObservation), elapsedSince(diagnostics.LastSessionCall),
+            elapsedSince(diagnostics.LastAdmittedCall), elapsedSince(diagnostics.LastStreamingCall),
+            elapsedSince(diagnostics.LastPartitionReturn),
+            elapsedSince(diagnostics.LastLevelReturn), diagnostics.LastBlocker.c_str());
+    }
+
+    /** Starts one deferred fence cycle and observes end-of-frame state before its dispatch. */
+    void PrivateStreamingSession::BeginDeferredWorkCycle()
+    {
+        auto& diagnostics = _progressionDiagnostics;
+        ++diagnostics.DeferredWorkCycle;
+        diagnostics.DeferredWorkCycleActive = true;
+        diagnostics.EndFrameBeforeSend = DeferredWorkObservationState::NotEvaluated;
+        diagnostics.EndFrameAfterSend = DeferredWorkObservationState::NotEvaluated;
+        diagnostics.EndFrameAfterFence = DeferredWorkObservationState::NotEvaluated;
+        diagnostics.EndFrameAfterResidency = DeferredWorkObservationState::NotEvaluated;
+        diagnostics.EndFrameFinalReadiness = DeferredWorkObservationState::NotEvaluated;
+        RecordDeferredWorkObservation(DeferredWorkObservationPoint::BeforeSend,
+            ReadDeferredEndOfFrameState());
+    }
+
+    /** Reads the existing side-effect-free end-of-frame predicate without changing native state. */
+    PrivateStreamingSession::DeferredWorkObservationState
+        PrivateStreamingSession::ReadDeferredEndOfFrameState() const
+    {
+        if (!world_ || !_bindings.Worlds.HasEndOfFrameUpdates)
+            return DeferredWorkObservationState::Unavailable;
+        return _bindings.Worlds.HasEndOfFrameUpdates(_bindings.Worlds.Context, world_)
+            ? DeferredWorkObservationState::Pending : DeferredWorkObservationState::Clear;
+    }
+
+    /** Records one end-of-frame predicate result at its matching cycle boundary. */
+    void PrivateStreamingSession::RecordDeferredWorkObservation(DeferredWorkObservationPoint point,
+        DeferredWorkObservationState state)
+    {
+        auto& diagnostics = _progressionDiagnostics;
+        switch (point)
+        {
+        case DeferredWorkObservationPoint::BeforeSend:
+            diagnostics.EndFrameBeforeSend = state;
+            break;
+        case DeferredWorkObservationPoint::AfterSend:
+            diagnostics.EndFrameAfterSend = state;
+            break;
+        case DeferredWorkObservationPoint::AfterFence:
+            diagnostics.EndFrameAfterFence = state;
+            break;
+        case DeferredWorkObservationPoint::AfterResidency:
+            diagnostics.EndFrameAfterResidency = state;
+            break;
+        case DeferredWorkObservationPoint::FinalReadiness:
+            diagnostics.EndFrameFinalReadiness = state;
+            break;
+        }
+    }
+
+    /** Formats and reports only a first or changed five-boundary observation pattern. */
+    void PrivateStreamingSession::RecordDeferredWorkCyclePattern()
+    {
+        auto& diagnostics = _progressionDiagnostics;
+        if (!diagnostics.DeferredWorkCycleActive)
+            return;
+        const auto stateName = [](DeferredWorkObservationState state)
+        {
+            return DeferredWorkObservationStateName(state);
+        };
+        std::string pattern = stateName(diagnostics.EndFrameBeforeSend);
+        pattern.append(">");
+        pattern.append(stateName(diagnostics.EndFrameAfterSend));
+        pattern.append(">");
+        pattern.append(stateName(diagnostics.EndFrameAfterFence));
+        pattern.append(">");
+        pattern.append(stateName(diagnostics.EndFrameAfterResidency));
+        pattern.append(">");
+        pattern.append(stateName(diagnostics.EndFrameFinalReadiness));
+        diagnostics.DeferredWorkCycleActive = false;
+        if (diagnostics.LastDeferredWorkPattern == pattern)
+        {
+            ++diagnostics.DeferredWorkPatternOccurrences;
+            return;
+        }
+        diagnostics.LastDeferredWorkPattern = std::move(pattern);
+        diagnostics.DeferredWorkPatternOccurrences = 1;
+        diagnostics.ReportedDeferredWorkPatternOccurrences = 0;
+    }
+
+    /** Maps one end-of-frame predicate observation to its stable diagnostic label. */
+    const char* PrivateStreamingSession::DeferredWorkObservationStateName(
+        DeferredWorkObservationState state) noexcept
+    {
+        switch (state)
+        {
+        case DeferredWorkObservationState::NotEvaluated: return "not evaluated";
+        case DeferredWorkObservationState::Clear: return "clear";
+        case DeferredWorkObservationState::Pending: return "pending";
+        case DeferredWorkObservationState::Unavailable: return "unavailable";
+        }
+        return "unavailable";
+    }
+
+    /** Records a completed private-world fence submission and its diagnostic age origin. */
+    void PrivateStreamingSession::RecordDeferredFenceSubmission()
+    {
+        auto& diagnostics = _progressionDiagnostics;
+        ++diagnostics.DeferredFenceSubmissions;
+        diagnostics.ActiveFenceSubmittedAt = std::chrono::steady_clock::now();
+        diagnostics.CurrentFencePollObserved = false;
+        diagnostics.DeferredResidencyObserved = false;
+        diagnostics.DeferredVisibilityObserved = false;
+        diagnostics.DeferredEndOfFrameObserved = false;
+        diagnostics.RetirementFenceOwnershipObserved = true;
+        diagnostics.RetirementFenceActive = native_.HasFence();
+        diagnostics.RetirementFenceBlockerObserved = false;
+        diagnostics.RetirementFencePollObserved = false;
+        if (diagnostics.DeferredFenceSubmissions == 1)
+            RecordDeferredBranch("fence submitted");
+    }
+
+    /** Publishes only changed deferred branch observations through existing bounded receipts. */
+    void PrivateStreamingSession::RecordDeferredBranch(const char* branch)
+    {
+        auto& diagnostics = _progressionDiagnostics;
+        if (std::strcmp(diagnostics.LastDeferredBranch, branch) == 0)
+            return;
+        diagnostics.LastDeferredBranch = branch;
+        ReportProgressionDiagnostics("deferred branch", true);
+    }
+
+    /** Records an existing retirement fence poll and whether it currently blocks cleanup. */
+    void PrivateStreamingSession::RecordRetirementFencePoll(bool fenceComplete)
+    {
+        auto& diagnostics = _progressionDiagnostics;
+        const bool changed = !diagnostics.RetirementFencePollObserved ||
+            diagnostics.RetirementFencePollComplete != fenceComplete;
+        ++diagnostics.RetirementFencePolls;
+        diagnostics.LastFencePollObserved = true;
+        diagnostics.LastFencePollComplete = fenceComplete;
+        diagnostics.CurrentFencePollObserved = true;
+        diagnostics.RetirementFencePollObserved = true;
+        diagnostics.RetirementFencePollComplete = fenceComplete;
+        diagnostics.RetirementFenceOwnershipObserved = true;
+        diagnostics.RetirementFenceActive = native_.HasFence();
+        diagnostics.RetirementFenceBlockerObserved = true;
+        diagnostics.RetirementFenceBlocker = !fenceComplete;
+        if (fenceComplete)
+            ++diagnostics.RetirementFenceCompletions;
+        if (changed)
+            ReportProgressionDiagnostics("retirement fence state", true);
+    }
+
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
     /** Returns the current phase without advancing or inspecting native state. */
     const char* PrivateStreamingSession::GetDiagnosticPhaseName() const noexcept
     {
@@ -2371,9 +2941,52 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 
 #endif
 
+    /** Records reentrancy, lifecycle, and native runtime admission before advancing one session phase. */
+    bool PrivateStreamingSession::AdmitSessionAdvance(std::chrono::steady_clock::time_point callTime)
+    {
+        auto& progression = _progressionDiagnostics;
+        if (advancing_)
+        {
+            ++progression.ReentrantRejects;
+            progression.LastGate = "reentrant rejection";
+            ReportProgressionDiagnostics("session rejected", false);
+            return false;
+        }
+        if (status_ == Status::Inactive || status_ == Status::Retired)
+        {
+            ++progression.InactiveRejects;
+            progression.LastGate = status_ == Status::Inactive ? "inactive session" : "retired session";
+            if (admissionNeedsRetirement_)
+                TryShutdown();
+            ReportProgressionDiagnostics("session rejected", false);
+            return false;
+        }
+        const char* rejectionReason = nullptr;
+        if (!CanAdvance(_bindings.Runtime, &rejectionReason))
+        {
+            ++progression.CanAdvanceRejects;
+            progression.LastCanAdvanceReason = rejectionReason ? rejectionReason : "unknown rejection";
+            progression.LastGate = "CanAdvance rejected";
+            ReportProgressionDiagnostics("session rejected", false);
+            return false;
+        }
+        ++progression.AdmittedCalls;
+        progression.LastAdmittedCall = callTime;
+        progression.LastCanAdvanceReason = "none";
+        progression.LastGate = "admitted";
+        return true;
+    }
+
     /** Serializes engine progression and leaves all ownership intact if an exception interrupts it. */
     void PrivateStreamingSession::Advance()
     {
+        using Clock = std::chrono::steady_clock;
+        auto& progression = _progressionDiagnostics;
+        const auto callTime = Clock::now();
+        if (progression.WindowStart == Clock::time_point{})
+            progression.WindowStart = callTime;
+        progression.LastSessionCall = callTime;
+        ++progression.SessionCalls;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Scope timing(
             MiniMapLib::TerrainProfile::CaptureAdvancement,
@@ -2381,15 +2994,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             capture_ ? std::string_view(capture_->definition_.Page.CollectionKey) : std::string_view{},
             GetDiagnosticPhaseName(), "");
 #endif
-        if (advancing_)
-            return;
-        if (status_ == Status::Inactive || status_ == Status::Retired)
-        {
-            if (admissionNeedsRetirement_)
-                TryShutdown();
-            return;
-        }
-        if (!CanAdvance(_bindings.Runtime))
+        if (!AdmitSessionAdvance(callTime))
             return;
         advancing_ = true;
         try
@@ -2400,6 +3005,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         {
             advancing_ = false;
             Fail("Native private streaming advancement threw; ownership remains retained.");
+            ReportProgressionDiagnostics("advancement threw", false);
             throw;
         }
         advancing_ = false;
@@ -2410,6 +3016,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             if (rootLoad_)
                 rootLoad_->Cancel();
         }
+        ReportProgressionDiagnostics("periodic summary", false);
     }
 
     /** Preserves the one-phase-per-advance state machine without changing its admission or wait behavior. */
@@ -2444,10 +3051,36 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #endif
             fenceReady = native_.PollFence();
         }
-        if (!fenceReady || status_ == Status::Retiring)
+        auto& diagnostics = _progressionDiagnostics;
+        ++diagnostics.DeferredFencePolls;
+        diagnostics.LastFencePollObserved = true;
+        diagnostics.LastFencePollComplete = fenceReady;
+        diagnostics.CurrentFencePollObserved = true;
+        diagnostics.RetirementFenceOwnershipObserved = true;
+        diagnostics.RetirementFenceActive = native_.HasFence();
+        if (fenceReady)
+            ++diagnostics.DeferredFenceCompletions;
+        if (!fenceReady && std::strcmp(diagnostics.LastDeferredBranch, "end of frame work pending") != 0 &&
+            std::strcmp(diagnostics.LastDeferredBranch, "deferred work pending") != 0)
+            RecordDeferredBranch("fence pending");
+        if (!fenceReady)
             return;
-        if (!HasRequiredCellResidency())
+        RecordDeferredWorkObservation(DeferredWorkObservationPoint::AfterFence,
+            ReadDeferredEndOfFrameState());
+        if (status_ == Status::Retiring)
         {
+            RecordDeferredWorkCyclePattern();
+            return;
+        }
+        const bool residencyReady = HasRequiredCellResidency();
+        diagnostics.DeferredResidencyObserved = true;
+        diagnostics.DeferredResidencyReady = residencyReady;
+        RecordDeferredWorkObservation(DeferredWorkObservationPoint::AfterResidency,
+            ReadDeferredEndOfFrameState());
+        if (!residencyReady)
+        {
+            RecordDeferredWorkCyclePattern();
+            RecordDeferredBranch("required residency incomplete");
             if (capture_)
             {
                 Fail("Private required-cell residency was lost after Niagara preparation.");
@@ -2463,8 +3096,13 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         }
         if (HasPendingDeferredWorldWork())
         {
-            if (HasPendingWorldPartitionVisibility())
+            RecordDeferredWorkCyclePattern();
+            const bool visibilityPending = HasPendingWorldPartitionVisibility();
+            diagnostics.DeferredVisibilityObserved = true;
+            diagnostics.DeferredVisibilityPending = visibilityPending;
+            if (visibilityPending)
             {
+                RecordDeferredBranch("visibility pending");
                 if (capture_)
                 {
                     Fail("World Partition visibility remained pending while capture resources were owned.");
@@ -2477,6 +3115,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             }
             else
             {
+                RecordDeferredBranch(diagnostics.DeferredEndOfFrameObserved &&
+                    diagnostics.DeferredEndOfFramePending
+                    ? "end of frame work pending" : "deferred work pending");
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
                 ReportProgress("waiting_for_deferred_world_work");
 #endif
@@ -2484,6 +3125,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             }
             return;
         }
+        RecordDeferredWorkCyclePattern();
+        RecordDeferredBranch("deferred work clear");
         if (_atmosphericSunlightIntensityMultiplier != 1.0f && !_atmosphericSunlightConfigured)
         {
             if (!ConfigureAtmosphericSunlight())
@@ -2491,12 +3134,19 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 Fail("Private atmospheric sunlight configuration was not accepted.");
                 return;
             }
+            BeginDeferredWorkCycle();
             _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context,
             world_);
+            RecordDeferredWorkObservation(DeferredWorkObservationPoint::AfterSend,
+                ReadDeferredEndOfFrameState());
             if (status_ == Status::Retiring)
+            {
+                RecordDeferredWorkCyclePattern();
                 return;
+            }
             native_.BeginFence();
             status_ = Status::SubmittingDeferredWork;
+            RecordDeferredFenceSubmission();
             return;
         }
         if (!IsAtmosphericSunlightCurrent())
@@ -2551,6 +3201,12 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
                 ? "private_session_retirement_requested" : reason_.c_str());
 #endif
         retirementRequested_ = true;
+        _progressionDiagnostics.RetirementFenceOwnershipObserved = true;
+        _progressionDiagnostics.RetirementFenceActive = native_.HasFence();
+        _progressionDiagnostics.RetirementFenceBlockerObserved = false;
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private terrain world retirement requested, generation = %llu, world = %p, initialized = %s",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque(), initialized_ ? "true" : "false");
         if (!advancing_)
         {
             niagara_.Clear();
@@ -2567,6 +3223,8 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             captureResultStatus_ = CaptureResultStatus::Completed;
         RetireCapture();
         status_ = Status::Retiring;
+        _progressionDiagnostics.LastGate = "retirement requested";
+        ReportProgressionDiagnostics("retirement summary", true);
         if (rootLoad_ && !advancing_)
             rootLoad_->Cancel();
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -2600,6 +3258,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return true;
         if (!world_ || WorldPartitionAdmissionScope::HasOpenScope() || !ObservePrivateStreamingLevels())
             return false;
+        LogStreamingTiming();
         if (!WorldPartitionUnregistration::Unregister(
             _bindings.WorldPartitions, _bindings.Admission, _bindings.Objects, _bindings.Worlds,
             _bindings.Runtime, world_,
@@ -2632,6 +3291,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             MiniMapLib::TerrainProfile::CaptureAdvancement,
             MiniMapLib::TerrainProfile::CaptureAdvancementDiagnostics::Node::RetirementCleanup);
 #endif
+        _progressionDiagnostics.RetirementFenceBlockerObserved = false;
         if (capture_)
         {
             AdvanceCapture();
@@ -2645,7 +3305,11 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             FinishRetirement();
             return;
         }
-        if (!CloseRegistration() || !native_.PollFence())
+        if (!CloseRegistration())
+            return;
+        const bool retirementFenceComplete = native_.PollFence();
+        RecordRetirementFencePoll(retirementFenceComplete);
+        if (!retirementFenceComplete)
             return;
         if (cleaned_)
         {
@@ -2664,9 +3328,18 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return;
         _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context,
             world_);
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private terrain world retirement initiated, generation = %llu, world = %p",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque());
         _bindings.Worlds.CleanupWorld(_bindings.Worlds.Context, world_, true, true, 0);
         cleaned_ = true;
         native_.BeginFence();
+        _progressionDiagnostics.ActiveFenceSubmittedAt = std::chrono::steady_clock::now();
+        _progressionDiagnostics.CurrentFencePollObserved = false;
+        _progressionDiagnostics.RetirementFenceOwnershipObserved = true;
+        _progressionDiagnostics.RetirementFenceActive = native_.HasFence();
+        _progressionDiagnostics.RetirementFenceBlockerObserved = false;
+        ReportProgressionDiagnostics("retirement fence submitted", true);
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         ReportProgress("world_cleanup_submitted");
 #endif
@@ -2692,6 +3365,9 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         for (const auto owner : owners_)
             _bindings.Objects.Release(_bindings.Objects.Context, owner);
         owners_.clear();
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Private terrain world retirement acknowledged, generation = %llu, world = %p",
+            static_cast<unsigned long long>(generation_), world_.GetOpaque());
         _bindings = {};
         world_ = {};
         package_ = {};

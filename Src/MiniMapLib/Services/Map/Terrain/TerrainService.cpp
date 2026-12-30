@@ -10,8 +10,8 @@
 #include "Processing/TerrainImageProcessing.h"
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainCacheRecord.h>
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainFileCache.h>
-#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <chrono>
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <string_view>
 #endif
 
@@ -93,6 +93,20 @@ namespace MiniMapLib::Services::Map::Terrain
     struct TerrainService::State
     {
         bool _loggerConfigured = false;
+        std::chrono::steady_clock::time_point _progressionWindowStart{};
+        std::chrono::steady_clock::time_point _lastProgressionReport{};
+        std::chrono::steady_clock::time_point _lastProgressionCall{};
+        std::uint64_t _progressionCalls = 0;
+        std::uint64_t _progressionSessionCalls = 0;
+        std::uint64_t _progressionNoSessionCalls = 0;
+        std::uint64_t _reportedProgressionCalls = 0;
+        std::uint64_t _reportedProgressionSessionCalls = 0;
+        std::uint64_t _reportedProgressionNoSessionCalls = 0;
+        Capture::PrivateStreamingSession::Status _reportedProgressionStatus =
+            Capture::PrivateStreamingSession::Status::Inactive;
+        bool _reportedProgressionSessionPresent = false;
+        bool _hasReportedProgressionSession = false;
+        bool _hasReportedProgressionStatus = false;
         struct FailureState final
         {
             std::string Reason;
@@ -617,8 +631,8 @@ namespace MiniMapLib::Services::Map::Terrain
         return true;
     }
 
-    /** Carries only same-session retained pages that exactly match the newly requested transient outputs. */
-    void TerrainService::CarryRequestedTransientCapturePages(
+    /** Carries every retained page across same-session transient batches within the existing page limit. */
+    void TerrainService::CarryTransientCapturePages(
         std::vector<TransientCapturePage>& retainedPages,
         const std::vector<ITerrainDataProvider::CaptureDefinition>& definitions, bool sameSession)
     {
@@ -627,15 +641,11 @@ namespace MiniMapLib::Services::Map::Terrain
             return;
         for (auto& retainedPage : retainedPages)
         {
-            const bool stillRequested = std::any_of(definitions.begin(), definitions.end(),
-                [&](const auto& definition)
-                {
-                    Cache::TerrainCacheIdentity requestedIdentity;
-                    return CreateCaptureCacheIdentity(definition, requestedIdentity) &&
-                        HasSameCaptureCacheIdentity(retainedPage.Identity, requestedIdentity);
-                });
-            if (stillRequested)
-                _state->_privateCaptureBatch.TransientPages.push_back(std::move(retainedPage));
+            if (_state->_privateCaptureBatch.TransientPages.size() ==
+                CaptureBatchState::MaximumRetainedTransientPages)
+                _state->_privateCaptureBatch.TransientPages.erase(
+                    _state->_privateCaptureBatch.TransientPages.begin());
+            _state->_privateCaptureBatch.TransientPages.push_back(std::move(retainedPage));
         }
     }
 
@@ -646,7 +656,7 @@ namespace MiniMapLib::Services::Map::Terrain
         std::vector<TransientCapturePage>& retainedPages)
     {
         _state->_privateCaptureBatch.GameplayWorld = gameplayWorld;
-        CarryRequestedTransientCapturePages(retainedPages, definitions, sameSession);
+        CarryTransientCapturePages(retainedPages, definitions, sameSession);
         bool cacheAccepted = false;
         {
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1388,6 +1398,16 @@ namespace MiniMapLib::Services::Map::Terrain
                 cache, image);
             return;
         }
+        if (transient)
+        {
+            Services::Logf(Services::Level::Warn,
+                "MiniMap: Private Terrain page retained, world = %s, generation = %llu, pageX = %d, pageY = %d, width = %u, height = %u, retainedPages = %zu",
+                _state->_privateCaptureBatch.Context.WorldId.c_str(),
+                static_cast<unsigned long long>(_state->_privateCaptureBatch.Context.Generation),
+                static_cast<int>(definition.Page.X), static_cast<int>(definition.Page.Y),
+                definition.WidthPixels, definition.HeightPixels,
+                _state->_privateCaptureBatch.TransientPages.size());
+        }
         ++_state->_privateCaptureBatch.CompletedImages;
         ++_state->_privateCaptureBatch.NextMissingIndex;
         _state->_privateCaptureBatch.PassIndex = 0;
@@ -1519,6 +1539,16 @@ namespace MiniMapLib::Services::Map::Terrain
     /** Remains inert during ordinary terrain use; retirement advances independently of provider/image admission. */
     void TerrainService::AdvancePrivateStreaming()
     {
+        using Clock = std::chrono::steady_clock;
+        const auto callTime = Clock::now();
+        if (_state->_progressionWindowStart == Clock::time_point{})
+            _state->_progressionWindowStart = callTime;
+        _state->_lastProgressionCall = callTime;
+        ++_state->_progressionCalls;
+        if (_state->_privateStreaming)
+            ++_state->_progressionSessionCalls;
+        else
+            ++_state->_progressionNoSessionCalls;
         if (!HasLogger())
         {
             throw std::logic_error("TerrainService requires SetLogger before private streaming advancement");
@@ -1533,6 +1563,12 @@ namespace MiniMapLib::Services::Map::Terrain
                 : GetCurrentCaptureDiagnosticLevel(),
             _state->_privateStreaming ? _state->_privateStreaming->GetDiagnosticPhaseName() : "no_session", "");
 #endif
+        AdvancePrivateStreamingCore();
+    }
+
+    /** Runs the prior streaming advancement and exception propagation under its existing service boundary. */
+    void TerrainService::AdvancePrivateStreamingCore()
+    {
         try
         {
             if (_state->_privateStreaming) _state->_privateStreaming->Advance();
@@ -1551,14 +1587,69 @@ namespace MiniMapLib::Services::Map::Terrain
         {
             if (_state->_privateCaptureBatch.Status == CaptureBatchStatus::Running)
                 FailPrivateCaptureBatch(error.what());
+            LogPrivateStreamingProgression("advancement threw");
             throw;
         }
         catch (...)
         {
             if (_state->_privateCaptureBatch.Status == CaptureBatchStatus::Running)
                 FailPrivateCaptureBatch("Private capture batch advancement threw an unknown exception.");
+            LogPrivateStreamingProgression("advancement threw");
             throw;
         }
+        LogPrivateStreamingProgression("periodic summary");
+    }
+
+    /** Reports service invocation counts and current session presence without native polling. */
+    void TerrainService::LogPrivateStreamingProgression(const char* reason)
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto now = Clock::now();
+        const bool sessionPresent = static_cast<bool>(_state->_privateStreaming);
+        const auto sessionStatus = sessionPresent
+            ? _state->_privateStreaming->GetStatus()
+            : Capture::PrivateStreamingSession::Status::Inactive;
+        const bool sessionChanged = !_state->_hasReportedProgressionSession ||
+            _state->_reportedProgressionSessionPresent != sessionPresent;
+        const bool statusChanged = !_state->_hasReportedProgressionStatus ||
+            _state->_reportedProgressionStatus != sessionStatus;
+        const bool stateChanged = sessionChanged || statusChanged;
+        const bool retirementTransition = statusChanged &&
+            sessionStatus == Capture::PrivateStreamingSession::Status::Retiring;
+        const bool transitionRateLimited = stateChanged && !retirementTransition &&
+            _state->_lastProgressionReport != Clock::time_point{} &&
+            now - _state->_lastProgressionReport < std::chrono::seconds(1);
+        if (transitionRateLimited || (!stateChanged &&
+            now - _state->_progressionWindowStart < std::chrono::seconds(5)))
+            return;
+        const auto milliseconds = [](Clock::duration duration)
+        {
+            return std::chrono::duration<double, std::milli>(duration).count();
+        };
+        const double lastCallAgeMs = _state->_lastProgressionCall == Clock::time_point{}
+            ? -1.0 : milliseconds(now - _state->_lastProgressionCall);
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Terrain service progression, reason = %s, windowMs = %.0f, calls = %llu, sessionCalls = %llu, noSessionCalls = %llu, totalCalls = %llu, totalSessionCalls = %llu, totalNoSessionCalls = %llu, sessionPresent = %s, lastCallAgoMs = %.0f",
+            sessionChanged ? "session presence changed" : statusChanged ? "session state changed" : reason,
+            milliseconds(now - _state->_progressionWindowStart),
+            static_cast<unsigned long long>(_state->_progressionCalls - _state->_reportedProgressionCalls),
+            static_cast<unsigned long long>(_state->_progressionSessionCalls -
+                _state->_reportedProgressionSessionCalls),
+            static_cast<unsigned long long>(_state->_progressionNoSessionCalls -
+                _state->_reportedProgressionNoSessionCalls),
+            static_cast<unsigned long long>(_state->_progressionCalls),
+            static_cast<unsigned long long>(_state->_progressionSessionCalls),
+            static_cast<unsigned long long>(_state->_progressionNoSessionCalls),
+            sessionPresent ? "true" : "false", lastCallAgeMs);
+        _state->_progressionWindowStart = now;
+        _state->_lastProgressionReport = now;
+        _state->_reportedProgressionCalls = _state->_progressionCalls;
+        _state->_reportedProgressionSessionCalls = _state->_progressionSessionCalls;
+        _state->_reportedProgressionNoSessionCalls = _state->_progressionNoSessionCalls;
+        _state->_reportedProgressionStatus = sessionStatus;
+        _state->_reportedProgressionSessionPresent = sessionPresent;
+        _state->_hasReportedProgressionSession = true;
+        _state->_hasReportedProgressionStatus = true;
     }
 
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1588,6 +1679,7 @@ namespace MiniMapLib::Services::Map::Terrain
             CancelPrivateCaptureBatch("Private capture batch was cancelled by streaming retirement.");
         if (_state->_privateStreaming)
             _state->_privateStreaming->RequestRetirement();
+        LogPrivateStreamingProgression("retirement request");
     }
 
     /** Retires only the matching private session_ and releases it after terminal native acknowledgement. */
@@ -1610,6 +1702,7 @@ namespace MiniMapLib::Services::Map::Terrain
             return false;
         _state->_privateStreaming.reset();
         _state->_privateCaptureBatch.OwnsStreamingSession = false;
+        LogPrivateStreamingProgression("world retirement acknowledged");
         return true;
     }
 
@@ -1629,6 +1722,7 @@ namespace MiniMapLib::Services::Map::Terrain
             _state->_privateStreaming.reset();
             _state->_privateCaptureBatch.OwnsStreamingSession = false;
         }
+        LogPrivateStreamingProgression("shutdown retirement acknowledged");
         if (_state->_imageProcessing)
             _state->_imageProcessing->Stop();
         _state->_activeProcessingRequestId = 0;

@@ -185,7 +185,8 @@ namespace MiniMapLib::Services::Map::Terrain
             return DeliveryResult::Withdrawn;
         case TerrainImageDelivery::Availability::Ready:
             if (!delivery.HasReadyImage()) return DeliveryResult::Invalid;
-            if (!slot->DesiredImage || !SameImage(*slot->DesiredImage, *delivery.Image))
+            const bool imageChanged = !slot->DesiredImage || !SameImage(*slot->DesiredImage, *delivery.Image);
+            if (imageChanged)
             {
                 RetirePresentations(slot->Staged);
                 slot->UploadAttempted = false;
@@ -193,6 +194,16 @@ namespace MiniMapLib::Services::Map::Terrain
             }
             if (delivery.Image->IsEmpty())
                 RetirePresentations(slot->Current);
+            if (imageChanged)
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Info,
+                    "Terrain image delivery accepted, source = %s, slot = %s, world = %s, sessionGeneration = %llu, requestGeneration = %llu, width = %u, height = %u, empty = %u",
+                    delivery.Source.SourceId.c_str(), slot->Id.c_str(), delivery.Context.WorldId.c_str(),
+                    static_cast<unsigned long long>(delivery.Context.SessionGeneration),
+                    static_cast<unsigned long long>(delivery.Context.RequestGeneration),
+                    delivery.Image->GetWidthPixels(), delivery.Image->GetHeightPixels(),
+                    delivery.Image->IsEmpty() ? 1u : 0u);
+            }
             return DeliveryResult::Accepted;
         }
         return DeliveryResult::Invalid;
@@ -296,6 +307,13 @@ namespace MiniMapLib::Services::Map::Terrain
             }
             RetirePresentations(slot->Current);
             slot->Current = std::exchange(slot->Staged, {});
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Info,
+                "Terrain image published, source = %s, slot = %s, region = %s, world = %s, sessionGeneration = %llu, requestGeneration = %llu, width = %u, height = %u, chunks = %llu",
+                candidate.Image->GetIdentity().SourceId.c_str(), slot->Id.c_str(), regionId.c_str(),
+                context.WorldId.c_str(), static_cast<unsigned long long>(context.SessionGeneration),
+                static_cast<unsigned long long>(context.RequestGeneration),
+                candidate.Image->GetWidthPixels(), candidate.Image->GetHeightPixels(),
+                static_cast<unsigned long long>(candidate.Image->GetChunkCount()));
             return UploadResult::Published;
         }
         // Retry only when the backend reports unavailability with no ownership obligation.

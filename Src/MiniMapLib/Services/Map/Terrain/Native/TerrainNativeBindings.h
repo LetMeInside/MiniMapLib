@@ -115,7 +115,6 @@ namespace MiniMapLib::Services::Map::Terrain::Native
         PartitionPredicate IsInitialized = nullptr;
         PartitionOperation Uninitialize = nullptr;
         PartitionPredicate CanStream = nullptr;
-        PartitionPredicate IsStreamingEnabled = nullptr;
         PartitionOperation EnableServerStreaming = nullptr;
         PartitionOperation EnableServerStreamingOut = nullptr;
         PartitionPredicate IsServerStreamingEnabled = nullptr;
@@ -427,9 +426,25 @@ namespace MiniMapLib::Services::Map::Terrain::Native
     {
         NativeNameIdentity GridName{};
         double CellSize = 0.0;
-        double LoadingRange = 0.0;
         RuntimeCellBounds CellBounds{};
         RuntimeCellBounds StreamingBounds{};
+    };
+
+    /** Describes how a native runtime cell participates in spatial selection. */
+    enum class RuntimeCellSpatialClass : std::uint8_t
+    {
+        Unavailable,
+        Spatial,
+        NonSpatial,
+    };
+
+    /** Borrows one native cell and carries same-cell metadata for the synchronous query visitor. */
+    struct RuntimeCellCandidate final
+    {
+        ObjectHandleBase Cell{};
+        NativeNameIdentity GridName{};
+        RuntimeCellSpatialClass SpatialClass = RuntimeCellSpatialClass::Unavailable;
+        bool GridObserved = false;
     };
 
     /** Represents effective state categories without exposing Unreal's enum representation. */
@@ -538,7 +553,7 @@ namespace MiniMapLib::Services::Map::Terrain::Native
             bool useGridLoadingRange, float radius);
         /** Visits candidates in native order while the native context and cell collection remain alive. */
         using RuntimeCellCandidateVisitor = bool (*)(void* visitorContext,
-            ObjectHandleBase cell, void* streamingContext);
+            const RuntimeCellCandidate& candidate, void* streamingContext);
         /** Constructs and destroys native query objects around synchronous core-owned candidate policy. */
         using RuntimeCellCandidateQuery = bool (*)(void* context, WorldHandle world,
             ObjectHandleBase streamingPolicy, const RuntimeCellQueryDescription& query,

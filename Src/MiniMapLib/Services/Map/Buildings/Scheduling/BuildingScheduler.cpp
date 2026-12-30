@@ -293,6 +293,12 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 #else
 		spriteStatusesByKey_.erase(feedback.SpriteRequirement.Bytes());
 #endif
+		Logf(Level::Info,
+			"Building sprite source published, sourceKey = %s, requestSequence = %llu, origin = fresh capture, width = %u, height = %u, payloadBytes = %zu",
+			feedback.SpriteRequirement.Bytes().c_str(),
+			static_cast<unsigned long long>(feedback.RequestIdentity.RequestSequence),
+			publishedSource.Payload->Width(), publishedSource.Payload->Height(),
+			publishedSource.Payload->Pixels().size());
 		PersistReadySprite(feedback.SpriteRequirement, *publishedSource.Payload);
 	}
 
