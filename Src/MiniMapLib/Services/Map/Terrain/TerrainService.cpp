@@ -721,7 +721,9 @@ namespace MiniMapLib::Services::Map::Terrain
                 ? CaptureOutputState::CacheReady
                 : CaptureOutputState::Unavailable;
         if (definitionIndex >= _state->_privateCaptureBatch.Definitions.size())
-            return CaptureOutputState::Unavailable;
+            return definition.Persistence == ITerrainDataProvider::CaptureDefinition::PersistencePolicy::Transient
+                ? CaptureOutputState::AwaitingBatchAdmission
+                : CaptureOutputState::Unavailable;
         if (_state->_privateCaptureBatch.Status == CaptureBatchStatus::Completed)
             return CaptureOutputState::CacheReady;
         const auto missing = std::find(_state->_privateCaptureBatch.MissingDefinitionIndices.begin(),

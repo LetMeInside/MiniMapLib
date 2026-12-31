@@ -1153,7 +1153,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		return AcquireSubjectBounds();
 	}
 
-	/** Stores finite subject bounds or the established fallback values for invalid bounds. */
+	/** Stores finite subject bounds reported by the host's actual visual representation. */
 	bool BuildingSpriteRenderer::AcquireSubjectBounds()
 	{
 		if (!_bindings.GetActorBounds)
@@ -1163,7 +1163,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		}
 		double center[3]{};
 		double extent[3]{};
-		Invoke(_bindings.GetActorBounds, subjectActor_, center, extent);
+		if (!Invoke(_bindings.GetActorBounds, subjectActor_, center, extent))
+		{
+			return false;
+		}
 		const float orthographicWidth = float(2.0 * (std::max)(extent[0], extent[1]) * 1.1);
 		const bool validBounds = std::isfinite(center[0]) && std::isfinite(center[1]) && std::isfinite(center[2]) &&
 			std::isfinite(extent[0]) && std::isfinite(extent[1]) && std::isfinite(extent[2]) &&
@@ -1176,12 +1179,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 				"invalid isolated actor bounds, center = (%.9g, %.9g, %.9g), extent = (%.9g, %.9g, %.9g), orthoWidth = %.9g, expected = finite center and positive XY extents",
 				center[0], center[1], center[2], extent[0], extent[1], extent[2], static_cast<double>(orthographicWidth));
 			ReportCaptureOperationFailure("ValidateSubjectBounds", reason);
-			center[0] = 0.0;
-			center[1] = 0.0;
-			center[2] = 0.0;
-			extent[0] = 500.0;
-			extent[1] = 500.0;
-			extent[2] = 500.0;
+			return false;
 		}
 		for (std::size_t axis = 0; axis < 3; ++axis)
 		{
@@ -1689,7 +1687,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			Invoke(nativeApi->CleanupWorld, privateWorld_, true, true, 0);
 			privateWorldCleaned_ = true;
 		#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-			ReportLifecycleDiagnostic("world_cleanup_completed");
+			ReportLifecycleDiagnostic("world_cleanup_requested");
 		#endif
 		}
 		if (!ReleaseObject(privateWorld_))

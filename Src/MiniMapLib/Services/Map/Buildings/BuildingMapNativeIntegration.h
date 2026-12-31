@@ -130,7 +130,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			bool multiplyWithRoot);
 		using FinishActorSpawningCallback = void* (*)(void* context, void* actor,
 			const BuildingActorSpawnTransform& transform, bool multiplyWithRoot);
-		using GetActorBoundsCallback = void (*)(void* context, const void* actor,
+		using GetActorBoundsCallback = bool (*)(void* context, const void* actor,
 			double center[3], double extent[3]);
 		using DestroyActorCallback = bool (*)(void* context, void* actor,
 			bool netForce, bool shouldModifyLevel);

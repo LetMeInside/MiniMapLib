@@ -14,8 +14,31 @@ namespace MiniMapLib::Adapters::Unreal::Building
     class UnrealBuildingCaptureAdapter final
     {
     public:
+        /** Supplies narrow consumer-owned hooks around existing generic adapter operations. */
+        struct HostSpecialization final
+        {
+            using BeforeWorldInitialization = bool (*)(void* context, void* world);
+            using AfterWorldInitialization = bool (*)(void* context, void* world, bool initialized);
+            using PrepareActor = bool (*)(void* context, void* actor);
+            using GetActorBounds = bool (*)(void* context, const void* actor,
+                double center[3], double extent[3]);
+            using BeforeActorDestruction = bool (*)(void* context, void* actor);
+            using AfterActorDestruction = bool (*)(void* context, void* actor, bool destroyed);
+            using BeforeWorldCleanup = bool (*)(void* context, void* world);
+
+            void* Context = nullptr;
+            BeforeWorldInitialization BeforeInitializeWorld = nullptr;
+            AfterWorldInitialization AfterInitializeWorld = nullptr;
+            PrepareActor PrepareFinishedActor = nullptr;
+            GetActorBounds AcquireActorBounds = nullptr;
+            BeforeActorDestruction BeforeDestroyActor = nullptr;
+            AfterActorDestruction AfterDestroyActor = nullptr;
+            BeforeWorldCleanup RetireWorldManagers = nullptr;
+        };
+
         /** Creates complete bindings and reports the first rejection. */
-        static std::unique_ptr<UnrealBuildingCaptureAdapter> Create(std::string& failureReason);
+        static std::unique_ptr<UnrealBuildingCaptureAdapter> Create(std::string& failureReason,
+            HostSpecialization specialization = {});
 
         /** Borrows the binding table while this adapter owner remains alive. */
         const Services::Map::Buildings::Capture::BuildingSpriteRendererBindings& GetBindings() const noexcept;
@@ -34,7 +57,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
         struct State;
 
         /** Creates one stable context and complete native callback bindings. */
-        explicit UnrealBuildingCaptureAdapter();
+        explicit UnrealBuildingCaptureAdapter(HostSpecialization specialization);
 
         /** Resolves one ordinary native property offset by class and property name. */
         static bool ResolvePropertyOffset(void* classType, const wchar_t* propertyName,
@@ -125,7 +148,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
             bool multiplyWithRoot);
 
         /** Copies actor bounds into neutral arrays without retaining native data. */
-        static void GetActorBounds(void* context, const void* actor,
+        static bool GetActorBounds(void* context, const void* actor,
             double center[3], double extent[3]);
 
         /** Destroys one private-world actor under the existing cleanup policy. */

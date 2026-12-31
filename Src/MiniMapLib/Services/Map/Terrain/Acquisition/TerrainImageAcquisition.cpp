@@ -767,6 +767,17 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         _delivery.Image = std::move(image);
         _delivery.Error = std::move(_cacheWarning);
         _delivery.State = TerrainImageDelivery::Availability::Ready;
+        const auto occupiedChunks = TerrainImage::CountOccupied(
+            _delivery.Image->GetOccupancy(), _delivery.Image->GetChunkCount());
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            "Terrain requested chunk ready, source = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, pixelX = %u, pixelY = %u, chunkX = %u, chunkY = %u, width = %u, height = %u, occupiedChunks = %zu, chunkCount = %zu",
+            _delivery.Source.SourceId.c_str(), _delivery.RegionId.c_str(), _parameters.Context.WorldId.c_str(),
+            static_cast<unsigned long long>(_parameters.Context.SessionGeneration),
+            static_cast<unsigned long long>(_parameters.Context.SelectionRevision),
+            static_cast<unsigned long long>(_parameters.Context.RequestGeneration), _parameters.PixelX,
+            _parameters.PixelY, _parameters.PixelX / TerrainImage::ChunkDimension,
+            _parameters.PixelY / TerrainImage::ChunkDimension, _delivery.Image->GetWidthPixels(),
+            _delivery.Image->GetHeightPixels(), occupiedChunks, _delivery.Image->GetChunkCount());
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const auto* trace = service.GetImageRequestTrace();
         if (trace && trace->Progress)

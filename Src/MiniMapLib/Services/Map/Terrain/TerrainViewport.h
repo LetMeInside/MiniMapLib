@@ -168,6 +168,16 @@ namespace MiniMapLib::Services::Map::Terrain
             const std::shared_ptr<ImageSlot>& right) noexcept;
         /** Finds a declared slot without creating demand; returns null for withdrawn identities. */
         std::shared_ptr<ImageSlot> FindSlot(const std::string& slotId) const noexcept;
+        /** Counts current draw identities in one nonowning presentation group. */
+        static std::size_t CountPresentations(const PresentationGroup& group) noexcept;
+        /** Names an existing viewport upload result for bounded qualification receipts. */
+        static const char* UploadResultName(UploadResult result) noexcept;
+        /** Reports only changes in an exact slot's upload outcome and ownership state. */
+        void LogUploadOutcomeIfChanged(const std::shared_ptr<ImageSlot>& slot, UploadResult result) noexcept;
+        /** Withdraws one slot while retaining the existing receipt ledger and records its reason. */
+        void WithdrawSlotWithReason(const std::string& slotId, const char* reason) noexcept;
+        /** Withdraws all slots for a selection or explicit application transition. */
+        void WithdrawAll(const char* reason) noexcept;
         /** Compares content, dimensions, registration, color interpretation and logical occupancy without copying pixels. */
         static bool SameImage(const TerrainImage& left, const TerrainImage& right) noexcept;
         /** Publishes only if the same slot instance, demand and image survive native entry. */

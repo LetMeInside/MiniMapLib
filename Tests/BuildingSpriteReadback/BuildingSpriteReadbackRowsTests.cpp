@@ -1,5 +1,6 @@
 // Exercises the production RGBA16F row packer without an Unreal runtime.
 #include <MiniMapLib/Services/Map/Buildings/Capture/BuildingSpriteReadbackPixelRows.h>
+#include <MiniMapLib/Services/Map/Buildings/BuildingMapNativeIntegration.h>
 #include <MiniMapLib/Services/Map/Native/NativeGpuReadbackBindings.h>
 #include <MiniMapLib/Services/Textures.h>
 #include <MiniMapLib/Services/Viewport.h>
@@ -12,7 +13,13 @@
 #include <iostream>
 #include <memory>
 #include <thread>
+#include <type_traits>
 #include <vector>
+
+using BuildingBoundsCallback =
+	MiniMapLib::Services::Map::Buildings::Capture::BuildingSpriteRendererBindings::GetActorBoundsCallback;
+static_assert(std::is_same_v<BuildingBoundsCallback,
+	bool (*)(void*, const void*, double[3], double[3])>);
 
 class BuildingSpriteReadbackRowsTests final
 {

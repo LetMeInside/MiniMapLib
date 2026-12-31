@@ -33,11 +33,12 @@ namespace MiniMapLib::Adapters::Unreal::Building
     struct UnrealBuildingCaptureAdapter::State final
     {
         TMap<void*, TStrongObjectPtr<UObject>> _retainedObjects;
+        HostSpecialization _hostSpecialization{};
     };
 
     /** Builds a complete shared renderer table only after native fields and UBT rendering initialize. */
     std::unique_ptr<UnrealBuildingCaptureAdapter> UnrealBuildingCaptureAdapter::Create(
-        std::string& failureReason)
+        std::string& failureReason, HostSpecialization specialization)
     {
         failureReason = "unavailable";
         try
@@ -63,7 +64,8 @@ namespace MiniMapLib::Adapters::Unreal::Building
                 reportFailure("native orthographic renderer initialization", failureReason);
                 return {};
             }
-            auto adapter = std::unique_ptr<UnrealBuildingCaptureAdapter>(new UnrealBuildingCaptureAdapter());
+            auto adapter = std::unique_ptr<UnrealBuildingCaptureAdapter>(
+                new UnrealBuildingCaptureAdapter(specialization));
             if (!adapter->ResolveCaptureFieldOffsets(failureReason))
             {
                 reportFailure("capture field resolution", failureReason);
@@ -94,9 +96,10 @@ namespace MiniMapLib::Adapters::Unreal::Building
     }
 
     /** Allocates one stable callback state and fills every existing Building renderer operation. */
-    UnrealBuildingCaptureAdapter::UnrealBuildingCaptureAdapter()
+    UnrealBuildingCaptureAdapter::UnrealBuildingCaptureAdapter(HostSpecialization specialization)
         : _state(std::make_shared<State>())
     {
+        _state->_hostSpecialization = specialization;
         auto& bindings = _bindings;
         bindings.Context = _state.get();
         bindings.IsAvailable = &IsNativeAvailable;
@@ -460,11 +463,46 @@ namespace MiniMapLib::Adapters::Unreal::Building
     }
 
     /** Initializes an existing private world using MiniMapLib's shared native bit mapping. */
-    void UnrealBuildingCaptureAdapter::InitializeWorld(void*, void* world,
+    void UnrealBuildingCaptureAdapter::InitializeWorld(void* context, void* world,
         const Services::Map::Buildings::Capture::BuildingWorldInitialization& values)
     {
-        MiniMapLib::Services::Map::Native::UnrealPrivateWorldAdapter::InitializeWorld(nullptr,
+        auto* state = static_cast<State*>(context);
+        auto* nativeWorld = static_cast<UWorld*>(world);
+        const auto& specialization = state->_hostSpecialization;
+        if (!IsInGameThread() || !nativeWorld ||
+            (specialization.BeforeInitializeWorld &&
+                !specialization.BeforeInitializeWorld(specialization.Context, world)))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Building private world initialization failed, operation = BeforeInitializeWorld, worldAvailable = %u, gameThread = %u",
+                nativeWorld ? 1u : 0u, IsInGameThread() ? 1u : 0u);
+            if (specialization.AfterInitializeWorld)
+            {
+                specialization.AfterInitializeWorld(specialization.Context, world, false);
+            }
+            return;
+        }
+        try
+        {
+            MiniMapLib::Services::Map::Native::UnrealPrivateWorldAdapter::InitializeWorld(nullptr,
                 Services::Map::Terrain::Native::WorldHandle::FromOpaque(world), values.Flags);
+        }
+        catch (...)
+        {
+            if (specialization.AfterInitializeWorld)
+            {
+                specialization.AfterInitializeWorld(specialization.Context, world, false);
+            }
+            throw;
+        }
+        const bool initialized = nativeWorld->IsInitialized();
+        if (specialization.AfterInitializeWorld &&
+            !specialization.AfterInitializeWorld(specialization.Context, world, initialized))
+        {
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Building private world initialization failed, operation = AfterInitializeWorld, world = %s, nativeInitialized = %u",
+                TCHAR_TO_UTF8(*nativeWorld->GetPathName()), initialized ? 1u : 0u);
+        }
     }
 
     /** Applies the supplied native component update flags to one private world. */
@@ -481,12 +519,21 @@ namespace MiniMapLib::Adapters::Unreal::Building
     }
 
     /** Cleans up one renderer-owned world while preserving its passed retirement values. */
-    void UnrealBuildingCaptureAdapter::CleanupWorld(void*, void* world, bool sessionEnded,
+    void UnrealBuildingCaptureAdapter::CleanupWorld(void* context, void* world, bool sessionEnded,
         bool cleanupResources, std::uintptr_t objectToModify)
     {
         auto* nativeWorld = static_cast<UWorld*>(world);
         if (IsInGameThread() && nativeWorld)
         {
+            auto* state = static_cast<State*>(context);
+            const auto& specialization = state->_hostSpecialization;
+            if (specialization.RetireWorldManagers &&
+                !specialization.RetireWorldManagers(specialization.Context, world))
+            {
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                    "Building private world cleanup failed, operation = RetireWorldManagers, world = %s",
+                    TCHAR_TO_UTF8(*nativeWorld->GetPathName()));
+            }
             nativeWorld->CleanupWorld(sessionEnded, cleanupResources,
                 reinterpret_cast<UWorld*>(objectToModify));
         }
@@ -558,7 +605,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
     }
 
     /** Finishes deferred actor construction at the same transform used to begin spawning. */
-    void* UnrealBuildingCaptureAdapter::FinishActorSpawning(void*, void* actor,
+    void* UnrealBuildingCaptureAdapter::FinishActorSpawning(void* context, void* actor,
         const Services::Map::Buildings::Capture::BuildingActorSpawnTransform& transform,
         bool multiplyWithRoot)
     {
@@ -573,17 +620,34 @@ namespace MiniMapLib::Adapters::Unreal::Building
             FVector(transform.Scale[0], transform.Scale[1], transform.Scale[2]));
         nativeActor->FinishSpawning(actorTransform, false, nullptr,
             multiplyWithRoot ? ESpawnActorScaleMethod::MultiplyWithRoot : ESpawnActorScaleMethod::OverrideRootScale);
+        auto* state = static_cast<State*>(context);
+        const auto& specialization = state->_hostSpecialization;
+        if (specialization.PrepareFinishedActor &&
+            !specialization.PrepareFinishedActor(specialization.Context, nativeActor))
+        {
+            return nullptr;
+        }
         return nativeActor;
     }
 
     /** Copies native actor bounds into caller-owned numeric buffers. */
-    void UnrealBuildingCaptureAdapter::GetActorBounds(void*, const void* actor,
+    bool UnrealBuildingCaptureAdapter::GetActorBounds(void* context, const void* actor,
         double center[3], double extent[3])
     {
         const auto* nativeActor = static_cast<const AActor*>(actor);
         if (!IsInGameThread() || !nativeActor || !center || !extent)
         {
-            return;
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+                "Building sprite visual bounds failed, operation = ResolveBoundsInputs, actorAvailable = %u, centerAvailable = %u, extentAvailable = %u, gameThread = %u",
+                nativeActor ? 1u : 0u, center ? 1u : 0u, extent ? 1u : 0u,
+                IsInGameThread() ? 1u : 0u);
+            return false;
+        }
+        auto* state = static_cast<State*>(context);
+        const auto& specialization = state->_hostSpecialization;
+        if (specialization.AcquireActorBounds)
+        {
+            return specialization.AcquireActorBounds(specialization.Context, actor, center, extent);
         }
         FVector nativeCenter;
         FVector nativeExtent;
@@ -594,14 +658,32 @@ namespace MiniMapLib::Adapters::Unreal::Building
         extent[0] = nativeExtent.X;
         extent[1] = nativeExtent.Y;
         extent[2] = nativeExtent.Z;
+        return true;
     }
 
     /** Destroys one renderer-owned actor and forwards both native cleanup choices. */
-    bool UnrealBuildingCaptureAdapter::DestroyActor(void*, void* actor,
+    bool UnrealBuildingCaptureAdapter::DestroyActor(void* context, void* actor,
         bool netForce, bool shouldModifyLevel)
     {
         auto* nativeActor = static_cast<AActor*>(actor);
-        return IsInGameThread() && nativeActor && nativeActor->Destroy(netForce, shouldModifyLevel);
+        if (!IsInGameThread() || !nativeActor)
+        {
+            return false;
+        }
+        auto* state = static_cast<State*>(context);
+        const auto& specialization = state->_hostSpecialization;
+        if (specialization.BeforeDestroyActor &&
+            !specialization.BeforeDestroyActor(specialization.Context, actor))
+        {
+            return false;
+        }
+        const bool destroyed = nativeActor->Destroy(netForce, shouldModifyLevel);
+        if (specialization.AfterDestroyActor &&
+            !specialization.AfterDestroyActor(specialization.Context, actor, destroyed))
+        {
+            return false;
+        }
+        return destroyed;
     }
 
     /** Registers one owned capture component with its private world. */
