@@ -484,7 +484,7 @@ namespace MiniMapLib::Adapters::Unreal::Building
         }
         try
         {
-            MiniMapLib::Services::Map::Native::UnrealPrivateWorldAdapter::InitializeWorld(nullptr,
+            MiniMapLib::Services::Map::Native::UnrealPrivateWorldAdapter::InitializeWorld(state,
                 Services::Map::Terrain::Native::WorldHandle::FromOpaque(world), values.Flags);
         }
         catch (...)
@@ -536,6 +536,12 @@ namespace MiniMapLib::Adapters::Unreal::Building
             }
             nativeWorld->CleanupWorld(sessionEnded, cleanupResources,
                 reinterpret_cast<UWorld*>(objectToModify));
+            MiniMapLib::Services::Map::Native::UnrealPrivateWorldAdapter::RetireWorldContext(nullptr,
+                Services::Map::Terrain::Native::WorldHandle::FromOpaque(world));
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+                "Building private world cleanup completed, world = %s, worldInitialized = %u, contextAvailable = %u",
+                TCHAR_TO_UTF8(*nativeWorld->GetPathName()), nativeWorld->IsInitialized() ? 1u : 0u,
+                GEngine->GetWorldContextFromWorld(nativeWorld) ? 1u : 0u);
         }
     }
 

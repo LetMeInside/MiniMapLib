@@ -865,7 +865,7 @@ namespace MiniMapLib::Services::Map::Native
         if (nativeWorld->WorldType != EWorldType::GamePreview || !GEngine)
         {
             MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private terrain world context failed, operation = create, world = %p, worldType = %s, engineAvailable = %s",
+                "Private capture world context failed, operation = create, world = %p, worldType = %s, engineAvailable = %s",
                 static_cast<void*>(nativeWorld), nativeWorld->WorldType == EWorldType::GamePreview ? "GamePreview" : "Other",
                 GEngine ? "true" : "false");
             std::terminate();
@@ -873,7 +873,7 @@ namespace MiniMapLib::Services::Map::Native
         if (GEngine->GetWorldContextFromWorld(nativeWorld))
         {
             MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private terrain world context failed, operation = create, reason = worldAlreadyAssociated, world = %p",
+                "Private capture world context failed, operation = create, reason = worldAlreadyAssociated, world = %p",
                 static_cast<void*>(nativeWorld));
             std::terminate();
         }
@@ -882,13 +882,13 @@ namespace MiniMapLib::Services::Map::Native
         if (GEngine->GetWorldContextFromWorld(nativeWorld) != &worldContext)
         {
             MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private terrain world context failed, operation = associate, world = %p",
+                "Private capture world context failed, operation = associate, world = %p",
                 static_cast<void*>(nativeWorld));
             std::terminate();
         }
         nativeWorld->SetShouldTick(false);
         MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
-            "Private terrain world context created and associated, world = %p, worldType = GamePreview",
+            "Private capture world context created and associated, world = %p, worldType = GamePreview",
             static_cast<void*>(nativeWorld));
     }
 
@@ -931,7 +931,7 @@ namespace MiniMapLib::Services::Map::Native
         if (!nativeWorld || nativeWorld->WorldType != EWorldType::GamePreview || !GEngine)
         {
             MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private terrain world context retirement failed, operation = validate, world = %p, worldType = %s, engineAvailable = %s",
+                "Private capture world context retirement failed, operation = validate, world = %p, worldType = %s, engineAvailable = %s",
                 static_cast<void*>(nativeWorld),
                 nativeWorld && nativeWorld->WorldType == EWorldType::GamePreview ? "GamePreview" : "Other",
                 GEngine ? "true" : "false");
@@ -943,18 +943,18 @@ namespace MiniMapLib::Services::Map::Native
         }
 
         MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
-            "Private terrain world context retirement initiated, world = %p",
+            "Private capture world context retirement initiated, world = %p",
             static_cast<void*>(nativeWorld));
         GEngine->DestroyWorldContext(nativeWorld);
         if (GEngine->GetWorldContextFromWorld(nativeWorld))
         {
             MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
-                "Private terrain world context retirement failed, operation = destroy, world = %p",
+                "Private capture world context retirement failed, operation = destroy, world = %p",
                 static_cast<void*>(nativeWorld));
             std::terminate();
         }
         MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
-            "Private terrain world context destroyed and retirement acknowledged, world = %p, contextAvailable = false",
+            "Private capture world context destroyed and retirement acknowledged, world = %p, contextAvailable = false",
             static_cast<void*>(nativeWorld));
     }
 
