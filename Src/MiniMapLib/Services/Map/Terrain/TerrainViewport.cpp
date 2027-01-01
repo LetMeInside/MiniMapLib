@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <list>
 #include <limits>
@@ -171,7 +172,10 @@ namespace MiniMapLib::Services::Map::Terrain
         const auto image = slot->DesiredImage;
         const auto occupiedChunks = image
             ? TerrainImage::CountOccupied(image->GetOccupancy(), image->GetChunkCount()) : 0u;
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        const auto severity = result == UploadResult::Rejected
+            ? MiniMapLib::Services::Level::Warn
+            : MiniMapLib::Services::Level::Debug;
+        MiniMapLib::Services::Logf(severity,
             "Terrain viewport upload outcome changed, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, outcome = %s, occupiedChunks = %zu, currentTextures = %zu, stagedTextures = %zu",
             slot->Id.c_str(), slot->RegionId.c_str(), slot->Context.WorldId.c_str(),
             static_cast<unsigned long long>(slot->Context.SessionGeneration),
@@ -212,7 +216,7 @@ namespace MiniMapLib::Services::Map::Terrain
         {
             if (slot->RegionId != regionId)
             {
-                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
                     "Terrain viewport presentation withdrawn, slot = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, reason = regionChanged, currentTextures = %zu, stagedTextures = %zu",
                     slot->Id.c_str(), slot->Context.WorldId.c_str(),
                     static_cast<unsigned long long>(slot->Context.SessionGeneration),
@@ -301,7 +305,7 @@ namespace MiniMapLib::Services::Map::Terrain
                 slot->UploadOutcomeObserved = false;
                 const auto occupiedChunks = TerrainImage::CountOccupied(
                     delivery.Image->GetOccupancy(), delivery.Image->GetChunkCount());
-                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+                MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
                     "Terrain image delivery accepted, source = %s, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, width = %u, height = %u, occupiedChunks = %zu, empty = %u, currentTextures = %zu, stagedTextures = %zu",
                     delivery.Source.SourceId.c_str(), slot->Id.c_str(), delivery.RegionId.c_str(),
                     delivery.Context.WorldId.c_str(),
@@ -422,7 +426,7 @@ namespace MiniMapLib::Services::Map::Terrain
             slot->Staged.Last = &candidate;
             const auto occupiedChunks = TerrainImage::CountOccupied(
                 candidate.Image->GetOccupancy(), candidate.Image->GetChunkCount());
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
                 "Terrain texture chunk upload validated, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, chunkIndex = %zu, occupiedChunks = %zu, currentTextures = %zu, stagedTextures = %zu",
                 slot->Id.c_str(), regionId.c_str(), context.WorldId.c_str(),
                 static_cast<unsigned long long>(context.SessionGeneration),
@@ -436,7 +440,7 @@ namespace MiniMapLib::Services::Map::Terrain
             }
             RetirePresentations(slot->Current);
             slot->Current = std::exchange(slot->Staged, {});
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
                 "Terrain image published, source = %s, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, width = %u, height = %u, occupiedChunks = %zu, currentTextures = %zu, stagedTextures = %zu",
                 candidate.Image->GetIdentity().SourceId.c_str(), slot->Id.c_str(), regionId.c_str(),
                 context.WorldId.c_str(), static_cast<unsigned long long>(context.SessionGeneration),
@@ -567,7 +571,11 @@ namespace MiniMapLib::Services::Map::Terrain
                     const char* reason = submittedCount != 0 ? "submitted" :
                         unvalidatedTextureCount != 0 ? "textureUnvalidated" :
                         invalidQuadCount != 0 ? "invalidQuad" : "noCurrentTexture";
-                    MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+                    const auto severity = std::strcmp(reason, "submitted") == 0 ||
+                        std::strcmp(reason, "noCurrentTexture") == 0
+                        ? MiniMapLib::Services::Level::Debug
+                        : MiniMapLib::Services::Level::Warn;
+                    MiniMapLib::Services::Logf(severity,
                         "Terrain viewport draw submission changed, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, result = %s, submittedImages = %zu, currentTextures = %zu, stagedTextures = %zu, unvalidatedTextures = %zu, invalidQuads = %zu",
                         slot->Id.c_str(), slot->RegionId.c_str(), slot->Context.WorldId.c_str(),
                         static_cast<unsigned long long>(slot->Context.SessionGeneration),
@@ -606,7 +614,10 @@ namespace MiniMapLib::Services::Map::Terrain
         {
             if ((*entry)->Id != slotId) continue;
             const auto& slot = *entry;
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            const auto severity = reason && std::strcmp(reason, "applicationWithdrawal") == 0
+                ? MiniMapLib::Services::Level::Debug
+                : MiniMapLib::Services::Level::Warn;
+            MiniMapLib::Services::Logf(severity,
                 "Terrain viewport slot withdrawn, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, reason = %s, currentTextures = %zu, stagedTextures = %zu",
                 slot->Id.c_str(), slot->RegionId.c_str(), slot->Context.WorldId.c_str(),
                 static_cast<unsigned long long>(slot->Context.SessionGeneration),
@@ -632,7 +643,7 @@ namespace MiniMapLib::Services::Map::Terrain
         state_->demand_.reset();
         for (const auto& slot : state_->slots_)
         {
-            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+            MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
                 "Terrain viewport slot withdrawn, slot = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, reason = %s, currentTextures = %zu, stagedTextures = %zu",
                 slot->Id.c_str(), slot->RegionId.c_str(), slot->Context.WorldId.c_str(),
                 static_cast<unsigned long long>(slot->Context.SessionGeneration),

@@ -769,7 +769,7 @@ namespace MiniMapLib::Services::Map::Terrain::Acquisition
         _delivery.State = TerrainImageDelivery::Availability::Ready;
         const auto occupiedChunks = TerrainImage::CountOccupied(
             _delivery.Image->GetOccupancy(), _delivery.Image->GetChunkCount());
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
             "Terrain requested chunk ready, source = %s, region = %s, world = %s, sessionGeneration = %llu, selectionRevision = %llu, requestGeneration = %llu, pixelX = %u, pixelY = %u, chunkX = %u, chunkY = %u, width = %u, height = %u, occupiedChunks = %zu, chunkCount = %zu",
             _delivery.Source.SourceId.c_str(), _delivery.RegionId.c_str(), _parameters.Context.WorldId.c_str(),
             static_cast<unsigned long long>(_parameters.Context.SessionGeneration),

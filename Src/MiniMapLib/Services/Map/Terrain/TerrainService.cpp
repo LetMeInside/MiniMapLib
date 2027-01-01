@@ -11,6 +11,7 @@
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainCacheRecord.h>
 #include <MiniMapLib/Services/Map/Terrain/Cache/TerrainFileCache.h>
 #include <chrono>
+#include <cstring>
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 #include <string_view>
 #endif
@@ -235,8 +236,18 @@ namespace MiniMapLib::Services::Map::Terrain
                     _state->_reportedFailures.erase(oldest);
                 }
             }
-            Services::Logf( Services::Level::Error,
-                "MiniMap Terrain operation failed, operation = %.*s, identity = %.*s, reason = %.*s, suppressed = %llu",
+            const bool temporaryAdmissionDelay = operation == "PrivateTerrainStreamingAdmission" &&
+                (reason == "garbage-collection-locking-active" ||
+                    reason == "incremental-purge-pending" ||
+                    reason == "incremental-reachability-pending");
+            const auto severity = temporaryAdmissionDelay
+                ? Services::Level::Warn
+                : Services::Level::Error;
+            const char* const description = temporaryAdmissionDelay
+                ? "MiniMap Terrain admission deferred, operation = %.*s, identity = %.*s, reason = %.*s, suppressed = %llu"
+                : "MiniMap Terrain operation failed, operation = %.*s, identity = %.*s, reason = %.*s, suppressed = %llu";
+            Services::Logf(severity,
+                description,
                 static_cast<int>(operation.size()), operation.data(), static_cast<int>(identity.size()), identity.data(),
                 static_cast<int>(reason.size()), reason.data(), static_cast<unsigned long long>(suppressed));
         }
@@ -336,8 +347,8 @@ namespace MiniMapLib::Services::Map::Terrain
             ReportOperationalFailure("PrivateTerrainStreamingAdmission", failureIdentity, reason);
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        Services::Logf( Services::Level::Info,
-            "MiniMap: private streaming admission source=%s definitionConversionMs=%.2f "
+                Services::Logf( Services::Level::Debug,
+                    "MiniMap: private streaming admission source=%s definitionConversionMs=%.2f "
             "sessionSubmitMs=%.2f accepted=%u rejection=%s",
             definition.Source.SourceId.c_str(), conversionMs,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - conversionStart).count() - conversionMs,
@@ -399,7 +410,7 @@ namespace MiniMapLib::Services::Map::Terrain
         const auto* page = GetCurrentBatchPage();
         const std::size_t pass = page ? _state->_privateCaptureBatch.PassIndex + 1u : 1u;
         const std::size_t passCount = page ? page->AdditionalPasses.size() + 1u : 1u;
-        Services::Logf( Services::Level::Info,
+        Services::Logf( Services::Level::Debug,
             "MiniMap: private capture admission source=%s pass=%zu/%zu gameThreadCallMs=%.2f accepted=%u deferred=%u rejection=%s",
             definition.Source.SourceId.c_str(), pass, passCount,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - admissionStart).count(),
@@ -820,8 +831,8 @@ namespace MiniMapLib::Services::Map::Terrain
             return;
         }
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
-        Services::Logf( Services::Level::Info,
-            "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu cacheLockWaitMs=%.2f",
+            Services::Logf( Services::Level::Debug,
+                "MiniMap: private terrain capture batch admitted images=%zu cacheHits=%zu cacheMisses=%zu invalidRecords=%zu cacheLockWaitMs=%.2f",
             _state->_privateCaptureBatch.TotalImages,
             _state->_privateCaptureBatch.TotalImages - _state->_privateCaptureBatch.MissingCacheImages,
             _state->_privateCaptureBatch.MissingCacheImages,
@@ -1402,7 +1413,7 @@ namespace MiniMapLib::Services::Map::Terrain
         }
         if (transient)
         {
-            Services::Logf(Services::Level::Warn,
+            Services::Logf(Services::Level::Debug,
                 "MiniMap: Private Terrain page retained, world = %s, generation = %llu, pageX = %d, pageY = %d, width = %u, height = %u, retainedPages = %zu",
                 _state->_privateCaptureBatch.Context.WorldId.c_str(),
                 static_cast<unsigned long long>(_state->_privateCaptureBatch.Context.Generation),
@@ -1630,7 +1641,8 @@ namespace MiniMapLib::Services::Map::Terrain
         };
         const double lastCallAgeMs = _state->_lastProgressionCall == Clock::time_point{}
             ? -1.0 : milliseconds(now - _state->_lastProgressionCall);
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(reason && std::strcmp(reason, "advancement threw") == 0
+                ? MiniMapLib::Services::Level::Warn : MiniMapLib::Services::Level::Debug,
             "Terrain service progression, reason = %s, windowMs = %.0f, calls = %llu, sessionCalls = %llu, noSessionCalls = %llu, totalCalls = %llu, totalSessionCalls = %llu, totalNoSessionCalls = %llu, sessionPresent = %s, lastCallAgoMs = %.0f",
             sessionChanged ? "session presence changed" : statusChanged ? "session state changed" : reason,
             milliseconds(now - _state->_progressionWindowStart),
@@ -2067,7 +2079,7 @@ namespace MiniMapLib::Services::Map::Terrain
             const auto occupiedChunks = image ? TerrainImage::CountOccupied(image->GetOccupancy(), logicalChunks) : 0u;
             const auto payloadBytes = image ? image->GetOccupiedBytes().size() : 0u;
             const auto candidateChunks = image ? candidateChunkCount : 0u;
-            Services::Logf( Services::Level::Info,
+            Services::Logf( Services::Level::Debug,
                 "MiniMap: terrain CPU processing source=%s pass=%zu/%zu gameThreadDispatchMs=%.2f workerStartDelayMs=%.2f halfFloatConversionDownsampleTransferMs=%.2f spanGenerationMergingMs=%.2f outputInitializationMs=%.2f mergedSpans=%zu includedPixels=%zu encodeSealMs=%.2f cpuProcessingMs=%.2f workerExecutionMs=%.2f completionToAcceptanceMs=%.2f gameThreadAcceptanceMs=%.2f admissionToWorkerCompletionMs=%.2f cachePersistenceMs=%.2f cacheLockWaitMs=%.2f cacheLockHeldWorkMs=%.2f cacheFileOperationMs=%.2f diagnosticExportMs=%.2f"
                 " logicalChunks=%zu candidateChunks=%zu omittedWithoutConversion=%zu omittedAfterExactBlack=%zu"
                 " occupiedChunks=%zu occupiedPayloadBytes=%zu",

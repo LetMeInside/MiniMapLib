@@ -96,7 +96,7 @@ namespace MiniMapLib::Diagnostics
             if (writing_) return;
             writing_ = true;
             if (!MiniMapLib::Services::LoggerRegistration::HasRegisteredLogger()) std::terminate();
-            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
                 "MiniMap: BM124D %s %s", name, phase);
             writing_ = false;
         }

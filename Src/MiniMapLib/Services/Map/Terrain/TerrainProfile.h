@@ -184,7 +184,7 @@ namespace MiniMapLib::TerrainProfile
                 const size_t offset = sizeof(Buffer) - sizeof(suffix);
                 for (size_t i = 0; i < sizeof(suffix); ++i) Buffer[offset + i] = suffix[i];
             }
-            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info, "%s", Buffer);
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug, "%s", Buffer);
         }
     };
     /** Emits the existing ten-second bounded summary; phases are nested, never additive. */

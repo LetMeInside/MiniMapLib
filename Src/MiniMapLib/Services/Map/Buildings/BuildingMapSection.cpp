@@ -228,7 +228,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			return;
 		}
-		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Warn,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
 				"MiniMap: BuildingMapPresentationTrace event=withdrawal grid=(%lld,%lld) "
 				"transition=%s previousHash=%s0x%016llx nextHash=%s0x%016llx "
 				"completed=%d completedHash=0x%016llx preparing=%d preparingHash=0x%016llx "

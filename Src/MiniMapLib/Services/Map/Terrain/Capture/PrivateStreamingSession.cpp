@@ -334,7 +334,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         gameplayWorld_ = gameplayWorld;
         generation_ = generation;
         status_ = Status::LoadingRoot;
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
             "Private Terrain capture admitted, sessionGeneration = %llu, pageIdentity = %s, pageX = %d, pageY = %d, pagePixels = %u x %u, captureBoundsMin = (%.0f, %.0f, %.0f), captureBoundsMax = (%.0f, %.0f, %.0f)",
             static_cast<unsigned long long>(generation_), residencyDefinition.Page.CollectionKey.c_str(),
             static_cast<int>(residencyDefinition.Page.X), static_cast<int>(residencyDefinition.Page.Y),
@@ -353,7 +353,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
         const double rootSubmitCallMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - rootSubmitStart).count();
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: private streaming root submission admissionSetupMs=%.2f rootSubmitCallMs=%.2f accepted=%u",
             admissionSetupMs, rootSubmitCallMs, accepted ? 1u : 0u);
 #endif
@@ -1121,7 +1121,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::LogSpatialResolution(
         const PrivateWorldNative::ResolvedSpatialConfiguration& result) const
     {
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: native spatial configuration resolved gridCount = %zu, intersectingCellCount = %zu, "
             "minimumCellSizeCm = %.0f, "
             "captureZMinimumCm = %.0f, captureZMaximumCm = %.0f, "
@@ -1195,7 +1195,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     {
         const bool imageDerived = !_resolvedSpatialConfiguration.TargetGrids.empty();
         const auto& bounds = residency_.StreamingBounds;
-        Logf(Level::Warn,
+        Logf(Level::Debug,
             "Private Terrain residency workload resolved, sessionGeneration = %llu, world = %p, pageIdentity = %s, pageX = %d, pageY = %d, imageDerived = %s, footprintMin = (%.9f, %.9f), footprintMax = (%.9f, %.9f), residencyMin = (%.9f, %.9f, %.9f), residencyMax = (%.9f, %.9f, %.9f), sourceCenter = (%.9f, %.9f, %.9f), sourceRadius = %.9g, nativeCandidates = %zu, finalNativeCandidates = %zu, requiredCells = %zu, dataLayerExcluded = %zu, boundsExcluded = %zu, hlodExcluded = %zu, discoveryMs = %.2f",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(),
             _residencyPage.CollectionKey.c_str(), static_cast<int>(_residencyPage.X), static_cast<int>(_residencyPage.Y),
@@ -1210,7 +1210,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return;
         const auto highPackage = PrivateStreamingDefinition::ResolvePackagePath(result.HighestMinimumPackage, _bindings.Names);
         const auto lowPackage = PrivateStreamingDefinition::ResolvePackagePath(result.LowestMaximumPackage, _bindings.Names);
-        Logf(Level::Warn,
+        Logf(Level::Debug,
             "Private Terrain image source geometry resolved, generation = %llu, world = %p, captureMinZ = %.9f, captureMaxZ = %.9f, spatialCells = %zu, nonSpatialDependencies = %zu, highestMinimumZ = %.9f, lowestMaximumZ = %.9f, highestMinimumPackage = %s, lowestMaximumPackage = %s, horizontalRadius = %.9g, verticalOverlapRadius = %.9g",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(),
             _resolvedSpatialConfiguration.CaptureBounds.Minimum.Z, _resolvedSpatialConfiguration.CaptureBounds.Maximum.Z,
@@ -1231,7 +1231,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     void PrivateStreamingSession::LogGridDiscovery(const char* label,
         const PrivateWorldNative::GridDiscoveryCounts& counts) const
     {
-        Logf(Level::Warn,
+        Logf(Level::Debug,
             "Private Terrain grid discovery, generation = %llu, world = %p, grid = %s, gridIndex = %d, gridNumber = %u, candidates = %zu, required = %zu, spatial = %zu, nonSpatial = %zu, hlod = %zu, dataLayerExcluded = %zu, hlodExcluded = %zu, boundsExcluded = %zu, duplicates = %zu",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(), label,
             counts.Grid.ComparisonIndex, counts.Grid.Number, counts.Candidates, counts.Required,
@@ -1859,7 +1859,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             ? FormatResidencyIdentity(sample.ObservedSource) : "<none>";
         const std::string observedPrivate = sample.HasObservedPrivate && sample.ObservedPrivate.IsValid()
             ? FormatResidencyIdentity(sample.ObservedPrivate) : "<unavailable>";
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: private terrain residency identity sample=%zu expected_source=%s expected_private=%s observed_source=%s observed_private=%s",
             sampleIndex + 1, expectedSource.c_str(), expectedPrivate.c_str(), observedSource.c_str(),
             observedPrivate.c_str());
@@ -1874,7 +1874,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         hasResidencyDiagnostics_ = true;
         const char* deferredState = !diagnostics.DeferredWorkChecked ? "unchecked" :
             diagnostics.DeferredWorkReady ? "ready" : "pending";
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: private terrain residency source=%u source_complete=%u level_requests=%zu data_layers_checked=%u data_layers_ready=%u cells_evaluated=%u required=%zu matched=%zu loaded=%zu visible=%zu ready=%zu missing_source=%zu private_identity_mismatch=%zu pending_transitions=%zu deferred=%s blocker=%s",
             diagnostics.SourceAvailable ? 1u : 0u, diagnostics.SourceComplete ? 1u : 0u,
             diagnostics.OutstandingLevelRequests, diagnostics.DataLayersChecked ? 1u : 0u,
@@ -1970,7 +1970,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         const auto source = PrivateStreamingDefinition::ResolvePackagePath(cell.SourcePackage, _bindings.Names);
         const auto expected = PrivateStreamingDefinition::ResolvePackagePath(cell.PrivatePackage, _bindings.Names);
         const auto actual = PrivateStreamingDefinition::ResolvePackagePath(observed, _bindings.Names);
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
             "Private Terrain streaming readiness pending, generation = %llu, world = %p, reason = %s, sourceMatched = %s, sourceIndex = %d, sourceNumber = %u, privateIndex = %d, privateNumber = %u, actualIndex = %d, actualNumber = %u, sourcePackage = %s, expectedPrivatePackage = %s, actualPrivatePackage = %s",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(), reason,
             cell.SourcePackage.IsValid() ? (sourceMatched ? "true" : "false") : "unavailable",
@@ -2047,7 +2047,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         {
             actorInitializationStarted_ = std::chrono::steady_clock::now();
             actorInitializationStartedValid_ = true;
-            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
                 "MiniMap: private terrain cell timing generation=%llu cellLoadAndActivationMs=%.2f",
                 static_cast<unsigned long long>(generation_),
                 std::chrono::duration<double, std::milli>(
@@ -2195,7 +2195,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         float originalIntensity, float requestedIntensity, float observedIntensity, bool visible,
         const char* result) const
     {
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: private atmospheric sunlight candidates=%llu originalLux=%.6g multiplier=%.6g "
             "requestedLux=%.6g observedLux=%.6g visible=%u result=%s",
             static_cast<unsigned long long>(candidateCount), originalIntensity,
@@ -2214,7 +2214,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         lastProgressReport_ = now;
         const double elapsedMs = actorInitializationStartedValid_
             ? std::chrono::duration<double, std::milli>(now - actorInitializationStarted_).count() : 0.0;
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: private terrain progress generation=%llu phase=%.*s routeCalls=%llu nativeRoutingMs=%.2f elapsedSinceRoutingCheckMs=%.2f",
             static_cast<unsigned long long>(generation_), static_cast<int>(phase.size()), phase.data(),
             static_cast<unsigned long long>(actorRoutingCalls_),
@@ -2259,7 +2259,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             static_cast<unsigned long long>(actorRoutingCalls_),
             std::chrono::duration<double, std::milli>(actorRoutingDuration_).count(), elapsed);
         for (const auto& directionalLight : totals.DirectionalLights)
-            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info, "%s",
+            MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug, "%s",
                 directionalLight.Detail.c_str());
     }
 
@@ -2455,7 +2455,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         _progressionDiagnostics.VisibleLevels = counts.Visible;
         _progressionDiagnostics.LevelCountsAvailable = counted;
         _progressionDiagnostics.LastLevelCountsObservation = Clock::now();
-        Logf(Level::Warn,
+        Logf(Level::Debug,
             "Private Terrain streaming timing, generation = %llu, world = %p, phase = streaming, advances = %u, totalMs = %.2f, maxAdvanceMs = %.2f, partitionCalls = %u, partitionMs = %.2f, maxPartitionMs = %.2f, levelCalls = %u, levelUpdateMs = %.2f, maxLevelUpdateMs = %.2f, endOfFrameMs = %.2f, readinessMs = %.2f, registeredLevels = %d, consideredLevels = %d, countsAvailable = %s, loadedLevels = %zu, visibleLevels = %zu",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(), _streamingTiming.Advances,
             milliseconds(_streamingTiming.Total), milliseconds(_streamingTiming.Maximum),
@@ -2735,7 +2735,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             diagnostics.DeferredWorkCycleActive ? "active" : "complete";
         const auto deferredWorkPatternCycles = diagnostics.DeferredWorkPatternOccurrences -
             diagnostics.ReportedDeferredWorkPatternOccurrences;
-        Logf(Level::Warn,
+        Logf(Level::Debug,
             "Private Terrain progression, generation = %llu, world = %p, reason = %s, windowMs = %.0f, status = %s, phase = %s, gate = %s, sessionCalls = %llu, reentrantRejects = %llu, inactiveRejects = %llu, canAdvanceRejects = %llu, admittedCalls = %llu, streamingCalls = %llu, partitionCalls = %llu, partitionReturned = %llu, levelCalls = %llu, levelReturned = %llu, deferredFenceSubmissions = %llu, deferredFencePolls = %llu, deferredFenceCompletions = %llu, retirementFencePolls = %llu, retirementFenceCompletions = %llu, lastFencePoll = %s, currentFencePoll = %s, fenceAgeMs = %.0f, deferredResidency = %s, visibility = %s, endOfFrame = %s, deferredBranch = %s, deferredWorkCycle = %llu, deferredWorkCycleState = %s, endFrameBeforeSend = %s, endFrameAfterSend = %s, endFrameAfterFence = %s, endFrameAfterResidency = %s, endFrameFinalReadiness = %s, endFramePattern = %s, endFramePatternCycles = %llu, retirementFence = %s, retirementFenceBlocker = %s, lastCanAdvanceReason = %s, sourceState = %s, sourceAvailable = %s, sourceAgeMs = %.0f, requestState = %s, pendingPackageRequests = %zu, registeredLevels = %d, consideredLevels = %d, loadedLevels = %zu, visibleLevels = %zu, countsState = %s, countsAgeMs = %.0f, lastSessionCallAgoMs = %.0f, lastAdmittedCallAgoMs = %.0f, lastStreamingCallAgoMs = %.0f, lastPartitionReturnAgoMs = %.0f, lastLevelReturnAgoMs = %.0f, blocker = %s",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(),
             reason,
@@ -3204,7 +3204,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         _progressionDiagnostics.RetirementFenceOwnershipObserved = true;
         _progressionDiagnostics.RetirementFenceActive = native_.HasFence();
         _progressionDiagnostics.RetirementFenceBlockerObserved = false;
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
             "Private terrain world retirement requested, generation = %llu, world = %p, initialized = %s",
             static_cast<unsigned long long>(generation_), world_.GetOpaque(), initialized_ ? "true" : "false");
         if (!advancing_)
@@ -3328,7 +3328,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
             return;
         _bindings.Worlds.SendEndOfFrame(_bindings.Worlds.Context,
             world_);
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
             "Private terrain world retirement initiated, generation = %llu, world = %p",
             static_cast<unsigned long long>(generation_), world_.GetOpaque());
         _bindings.Worlds.CleanupWorld(_bindings.Worlds.Context, world_, true, true, 0);
@@ -3365,7 +3365,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
         for (const auto owner : owners_)
             _bindings.Objects.Release(_bindings.Objects.Context, owner);
         owners_.clear();
-        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Warn,
+        MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
             "Private terrain world retirement acknowledged, generation = %llu, world = %p",
             static_cast<unsigned long long>(generation_), world_.GetOpaque());
         _bindings = {};

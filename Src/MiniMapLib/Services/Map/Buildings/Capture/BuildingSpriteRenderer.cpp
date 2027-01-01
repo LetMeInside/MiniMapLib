@@ -190,7 +190,7 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 	void BuildingSpriteRenderer::ReportLifecycleDiagnostic(const char* event) const noexcept
 	{
 		MiniMapLib::Services::Logf(
-			MiniMapLib::Services::Level::Info,
+			MiniMapLib::Services::Level::Debug,
 			"MiniMap: capture_lifecycle event=%s state=%u substate=%u activeRequest=%u phase=%u readbackStarted=%u readbackRetired={hdr:%u final:%u} sceneSubmitted=%u fence=%u world=%u",
 			event,
 			static_cast<unsigned int>(capturerState_.load()),
@@ -1231,6 +1231,15 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		const double cameraRotation[3] = {-90.0, -90.0, 0.0};
 		Invoke(nativeApi->SetWorldLocationAndRotation, captureComponent_, cameraLocation,
 			cameraRotation, false, nullptr, true);
+		const auto captureBounds = GetCaptureBounds();
+		MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
+			"Building sprite capture geometry, blueprintPath = %.*s, captureOrigin = %.17g,%.17g,%.17g, visualBoundsCenter = %.17g,%.17g,%.17g, boundsMinimum = %.17g,%.17g,%.17g, boundsMaximum = %.17g,%.17g,%.17g, orthographicExtent = %.17g",
+			static_cast<int>(activeRequest_.SpriteRequirement.Bytes().size()), activeRequest_.SpriteRequirement.Bytes().data(),
+			cameraLocation[0], cameraLocation[1], cameraLocation[2],
+			boundsCenter_[0], boundsCenter_[1], boundsCenter_[2],
+			captureBounds.Minimum[0], captureBounds.Minimum[1], captureBounds.Minimum[2],
+			captureBounds.Maximum[0], captureBounds.Maximum[1], captureBounds.Maximum[2],
+			2.0 * (std::max)(boundsExtent_[0], boundsExtent_[1]) * 1.1);
 		Invoke(nativeApi->RegisterComponent, captureComponent_, privateWorld_, nullptr);
 		captureComponentRegistered_ = true;
 		return true;
@@ -1998,6 +2007,17 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 				: CaptureResult::Completion::Failure::ProcessingFailed;
 			return;
 		}
+		const auto& payload = *result.Payload;
+		const auto& payloadBounds = payload.Bounds();
+		const auto& projection = payload.Projection();
+		MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
+			"Building sprite processed payload, blueprintPath = %.*s, payloadIdentity = %.*s, captureSize = %u,%u, processedSize = %u,%u, boundsMinimum = %.17g,%.17g,%.17g, boundsMaximum = %.17g,%.17g,%.17g, projectionRectangle = %.17g,%.17g,%.17g,%.17g",
+			static_cast<int>(activeRequest_.SpriteRequirement.Bytes().size()), activeRequest_.SpriteRequirement.Bytes().data(),
+			static_cast<int>(activeRequest_.SpriteRequirement.Bytes().size()), activeRequest_.SpriteRequirement.Bytes().data(),
+			payload.CaptureSize().Width, payload.CaptureSize().Height, payload.Width(), payload.Height(),
+			payloadBounds.Minimum[0], payloadBounds.Minimum[1], payloadBounds.Minimum[2],
+			payloadBounds.Maximum[0], payloadBounds.Maximum[1], payloadBounds.Maximum[2],
+			projection.Left, projection.Top, projection.Right, projection.Bottom);
 		pendingPayload_ = std::move(result.Payload);
 	}
 

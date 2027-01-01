@@ -854,7 +854,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     {
         using Milliseconds = std::chrono::duration<double, std::milli>;
         const auto gpuCompletion = readback_.GetObservedGpuCompletion();
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: terrain capture timing source=%s gameThreadPreparationMs=%.2f initialSceneSubmitMs=%.2f "
                 "warmUpElapsedMs=%.2f finalSceneSubmitMs=%.2f finalSubmitToReadbackMs=%.2f "
                 "resourceCreationMs=%.2f "
@@ -882,7 +882,7 @@ namespace MiniMapLib::Services::Map::Terrain::Capture
     /** Separates actual game-thread retirement and fence-call time from elapsed asynchronous retirement. */
     void TerrainImageCapture::LogRetirementTiming() const
     {
-        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+        MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
             "MiniMap: terrain capture retirement source=%s gameThreadFencePollTotalMs=%.2f "
                 "gameThreadFencePollMaxMs=%.2f gameThreadRetirementTotalMs=%.2f "
                 "gameThreadRetirementMaxCallMs=%.2f",

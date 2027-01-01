@@ -142,12 +142,46 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		const auto diskLoadStarted = Clock::now();
 #endif
 		SpriteDiskCache::LoadResult loaded = spriteDiskCache_->TryLoad(key);
+		if (spatialReceiptKeys_.size() < 8192 && spatialReceiptKeys_.insert(key.Bytes()).second)
+		{
+			std::string cacheFileName;
+			const bool hasFileName = key.TryGetFileName(cacheFileName);
+			const char* statusName = loaded.Status == SpriteDiskCache::LoadStatus::Loaded ? "hit" :
+				loaded.Status == SpriteDiskCache::LoadStatus::Missing ? "miss" :
+				loaded.Status == SpriteDiskCache::LoadStatus::Invalid ? "invalid" :
+				loaded.Status == SpriteDiskCache::LoadStatus::IOError ? "ioError" : "unavailable";
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
+				"Building sprite cache resolution, blueprintPath = %.*s, payloadIdentity = %.*s, cacheRelative = Buildings/%s, cacheStatus = %s",
+				static_cast<int>(key.Bytes().size()), key.Bytes().data(),
+				static_cast<int>(key.Bytes().size()), key.Bytes().data(),
+				hasFileName ? cacheFileName.c_str() : "invalidKey", statusName);
+		}
+		else if (spatialReceiptKeys_.size() >= 8192 && !spatialReceiptLimitReported_)
+		{
+			spatialReceiptLimitReported_ = true;
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
+				"Building sprite cache receipts bounded, emitted = 8192, furtherKeys = suppressed");
+		}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		const double diskLoadMs = std::chrono::duration<double, std::milli>(Clock::now() - diskLoadStarted).count();
 #endif
 		if (loaded.Status == SpriteDiskCache::LoadStatus::Loaded && loaded.Payload)
 		{
 			SpriteResult result = AdoptDiskPayload(key, std::move(loaded.Payload));
+			if (result.Result == Status::Ready && result.Payload)
+			{
+				const auto& bounds = result.Payload->Bounds();
+				const auto& projection = result.Payload->Projection();
+				MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
+					"Building sprite restored payload, blueprintPath = %.*s, payloadIdentity = %.*s, captureSize = %u,%u, processedSize = %u,%u, boundsMinimum = %.17g,%.17g,%.17g, boundsMaximum = %.17g,%.17g,%.17g, projectionRectangle = %.17g,%.17g,%.17g,%.17g",
+					static_cast<int>(key.Bytes().size()), key.Bytes().data(),
+					static_cast<int>(key.Bytes().size()), key.Bytes().data(),
+					result.Payload->CaptureSize().Width, result.Payload->CaptureSize().Height,
+					result.Payload->Width(), result.Payload->Height(),
+					bounds.Minimum[0], bounds.Minimum[1], bounds.Minimum[2],
+					bounds.Maximum[0], bounds.Maximum[1], bounds.Maximum[2],
+					projection.Left, projection.Top, projection.Right, projection.Bottom);
+			}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 			result.Diagnostics.DiskLoadMs = diskLoadMs;
 #endif

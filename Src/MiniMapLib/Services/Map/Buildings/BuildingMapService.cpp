@@ -233,7 +233,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		if (_frameBudgetController->TakeDiagnosticsSnapshot(diagnostics))
 		{
 			MiniMapLib::Services::Logf(
-					MiniMapLib::Services::Level::Info,
+					MiniMapLib::Services::Level::Debug,
 					"MiniMap: BuildingMap tick_budget intervalMs=%.1f ticks=%llu intervals={valid:%llu rejected:%llu meanMs:%.3f maxMs:%.3f} engineDeltaMeanSec=%.6f smoothedTickMs=%.3f observedTPS=%.2f tickCorrectionMs={raw:%.3f corrected:%.3f schedulingRemoved:%.3f correctedSmoothed:%.3f} ordinaryNominalBudgetMs={mean:%.3f max:%.3f latest:%.3f} schedulingAdvancements={maxPerTick:%llu multipleTicks:%llu}",
 					diagnostics.IntervalDurationMs,
 					static_cast<unsigned long long>(diagnostics.ProcessingTickCount),
@@ -797,7 +797,7 @@ namespace MiniMapLib::Services::Map::Buildings
 		const bool presentationExcluded = hasDrawablePresentation && hasPreparingScene &&
 			(!nextContentHash.has_value() || section->preparingScene_->SourceContentHash() != *nextContentHash);
 		const char* event = presentationExcluded ? "snapshot-exclusion" : "source-selection";
-		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Info,
+		MiniMapLib::Services::Logf( MiniMapLib::Services::Level::Debug,
 				"MiniMap: BuildingMapPresentationTrace event=%s grid=(%lld,%lld) previousHash=%s0x%016llx "
 				"nextHash=%s0x%016llx previousAbsent=%d nextAbsent=%d preparing=%d completed=%d "
 				"gpuPresentation=%d triangles={ordinary:%llu spline:%llu overlay:%llu} "

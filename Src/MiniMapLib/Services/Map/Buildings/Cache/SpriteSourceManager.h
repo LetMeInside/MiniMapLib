@@ -263,6 +263,8 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		std::unordered_map<std::string, AtlasAdmission> admissionByKey_;
 		std::vector<std::string> pendingKeys_;
 		std::unordered_set<std::string> pendingKeySet_;
+		std::unordered_set<std::string> spatialReceiptKeys_;
+		bool spatialReceiptLimitReported_ = false;
 		/** Stores one persistent unallocated maximal rectangle in the CPU atlas. */
 		struct FreeRectangle
 		{
