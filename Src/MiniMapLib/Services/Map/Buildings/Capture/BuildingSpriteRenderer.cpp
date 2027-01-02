@@ -61,9 +61,17 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 
 	BuildingSpriteRenderer::BuildingSpriteRenderer(
         BuildingSpriteRendererBindings bindings,
-		double spriteCaptureDensityPixelsPerMapUnit)
-        : _bindings(std::move(bindings))
-        , spriteCaptureDensityPixelsPerMapUnit_(spriteCaptureDensityPixelsPerMapUnit)
+		double spriteCaptureDensityPixelsPerMapUnit
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		, std::filesystem::path diagnosticDirectory
+#endif
+		)
+		:
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		  _diagnosticDirectory(std::move(diagnosticDirectory)),
+#endif
+		  _bindings(std::move(bindings))
+		, spriteCaptureDensityPixelsPerMapUnit_(spriteCaptureDensityPixelsPerMapUnit)
 	{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		ResetDiagnosticsInterval();
@@ -1229,6 +1237,10 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			boundsCenter_[2] + boundsExtent_[2] + 1000.0
 		};
 		const double cameraRotation[3] = {-90.0, -90.0, 0.0};
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		std::copy(std::begin(cameraLocation), std::end(cameraLocation), _diagnosticCaptureOrigin.begin());
+		std::copy(std::begin(cameraRotation), std::end(cameraRotation), _diagnosticCaptureRotation.begin());
+#endif
 		Invoke(nativeApi->SetWorldLocationAndRotation, captureComponent_, cameraLocation,
 			cameraRotation, false, nullptr, true);
 		const auto captureBounds = GetCaptureBounds();
@@ -1978,6 +1990,25 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 			GetCaptureBounds(),
 			orthographicExtent,
 			spriteCaptureDensityPixelsPerMapUnit_};
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		try
+		{
+			metadata.DiagnosticDirectory = _diagnosticDirectory;
+			metadata.DiagnosticFileName = L"BuildingCapture_" +
+				std::to_wstring(activeRequest_.RequestIdentity.RequestSequence) + L".png";
+			metadata.DiagnosticExportConfigured = !metadata.DiagnosticDirectory.empty();
+			metadata.BlueprintPath = activeRequest_.SpriteRequirement.Bytes();
+			metadata.RequestSequence = activeRequest_.RequestIdentity.RequestSequence;
+			metadata.CaptureOrigin = _diagnosticCaptureOrigin;
+			metadata.CaptureRotation = _diagnosticCaptureRotation;
+		}
+		catch (...)
+		{
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Error,
+				"Building diagnostic PNG export failed, operation = PrepareCaptureExport, requestSequence = %llu, reason = configuration allocation failed",
+				static_cast<unsigned long long>(activeRequest_.RequestIdentity.RequestSequence));
+		}
+#endif
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		Cache::SpriteProcessingResult result;
 		{

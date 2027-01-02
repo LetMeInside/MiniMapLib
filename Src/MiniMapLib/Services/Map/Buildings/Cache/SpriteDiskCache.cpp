@@ -3,6 +3,7 @@
 // Implements independent v1 sprite validation, WIC payload decoding and atomic persistence.
 #include "SpriteDiskCache.h"
 
+#include "DiagnosticPngExporter.h"
 #include <MiniMapLib/Utilities/Image/PngCodec.h>
 #include <MiniMapLib/Services/Log.h>
 
@@ -45,22 +46,8 @@ SpriteDiskCache::SpriteDiskCache(std::filesystem::path buildingsRoot)
 		std::uint32_t width,
 		std::uint32_t height) noexcept
 	{
-		try
-		{
-			std::vector<std::uint8_t> png;
-			if (MiniMapLib::Utilities::Image::PngCodec::Encode(rgba, width, height, png).Status !=
-				MiniMapLib::Utilities::Image::PngCodec::ResultStatus::Complete ||
-				png.empty())
-			{
-				return false;
-			}
-			const auto destination = m_buildingsRoot / L"Diagnostics" / std::filesystem::path(fileName).filename();
-			return PersistFile(destination, nullptr, png) == WriteStatus::Persisted;
-		}
-		catch (...)
-		{
-			return false;
-		}
+		return DiagnosticPngExporter::Write(
+			m_buildingsRoot / L"Diagnostics", fileName, rgba, width, height);
 	}
 #endif
 

@@ -20,6 +20,9 @@
 #include <chrono>
 #endif
 #include <cstdint>
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#include <filesystem>
+#endif
 #include <memory>
 #include <string>
 #include <string_view>
@@ -62,7 +65,11 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		/** Creates inert renderer state from its immutable native bindings and capture density. */
 		explicit BuildingSpriteRenderer(
 			BuildingSpriteRendererBindings bindings,
-			double spriteCaptureDensityPixelsPerMapUnit);
+			double spriteCaptureDensityPixelsPerMapUnit
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+			, std::filesystem::path diagnosticDirectory
+#endif
+		);
 		/** Does not perform native cleanup; lifecycle work is processed by the engine callback. */
 		~BuildingSpriteRenderer() = default;
 		/** Publishes one admission-validated immutable field contract before renderer construction. */
@@ -142,6 +149,9 @@ namespace MiniMapLib::Services::Map::Buildings::Capture
 		std::chrono::steady_clock::time_point diagnosticsIntervalStart_{};
 		std::chrono::steady_clock::time_point activeRequestStartedAt_{};
 		bool activeRequestLifetimeActive_ = false;
+		std::filesystem::path _diagnosticDirectory;
+		std::array<double, 3> _diagnosticCaptureOrigin{};
+		std::array<double, 3> _diagnosticCaptureRotation{};
 #endif
 
 		/** Capturer execution progress owned only by the engine game-thread callback. */

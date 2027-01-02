@@ -601,8 +601,8 @@ namespace MiniMapLib::Adapters::Unreal::Building
         parameters.SpawnCollisionHandlingOverride = alwaysSpawn
             ? ESpawnActorCollisionHandlingMethod::AlwaysSpawn
             : ESpawnActorCollisionHandlingMethod::Undefined;
-        const FTransform actorTransform(FQuat(transform.RotationQuaternion[3], transform.RotationQuaternion[0],
-            transform.RotationQuaternion[1], transform.RotationQuaternion[2]),
+        const FTransform actorTransform(FQuat(transform.RotationQuaternion[0], transform.RotationQuaternion[1],
+            transform.RotationQuaternion[2], transform.RotationQuaternion[3]),
             FVector(transform.Location[0], transform.Location[1], transform.Location[2]),
             FVector(transform.Scale[0], transform.Scale[1], transform.Scale[2]));
         return nativeWorld->SpawnActorDeferred<AActor>(nativeClass, actorTransform, nullptr, nullptr,
@@ -620,8 +620,8 @@ namespace MiniMapLib::Adapters::Unreal::Building
         {
             return nullptr;
         }
-        const FTransform actorTransform(FQuat(transform.RotationQuaternion[3], transform.RotationQuaternion[0],
-            transform.RotationQuaternion[1], transform.RotationQuaternion[2]),
+        const FTransform actorTransform(FQuat(transform.RotationQuaternion[0], transform.RotationQuaternion[1],
+            transform.RotationQuaternion[2], transform.RotationQuaternion[3]),
             FVector(transform.Location[0], transform.Location[1], transform.Location[2]),
             FVector(transform.Scale[0], transform.Scale[1], transform.Scale[2]));
         nativeActor->FinishSpawning(actorTransform, false, nullptr,

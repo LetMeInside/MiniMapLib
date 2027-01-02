@@ -40,6 +40,32 @@ def function_body(source, signature):
 class BuildingWorldContextSourceRegressionTests(unittest.TestCase):
     """Checks exact world association and paired Building retirement order."""
 
+    def test_both_spawn_operations_preserve_xyzw_rotation_translation_and_scale(self):
+        operations = (
+            "void* UnrealBuildingCaptureAdapter::BeginDeferredActorSpawn(",
+            "void* UnrealBuildingCaptureAdapter::FinishActorSpawning(",
+        )
+        quaternion_values = (
+            (0.0, 0.0, 0.0, 1.0),
+            (0.1825741858, 0.3651483717, 0.5477225575, 0.7302967433),
+        )
+        for signature in operations:
+            with self.subTest(operation=signature):
+                body = function_body(BUILDING_ADAPTER, signature)
+                constructor = body.split("FQuat(", 1)[1].split("),", 1)[0]
+                component_indices = tuple(
+                    int(component.rsplit("[", 1)[1][:-1])
+                    for component in constructor.split(", ")
+                )
+
+                self.assertEqual(component_indices, (0, 1, 2, 3))
+                self.assertIn("FVector(transform.Location[0], transform.Location[1], transform.Location[2])", body)
+                self.assertIn("FVector(transform.Scale[0], transform.Scale[1], transform.Scale[2])", body)
+
+                for quaternion in quaternion_values:
+                    converted = tuple(quaternion[index] for index in component_indices)
+                    self.assertEqual(converted, quaternion)
+
     def test_building_associates_context_before_shared_world_initialization(self):
         building_initialize = function_body(
             BUILDING_ADAPTER,

@@ -3,6 +3,9 @@
 
 #include <MiniMapLib/Services/Map/Buildings/Cache/ProcessedSpritePayload.h>
 #include <MiniMapLib/Services/Log.h>
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#include "DiagnosticPngExporter.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -10,6 +13,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+#include <filesystem>
+#include <string>
+#include <string_view>
+#endif
 #include <memory>
 #include <span>
 #include <utility>
@@ -33,6 +41,15 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		Visuals::SpriteCaptureBounds Bounds{};
 		double OrthographicExtent = 0.0;
 		double PixelsPerWorldUnit = 0.0;
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		std::filesystem::path DiagnosticDirectory;
+		std::wstring DiagnosticFileName;
+		bool DiagnosticExportConfigured = false;
+		std::string_view BlueprintPath;
+		std::uint64_t RequestSequence = 0;
+		std::array<double, 3> CaptureOrigin{};
+		std::array<double, 3> CaptureRotation{};
+#endif
 	};
 
 	/** Reports independent CPU processing outcome and, when ready, one owned immutable payload. */
@@ -76,6 +93,9 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 					return {SpriteProcessingResult::Status::InvalidInput, {}};
 				}
 
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+				ExportDiagnosticCapture(displayRgba, metadata);
+#endif
 				return CropAndFilter(std::move(displayRgba), metadata);
 			}
 			catch (const std::exception& exception)
@@ -94,6 +114,38 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		}
 
 	private:
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+		/** Exports and receipts the combined full-size capture without affecting processing outcome. */
+		static void ExportDiagnosticCapture(
+			const std::vector<std::uint8_t>& rgba,
+			const SpriteCaptureMetadata& metadata) noexcept
+		{
+			std::array<std::size_t, 4> alphaBounds{};
+			const bool hasSourceAlpha = FindOccupiedBounds(rgba, alphaBounds);
+			const char* blueprintPath = metadata.BlueprintPath.empty()
+				? ""
+				: metadata.BlueprintPath.data();
+			const bool exported = metadata.DiagnosticExportConfigured && DiagnosticPngExporter::Write(
+				metadata.DiagnosticDirectory,
+				metadata.DiagnosticFileName,
+				rgba,
+				256,
+				256);
+			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
+				"Building sprite pre crop capture exported, blueprintPath = %.*s, requestSequence = %llu, fileName = %ls, exported = %u, sourceWidth = 256, sourceHeight = 256, sourcePixelOrigin = upperLeft, sourcePositiveY = down, captureOrigin = %.17g,%.17g,%.17g, captureRotation = %.17g,%.17g,%.17g, orthographicExtent = %.17g, sourceAlphaPresent = %u, sourceAlphaBounds = %llu,%llu,%llu,%llu",
+				static_cast<int>(metadata.BlueprintPath.size()), blueprintPath,
+				static_cast<unsigned long long>(metadata.RequestSequence),
+				metadata.DiagnosticFileName.c_str(), exported ? 1u : 0u,
+				metadata.CaptureOrigin[0], metadata.CaptureOrigin[1], metadata.CaptureOrigin[2],
+				metadata.CaptureRotation[0], metadata.CaptureRotation[1], metadata.CaptureRotation[2],
+				metadata.OrthographicExtent, hasSourceAlpha ? 1u : 0u,
+				static_cast<unsigned long long>(alphaBounds[0]),
+				static_cast<unsigned long long>(alphaBounds[1]),
+				static_cast<unsigned long long>(alphaBounds[2]),
+				static_cast<unsigned long long>(alphaBounds[3]));
+		}
+#endif
+
 		/** Rejects mismatched sample sizes, non-finite bounds, and invalid density parameters. */
 		static bool IsValidInput(
 			const SpriteCapturePixels& pixels,

@@ -98,8 +98,14 @@ namespace MiniMapLib::Services::Map::Buildings
 		{
 			auto spriteSourceManager = std::make_unique<Cache::SpriteSourceManager>(
 				_buildingsCacheDirectory, _textures, atlasExportEnabled_);
+#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
+			auto captureRenderer = std::make_unique<Capture::BuildingSpriteRenderer>(
+				_captureBindings, spriteCaptureDensityPixelsPerMapUnit_,
+				_buildingsCacheDirectory / L"Diagnostics");
+#else
 			auto captureRenderer = std::make_unique<Capture::BuildingSpriteRenderer>(
 				_captureBindings, spriteCaptureDensityPixelsPerMapUnit_);
+#endif
 			auto schedulingCoordinator = std::make_unique<Scheduling::SectionSchedulingCoordinator>(
 				sectionSizeMapUnits_, sectionResolutionPixels_, _buildingsCacheDirectory,
 				spriteSourceManager.get(), captureRenderer.get());
