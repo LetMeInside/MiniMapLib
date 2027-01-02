@@ -142,26 +142,6 @@ namespace MiniMapLib::Services::Map::Buildings::Cache
 		const auto diskLoadStarted = Clock::now();
 #endif
 		SpriteDiskCache::LoadResult loaded = spriteDiskCache_->TryLoad(key);
-		if (spatialReceiptKeys_.size() < 8192 && spatialReceiptKeys_.insert(key.Bytes()).second)
-		{
-			std::string cacheFileName;
-			const bool hasFileName = key.TryGetFileName(cacheFileName);
-			const char* statusName = loaded.Status == SpriteDiskCache::LoadStatus::Loaded ? "hit" :
-				loaded.Status == SpriteDiskCache::LoadStatus::Missing ? "miss" :
-				loaded.Status == SpriteDiskCache::LoadStatus::Invalid ? "invalid" :
-				loaded.Status == SpriteDiskCache::LoadStatus::IOError ? "ioError" : "unavailable";
-			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
-				"Building sprite cache resolution, blueprintPath = %.*s, payloadIdentity = %.*s, cacheRelative = Buildings/%s, cacheStatus = %s",
-				static_cast<int>(key.Bytes().size()), key.Bytes().data(),
-				static_cast<int>(key.Bytes().size()), key.Bytes().data(),
-				hasFileName ? cacheFileName.c_str() : "invalidKey", statusName);
-		}
-		else if (spatialReceiptKeys_.size() >= 8192 && !spatialReceiptLimitReported_)
-		{
-			spatialReceiptLimitReported_ = true;
-			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
-				"Building sprite cache receipts bounded, emitted = 8192, furtherKeys = suppressed");
-		}
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		const double diskLoadMs = std::chrono::duration<double, std::milli>(Clock::now() - diskLoadStarted).count();
 #endif

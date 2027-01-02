@@ -11,8 +11,6 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 
 namespace MiniMapLib::Services::Map::Buildings
@@ -1054,7 +1052,6 @@ namespace MiniMapLib::Services::Map::Buildings
 				for (std::size_t triangleIndex = 0; triangleIndex < binding.TriangleCount; ++triangleIndex)
 				{
 					const auto& triangle = triangles[binding.FirstTriangle + triangleIndex];
-					LogSpatialTriangle(binding, triangleIndex, triangle, transform);
 					if (vertices.size() + 3 > MaximumVertices)
 					{
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
@@ -1277,58 +1274,6 @@ namespace MiniMapLib::Services::Map::Buildings
 #endif
 		}
 	}
-
-	/** Emits a bounded, deduplicated record of the final generic map projection. */
-	void BuildingMapGpuViewportState::LogSpatialTriangle(
-		const BuildingMapSectionPresentation::SpriteBinding& binding,
-		std::size_t triangleIndex,
-		const BuildingMapSectionPresentation::SpriteTriangle& triangle,
-		const CanvasTransform& transform) const
-	{
-		std::ostringstream keyBuilder;
-		keyBuilder << std::setprecision(17) << binding.SourceKey.Bytes() << '|' << triangleIndex;
-		for (double value : {transform.WorldOrigin[0], transform.WorldOrigin[1], transform.Projection.A,
-			transform.Projection.B, transform.Projection.C, transform.Projection.D,
-			double(transform.ScreenOrigin.x), double(transform.ScreenOrigin.y),
-			triangle.World[0][0], triangle.World[0][1], triangle.World[0][2],
-			triangle.World[1][0], triangle.World[1][1], triangle.World[1][2],
-			triangle.World[2][0], triangle.World[2][1], triangle.World[2][2]})
-		{
-			keyBuilder << '|' << value;
-		}
-		const std::string receiptKey = keyBuilder.str();
-		{
-			std::lock_guard lock(_spatialReceiptMutex);
-			if (_spatialReceiptKeys.size() >= 8192)
-			{
-				if (!_spatialReceiptLimitReported)
-				{
-					_spatialReceiptLimitReported = true;
-                    MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
-						"Building sprite viewport receipts bounded, emitted = 8192, furtherTriangles = suppressed");
-				}
-				return;
-			}
-			if (!_spatialReceiptKeys.insert(receiptKey).second)
-			{
-				return;
-			}
-		}
-		const auto screen0 = TransformWorldPoint(triangle.World[0], transform);
-		const auto screen1 = TransformWorldPoint(triangle.World[1], transform);
-		const auto screen2 = TransformWorldPoint(triangle.World[2], transform);
-		MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
-			"Building sprite viewport triangle, blueprintPath = %.*s, payloadIdentity = %.*s, triangle = %llu, worldOrigin = %.17g,%.17g, screenOrigin = %.17g,%.17g, projection = %.17g,%.17g,%.17g,%.17g, world0 = %.17g,%.17g,%.17g, screen0 = %.17g,%.17g, world1 = %.17g,%.17g,%.17g, screen1 = %.17g,%.17g, world2 = %.17g,%.17g,%.17g, screen2 = %.17g,%.17g",
-			static_cast<int>(binding.SourceKey.Bytes().size()), binding.SourceKey.Bytes().data(),
-			static_cast<int>(binding.SourceKey.Bytes().size()), binding.SourceKey.Bytes().data(),
-			static_cast<unsigned long long>(triangleIndex), transform.WorldOrigin[0], transform.WorldOrigin[1],
-			double(transform.ScreenOrigin.x), double(transform.ScreenOrigin.y), transform.Projection.A,
-			transform.Projection.B, transform.Projection.C, transform.Projection.D,
-			triangle.World[0][0], triangle.World[0][1], triangle.World[0][2], double(screen0.x), double(screen0.y),
-			triangle.World[1][0], triangle.World[1][1], triangle.World[1][2], double(screen1.x), double(screen1.y),
-			triangle.World[2][0], triangle.World[2][1], triangle.World[2][2], double(screen2.x), double(screen2.y));
-	}
-
 
 	#if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 	/** Records one vertex insertion's capacity change and vector high-water marks. */

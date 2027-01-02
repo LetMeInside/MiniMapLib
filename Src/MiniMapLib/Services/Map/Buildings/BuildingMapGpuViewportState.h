@@ -14,10 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <span>
-#include <string>
-#include <unordered_set>
 #include <vector>
 
 namespace MiniMapLib::Services::Map::Buildings
@@ -204,12 +201,6 @@ namespace MiniMapLib::Services::Map::Buildings
 			MiniMapLib::Services::TextureSize atlasSize,
 			const std::vector<std::shared_ptr<const BuildingMapSectionPresentation>>& sections,
 			bool overlayLast) const;
-		/** Logs each distinct generic sprite triangle and viewport transform once per viewport. */
-		void LogSpatialTriangle(
-			const BuildingMapSectionPresentation::SpriteBinding& binding,
-			std::size_t triangleIndex,
-			const BuildingMapSectionPresentation::SpriteTriangle& triangle,
-			const CanvasTransform& transform) const;
 #if MINIMAP_DEVELOPMENT_DIAGNOSTICS
 		/** Records vertex vector growth and high-water marks after one existing insertion. */
 		static void RecordVertexBatchInsertion(
@@ -374,8 +365,5 @@ namespace MiniMapLib::Services::Map::Buildings
 		std::atomic<std::shared_ptr<const PresentationSnapshot>> _presentationSnapshot;
 		mutable std::atomic<std::shared_ptr<const PresentationSnapshot>> _lastDrawableSnapshot;
 		BuildingMapGpuViewport& _viewport;
-		mutable std::mutex _spatialReceiptMutex;
-		mutable std::unordered_set<std::string> _spatialReceiptKeys;
-		mutable bool _spatialReceiptLimitReported = false;
 	};
 }

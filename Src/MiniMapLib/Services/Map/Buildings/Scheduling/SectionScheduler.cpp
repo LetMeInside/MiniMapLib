@@ -2794,23 +2794,6 @@ namespace MiniMapLib::Services::Map::Buildings::Scheduling
 				return;
 			}
 			const Cache::OwnedSpriteKey& ownedKey = *job.Preparation.Occurrences[ordinal].SpriteKey;
-			MiniMapLib::Services::Logf(MiniMapLib::Services::Level::Debug,
-				"Building sprite world quad, blueprintPath = %.*s, payloadIdentity = %.*s, section = %lld,%lld, sectionOccurrence = %llu, worldPosition = %.17g,%.17g,%.17g, quaternionXyzw = %.17g,%.17g,%.17g,%.17g, signedScale = %.17g,%.17g,%.17g, captureCenter = %.17g,%.17g,%.17g, projectionRectangle = %.17g,%.17g,%.17g,%.17g, corner0 = %.17g,%.17g,%.17g, corner1 = %.17g,%.17g,%.17g, corner2 = %.17g,%.17g,%.17g, corner3 = %.17g,%.17g,%.17g",
-				static_cast<int>(ownedKey.Bytes().size()), ownedKey.Bytes().data(),
-				static_cast<int>(ownedKey.Bytes().size()), ownedKey.Bytes().data(),
-				static_cast<long long>(section.GetGridX()), static_cast<long long>(section.GetGridY()),
-				static_cast<unsigned long long>(ordinal),
-				requirement.placement.Position[0], requirement.placement.Position[1], requirement.placement.Position[2],
-				requirement.placement.Rotation[0], requirement.placement.Rotation[1], requirement.placement.Rotation[2], requirement.placement.Rotation[3],
-				requirement.placement.SignedScale[0], requirement.placement.SignedScale[1], requirement.placement.SignedScale[2],
-				(payload.Bounds().Minimum[0] + payload.Bounds().Maximum[0]) * 0.5,
-				(payload.Bounds().Minimum[1] + payload.Bounds().Maximum[1]) * 0.5,
-				(payload.Bounds().Minimum[2] + payload.Bounds().Maximum[2]) * 0.5,
-				payload.Projection().Left, payload.Projection().Top, payload.Projection().Right, payload.Projection().Bottom,
-				worldQuad.Corners[0][0], worldQuad.Corners[0][1], worldQuad.Corners[0][2],
-				worldQuad.Corners[1][0], worldQuad.Corners[1][1], worldQuad.Corners[1][2],
-				worldQuad.Corners[2][0], worldQuad.Corners[2][1], worldQuad.Corners[2][2],
-				worldQuad.Corners[3][0], worldQuad.Corners[3][1], worldQuad.Corners[3][2]);
 			auto* geometry = section.BeginPreparingScene(
 				job.publicationOwner->ContentHash(), job.Preparation.Occurrences.size());
 			if (geometry->contributionStates_[ordinal] !=
